@@ -1,0 +1,23 @@
+# Shared CodeQL configuration for `make codeql` (local) and
+# .github/workflows/codeql.yml (cloud).  The query suites live next to it,
+# one per language, so the local CLI and the cloud action run exactly the
+# same queries with exactly the same reviewed exclusions:
+#
+#   .github/codeql/cpp.qls      c-cpp   (security-and-quality + exclusions)
+#   .github/codeql/actions.qls  actions (security-and-quality)
+#   .github/codeql/python.qls   python  (security-and-quality, tools/ scripts)
+#
+# A dismissal is a reviewed line in a .qls file with its reason, never a
+# click in the Security tab that the local run cannot see.
+name: xelp CodeQL config
+
+# Build output and local scratch are not part of the repository's code
+# (build/arduino holds downloaded board cores with their own workflows).
+paths-ignore:
+  - build
+  - dist
+  - tmp
+
+# The query suites come from cpp.qls / actions.qls / python.qls only, so the cloud runs
+# exactly what `make codeql` runs.
+disable-default-queries: true

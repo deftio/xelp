@@ -98,7 +98,7 @@ powerpc-linux-gnu-gcc -c xelp.c -Os
 du -b xelp.o | awk '{print "obj file size: " $1 " bytes"}'
 size xelp.o | awk 'FNR==2{print "exec code:     " $1 " bytes"}' 
 
-rm *.o -f
+rm -f ./*.o
 
 #rebuild one last time for current env
 gcc -c xelp.c -Os 

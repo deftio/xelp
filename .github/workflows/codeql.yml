@@ -1,0 +1,55 @@
+name: CodeQL
+
+# Same queries, exclusions and CLI version as `make codeql`:
+#   .github/codeql/codeql-config.yml, cpp.qls, actions.qls, python.qls
+#   tools/codeql-version.txt
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  schedule:
+    - cron: '17 4 * * 1'   # weekly: new queries against unchanged code
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: c-cpp
+            queries: ./.github/codeql/cpp.qls
+          - language: actions
+            queries: ./.github/codeql/actions.qls
+          - language: python
+            queries: ./.github/codeql/python.qls
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.language == 'c-cpp' && 'manual' || 'none' }}
+          config-file: ./.github/codeql/codeql-config.yml
+          queries: ${{ matrix.queries }}
+          tools: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-linux64.tar.gz
+
+      - name: Build (C and C++ test suites, traced)
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get update && sudo apt-get install -y g++ clang
+          make tests tests-cpp
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: /language:${{ matrix.language }}

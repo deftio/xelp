@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stub pio: logs; "pkg publish" marks PlatformIO as published.
+echo "pio $*" >> "$STUB_LOG"
+[ "$1 $2" = "pkg publish" ] && touch "$STUB_STATE/pio.published"
+exit 0

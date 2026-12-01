@@ -1,3 +1,4 @@
+#!/bin/sh
 
 # show size of test case sw
 gcc -c jumpbug_unit_test_fw.c -Os -m32 -Wall

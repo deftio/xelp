@@ -1,6 +1,64 @@
 # Testing Guide
 
-How to use the JumpBug test framework included with xelp.
+This guide lists the make targets that test xelp, then describes the JumpBug
+test framework the C unit tests use.
+
+## Test Targets
+
+`make validate` is the everyday check. It runs the targets below, except the
+last group, and also enforces 100% line coverage of `xelp.c`.
+
+| Target | What it checks |
+|--------|----------------|
+| `make tests` | C unit tests (JumpBug) with gcov coverage |
+| `make tests-unsigned-char` | The unit tests rebuilt with `-funsigned-char` (see below) |
+| `make tests-profiles` | The unit tests rebuilt in each feature profile under `tests/profiles/` |
+| `make tests-sanitize` | The C suite (default, unsigned char, every profile) and the C++ suite under AddressSanitizer and UndefinedBehaviorSanitizer, every report fatal |
+| `make tests-compile` | Files in `tests/compile/` that must compile, and files that must fail to compile |
+| `make tests-cpp` | The C++ wrapper with g++ and clang++, C++11 and C++17, freestanding, and against an Arduino stub |
+| `make symcheck` | No undefined symbols in a standalone `xelp.o`, across profiles and optimization levels |
+| `make examples` | Builds the POSIX C examples and `examples/cpp/posix` |
+| `make cpp-examples` | `examples/cpp`: shared commands identical everywhere, `PORT:` markers, host transcript with 100% coverage of `commands.cpp` |
+| `make tests-release` | The release script's resume and CI-gate tests, sandboxed, against real-shaped GitHub responses |
+| `make lint` | cppcheck on `src/` and the POSIX examples, ShellCheck on every script, actionlint on the workflows |
+
+These targets need extra tools (gh, board cores, Docker, the CodeQL CLI), so
+they are not part of `validate`. `make check` runs `gh-settings`, then
+`validate`, then the other four.
+
+| Target | What it checks |
+|--------|----------------|
+| `make gh-settings` | The GitHub settings CI depends on, read with `gh` (no changes): CodeQL default setup is off, so the `codeql.yml` results are accepted, and branch protection requires exactly the jobs in `tools/release-required-checks.txt` |
+| `make arduino` | Every Arduino example on the pinned board matrix, plus `arduino-lint` |
+| `make sdk-examples` | The ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images |
+| `make codeql` | CodeQL with the same configuration as CI, failing on any finding |
+| `make m0-check` | Cortex-M0 in the cross-build image: `symcheck --m0`, and C and C++ apps linked with `-nostdlib` and no libgcc (fails if this checkout does not link) |
+| `make check` | `gh-settings` + `validate` + `arduino` + `sdk-examples` + `m0-check` + `codeql`; run it before pushing |
+
+### Feature profiles
+
+The unit suite is compiled once per directory in `tests/profiles/`. Each
+directory holds an `xelp_ovr.h`, and the suite's `#ifdef`s pick the test cases
+that apply.
+
+- **append-only** - no line editing and no history (the small-target CLI)
+- **err-fallback** - `XELP_ERR_FALLBACK` set to 1
+- **help-maxstr** - `XELP_HELP_MAXSTR` set to 64
+- **hist-depth3** - a history depth that is not a power of two
+- **no-help-cmd** - built-in `help` command turned off
+- **no-numout** - number output compiled out
+- **num-int** - `XELPNUM` set to `int`
+
+To add a profile, create a new directory with an `xelp_ovr.h`. `make
+tests-profiles` picks it up.
+
+### Compile tests
+
+Each file in `tests/compile/` states on its first line whether it must
+compile (`expect: ok`) or fail (`expect: error`). The failing cases include
+a 0.3.x-style callback passed to each `XELP_SET_FN_*` setter and a setter
+given `0`. They must fail as hard errors in a build with no `-Werror`, so
+every user gets the error, not a warning.
 
 ## What is JumpBug?
 
@@ -170,8 +228,8 @@ make clean && make tests
 Plain `char` signedness is implementation-defined. x86 and Apple ARM64
 default to signed; most ARM Linux and embedded MCU toolchains default to
 unsigned. The whole CI matrix runs on the signed-by-default hosts, so a
-signedness bug can pass every job and still break on real hardware --
-which is exactly what happened in
+signedness bug can pass every job and still break on real hardware.
+That is what happened in
 [issue #18](https://github.com/deftio/xelp/issues/18), where the history
 browse sentinel `-1` stored as `255` and never compared equal.
 
@@ -181,7 +239,7 @@ The suite is therefore built and run a second time with `-funsigned-char`:
 make tests-unsigned-char
 ```
 
-This is a prerequisite of `make validate`, so it runs on every CI job.
+It is part of `make validate`, so it runs on every CI job.
 When adding state variables that hold negative values or sentinels, prefer
 `int` over `char`, and confirm both builds pass.
 

@@ -29,6 +29,91 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
+<h2>v0.4.0 (unreleased)</h2>
+<p><strong>One release for every channel.</strong> GitHub Releases, the Arduino
+Library Manager, PlatformIO and the ESP Component Registry all get 0.4.0. The
+Arduino Library Manager never indexed 0.3.1 to 0.3.5, so Arduino users move from
+0.3.0 straight to 0.4.0. Almost every change is a compile error that points at
+the line to fix; see the
+<a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">migration guide</a>.</p>
+
+<h3>Breaking</h3>
+<ul>
+  <li><strong>Platform callbacks receive the instance:</strong>
+      <code>void out(XELP*, char)</code>, <code>void bksp(XELP*)</code>,
+      <code>void thr(XELP*, char)</code>, <code>void mode(XELP*, int)</code>. One
+      function can serve any number of consoles.</li>
+  <li><strong>Setters are arity-checked.</strong> <code>XELP_SET_FN_OUT</code>,
+      <code>_ERR</code>, <code>_BKSP</code>, <code>_THR</code> and <code>_EMCHG</code>
+      reject a 0.3.x callback with a hard compile error and no longer take
+      <code>0</code>; <code>XELP_CLR_FN_*</code> unbinds. In C++ the setters are typed
+      and <code>nullptr</code> unbinds.</li>
+  <li><strong>Number parsing is wider and renamed:</strong> <code>XelpStrToNum</code>,
+      <code>XelpNextNum</code>, <code>XelpArgNum</code>, <code>XelpArgvNum</code>, typed
+      <code>XELPNUM</code> (default <code>long</code>), with <code>XELP_E_OVERFLOW</code>
+      for out-of-range input. <code>XelpStr2Int</code> is removed.</li>
+  <li><strong>Tables:</strong> table pointers are <code>const</code>; every walk stops at
+      the first null function pointer; the default handler runs only when no name
+      matched.</li>
+  <li><strong>Built-in <code>help</code></strong> when the table has no entry of that name.</li>
+  <li><strong>An overlong typed line is discarded</strong> at ENTER with
+      <code>XELP_E_CMDBUFFULL</code> in R0, instead of running its truncated start.</li>
+  <li><strong>CTRL-P always reaches CLI</strong>, so a console with only a default
+      handler cannot be stuck in KEY mode.</li>
+  <li><strong>C++ wrapper split and rebuilt:</strong> portable <code>XelpCLI</code>
+      (<code>XelpCLI.h</code>, pure C++11, <code>init()</code>) and Arduino
+      <code>XelpArduino</code> (<code>XelpArduino.h</code>, <code>begin()</code>,
+      <code>poll()</code>). Commands are plain functions bound with
+      <code>cmd&lt;&amp;fn&gt;</code>; lambda lists and the command caps are gone.</li>
+</ul>
+
+<h3>Added</h3>
+<ul>
+  <li>Application context pointer (<code>XELP_SET_APP_PTR</code> /
+      <code>setAppPtr()</code>).</li>
+  <li><code>XelpOutNum</code> / <code>XelpOutUNum</code>: integer output without
+      printf or division. <code>XelpStrToUNum</code> for unsigned input.</li>
+  <li><code>XelpErr()</code> error channel, <code>XelpCopy()</code>,
+      <code>XelpDiscardInput()</code>.</li>
+  <li><code>examples/cpp/</code>: copy-ready C++ consoles for POSIX, Arduino serial,
+      ESP32 USB plus BLE, ESP-IDF, the Pico SDK and bare metal, sharing one
+      <code>commands.cpp</code>.</li>
+  <li>Gates: <code>make check</code> covers the GitHub settings CI depends on, the
+      full validate suite (C and C++ tests, every feature profile, ASan and UBSan,
+      compile tests, zero undefined symbols, ShellCheck and actionlint), the
+      Arduino matrix, the SDK examples, Cortex-M0 freestanding links and CodeQL.</li>
+</ul>
+
+<h3>Fixed</h3>
+<ul>
+  <li><a href="https://github.com/deftio/xelp/issues/21">#21</a> C++ wrapper did not
+      compile under C++11 (Arduino ESP32 2.x) or on AVR.</li>
+  <li><a href="https://github.com/deftio/xelp/issues/22">#22</a> <code>help</code> is
+      built in.</li>
+  <li><a href="https://github.com/deftio/xelp/issues/23">#23</a> no 16-command or
+      8-key cap.</li>
+  <li><a href="https://github.com/deftio/xelp/issues/24">#24</a> wrapper state is
+      per instance, not shared.</li>
+  <li><a href="https://github.com/deftio/xelp/issues/25">#25</a> ESP32 BLE input and
+      connection state are handed to the one owner task.</li>
+  <li>Arduino Library Manager stuck at 0.3.0 (symlinks under
+      <code>examples/</code>).</li>
+  <li>Null-function table entries, help truncated at 255 characters, backspace
+      while muted, DEL in append-only builds, copied instances pointing at the
+      original's buffer, runtime division in the core, and an <code>-O3</code>
+      warning on ARM and AVR.</li>
+  <li>Release workflow hardening, and test gates that could pass falsely.</li>
+</ul>
+
+<p><strong>Size:</strong> KEY-only builds are smaller on every target; CLI and FULL
+builds grow with the new features (ARM Thumb FULL 3587&nbsp;&rarr;&nbsp;4570 bytes).
+A two-console C app on Cortex-M0 links in 3428 bytes with no libc or libgcc. See
+the CHANGELOG for every target.</p>
+
+<p><strong>Credits:</strong> the review, design and implementation of this release
+were done with substantial help from AI assistants (Anthropic's Claude and
+OpenAI's Codex), under the maintainer's direction and review.</p>
+
 <h2>v0.3.5 (2026-08-01)</h2>
 <p><strong>No library code changes.</strong> <code>src/xelp.c</code> and
 <code>src/xelp.h</code> are byte-identical to 0.3.4 apart from the version macro,

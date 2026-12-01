@@ -105,23 +105,6 @@ int JumpBug_OutN( int (*f)(char), int n ){
     return JB_FAIL;
 }
 /***************************************
- JumpBug_OutNR write out a decimal integer
- old way uses recursion..
- 
-void intParseRecursive (int t, int o,  int (*f)(char)) {
-    if(t != 0) intParseRecursive(t / 10, t % 10, f);
-    f((char)o  + '0');
-}
-int JumpBug_OutNR ( int (*f)(char), int n ){
-    if (f) {
-        if(n < 0) { n = -n, f('-');}
-        intParseRecursive(n/10,n%10,f);
-        return JB_PASS;
-    }
-    return JB_FAIL;
-}
-*/
-/***************************************
  JumpBug_OutN write out a decimal integer with space padding
   equiavlent ot %d in printf family
   e.g. printf("%4d",12) ==> "  12"  

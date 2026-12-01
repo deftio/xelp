@@ -1,0 +1,10 @@
+{
+  "state": "not-configured",
+  "languages": [],
+  "query_suite": "default",
+  "threat_model": "remote",
+  "updated_at": "2026-12-01T00:00:00Z",
+  "schedule": null,
+  "runner_type": "standard",
+  "runner_label": ""
+}

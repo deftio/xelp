@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stub compote: logs; "component upload" marks ESP-IDF as published.
+echo "compote $*" >> "$STUB_LOG"
+[ "$1 $2" = "component upload" ] && touch "$STUB_STATE/idf.published"
+exit 0

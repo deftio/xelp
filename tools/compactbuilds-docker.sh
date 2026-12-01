@@ -51,6 +51,7 @@ cat > "$CFG_DIR/key/xelp_ovr.h" << 'EOF'
 #undef XELP_ENABLE_KEY
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 
 #define XELP_ENABLE_KEY       1
 EOF
@@ -64,6 +65,7 @@ cat > "$CFG_DIR/cli/xelp_ovr.h" << 'EOF'
 #undef XELP_ENABLE_KEY
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 
 #define XELP_ENABLE_KEY       1
 #define XELP_ENABLE_CLI       1
@@ -80,6 +82,7 @@ cat > "$CFG_DIR/full/xelp_ovr.h" << 'EOF'
 #undef XELP_ENABLE_KEY
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 
 #define XELP_ENABLE_KEY       1
 #define XELP_ENABLE_CLI       1
@@ -88,6 +91,7 @@ cat > "$CFG_DIR/full/xelp_ovr.h" << 'EOF'
 #define XELP_ENABLE_ARGV      1
 #define XELP_ENABLE_HELP      1
 #define XELP_ENABLE_THR       1
+#define XELP_ENABLE_NUMOUT    1
 EOF
 
 # --- Helper: compile and return .text size ---------------------------------
@@ -104,7 +108,7 @@ get_text_size() {
     local diag_file
     diag_file=$(mktemp)
     # Capture both stdout and stderr (cc65 writes errors to stdout)
-    eval $cc_cmd >"$diag_file" 2>&1 || true
+    eval "$cc_cmd" >"$diag_file" 2>&1 || true
 
     # Some compilers (SDCC, cc65) may ignore -o; check fallback locations
     if [ ! -f "$OBJ" ]; then
@@ -117,9 +121,11 @@ get_text_size() {
     fi
 
     if [ ! -f "$OBJ" ]; then
-        echo "  DIAG: compile failed:" >> "$LOG_FILE"
-        head -3 "$diag_file" >> "$LOG_FILE" 2>/dev/null
-        echo "  DIAG: command was: $cc_cmd" >> "$LOG_FILE"
+        {
+            echo "  DIAG: compile failed:"
+            head -3 "$diag_file" 2>/dev/null
+            echo "  DIAG: command was: $cc_cmd"
+        } >> "$LOG_FILE"
         rm -f "$diag_file"
         read -r ok fail < "$DIAG_COUNT_FILE"
         echo "$ok $((fail + 1))" > "$DIAG_COUNT_FILE"
@@ -213,12 +219,23 @@ build_target 8 "AVR (ATmega328P)" "avr-gcc" \
 build_target 8 "AVR (ATtiny85)" "avr-gcc" \
     "avr-gcc -c $SRC $INCLUDE -Os -mmcu=attiny85 -Wall -o $OBJ"
 
-# TODO: MCS-51 sizes inflated (~10KB CLI/FULL); needs investigation
-#build_target 8 "MCS-51 (8051)" "SDCC" \
-#    "sdcc -mmcs51 --model-small --opt-code-size -c $SRC $INCLUDE -o $OBJ"
+# 8051 code is large by nature (no stack-relative addressing, 8-bit pointer
+# arithmetic), so its sizes run well above the other 8-bit targets.
+build_target 8 "MCS-51 (8051)" "SDCC" \
+    "sdcc -mmcs51 --model-small --opt-code-size -c $SRC $INCLUDE -o $OBJ"
 
 build_target 8 "Z80" "SDCC" \
     "sdcc -mz80 --opt-code-size -c $SRC $INCLUDE -o $OBJ"
+
+# 6502: every argument goes through cc65's software stack, the worst case for
+# the extra XELP* callback argument.  cc65 writes assembly beside the source,
+# so compile and assemble in /tmp.  build_target appends the profile flags to
+# the command, so they arrive here as arguments and go to cc65.
+cc65_obj() {
+    cc65 -t none -O "$@" -o /tmp/xelp6502.s && ca65 -t none /tmp/xelp6502.s -o "$OBJ"
+}
+build_target 8 "6502" "cc65" \
+    "cc65_obj $SRC $INCLUDE"
 
 build_target 8 "6800 (HC08)" "SDCC" \
     "sdcc -mhc08 --stack-auto --opt-code-size -c $SRC $INCLUDE -o $OBJ"
@@ -292,9 +309,10 @@ echo ""
 echo "$SEP"
 echo "Function size table (GCC x86-64, FULL config)"
 echo "$SEP"
-gcc -c $SRC $INCLUDE -Os -Wall -o $OBJ 2>&1
-nm $OBJ -n -S --size-sort -f sysv -t d 2>/dev/null | grep -E "FUNC" || true
-rm -f $OBJ
+# shellcheck disable=SC2086  # $INCLUDE is a list of -I flags, split on purpose
+gcc -c "$SRC" $INCLUDE -Os -Wall -o "$OBJ" 2>&1
+nm "$OBJ" -n -S --size-sort -f sysv -t d 2>/dev/null | grep -E "FUNC" || true
+rm -f "$OBJ"
 
 # --- Summary table ---------------------------------------------------------
 
@@ -327,9 +345,11 @@ echo "CSV written: $(wc -l < "$CSV_FILE") rows (including header)."
 # --- Diagnostic summary ----------------------------------------------------
 read -r DIAG_OK DIAG_FAIL < "$DIAG_COUNT_FILE"
 rm -f "$DIAG_COUNT_FILE"
-echo "" >> "$LOG_FILE"
-echo "$SEP" >> "$LOG_FILE"
-echo "SUMMARY: $DIAG_OK successful size extractions, $DIAG_FAIL failures" >> "$LOG_FILE"
+{
+    echo ""
+    echo "$SEP"
+    echo "SUMMARY: $DIAG_OK successful size extractions, $DIAG_FAIL failures"
+} >> "$LOG_FILE"
 echo "Diagnostic log written to $LOG_FILE"
 
 echo ""

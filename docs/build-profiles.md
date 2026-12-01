@@ -74,7 +74,8 @@ without KEY, or KEY without HELP.
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall of previous commands) | `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT` | ~550 bytes |
 | `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | -- | ~530-700 bytes + `XELP_ARGVBUFSZ` RAM |
 | `XELP_ENABLE_THR` | Pass-through mode -- redirect all keys to another peripheral | -- | ~50-125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help command listing all registered commands | -- | ~180-350 bytes |
+| `XELP_ENABLE_HELP` | `XelpHelp()` and the built-in `help` command listing all registered commands | -- | ~180-350 bytes |
+| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing is always included. | -- | small; division-free |
 | `XELP_ENABLE_FULL` | Shorthand: enables KEY, CLI, THR, and HELP | -- | All combined |
 
 `XELP_ENABLE_FULL` does *not* enable `XELP_ENABLE_LINE_EDIT`. To get line
@@ -119,6 +120,36 @@ Override in `xelpcfg.h`:
 | `XELP_REGS_SZ` | 4 | Number of callee-clobbers-all return registers (minimum 4). R0 is command status, R1-R3 are command-specific. |
 | `XELPREG` | `int` | Register type (change for platforms where `int` is not ideal) |
 
+Command tables have no size limit in the library. The instance stores one
+pointer per table, and every walk stops at `XELP_FUNC_ENTRY_LAST`.
+
+## Number Type
+
+The number parsers and formatters (`XelpStrToNum`, `XelpStrToUNum`,
+`XelpNextNum`, `XelpArgNum`, `XelpArgvNum`, `XelpOutNum`, `XelpOutUNum`) use
+`XELPNUM` and `XELPUNUM`, `long` and `unsigned long` by default. `long` is at
+least 32 bits even where `int` is 16 bits.
+
+| Define | Default | Purpose |
+|--------|---------|---------|
+| `XELPNUM` | `long` | Signed number type |
+| `XELPUNUM` | `unsigned long` | Unsigned number type, same size as `XELPNUM` |
+| `XELPNUM_MAX`, `XELPNUM_MIN` | `LONG_MAX`, `LONG_MIN` | Range of `XELPNUM` |
+| `XELPUNUM_MAX` | `ULONG_MAX` | Range of `XELPUNUM` |
+
+Set all five together in `xelp_ovr.h`. They are defined after `xelp_ovr.h`
+is included, so no `#undef` is needed:
+
+```c
+/* xelp_ovr.h -- int arithmetic on a small part */
+#include <limits.h>
+#define XELPNUM       int
+#define XELPUNUM      unsigned int
+#define XELPNUM_MAX   INT_MAX
+#define XELPNUM_MIN   INT_MIN
+#define XELPUNUM_MAX  UINT_MAX
+```
+
 ## Prompt
 
 | Define | Default | Purpose |
@@ -142,90 +173,47 @@ XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");
 | `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Header for KEY command help section |
 | `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Header for CLI command help section |
 | `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message shown at top of help |
+| `XELP_HELP_CMD` | `"help"` | Command word xelp answers itself with `XelpHelp()` when no table entry has that name. `#undef` to turn the built-in off. |
+| `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
+| `XELP_HELP_MAXSTR` | 0 | Bytes read from each help string; 0 means no limit |
 
-## Example xelpcfg.h for Each Profile
+## Error Channel
+
+| Define | Default | Purpose |
+|--------|---------|---------|
+| `XELP_ERR_FALLBACK` | 0 | Where `XelpErr()` text goes with no error callback: 0 drops it, 1 sends it through the normal output (which respects mute) |
+
+## Example xelp_ovr.h for Each Profile
+
+The shipped `xelpcfg.h` enables every feature. To build a smaller profile,
+leave `xelpcfg.h` as it is, define `XELP_CONFIG_OVERRIDE`, and `#undef` what
+you do not need in `xelp_ovr.h` (see the next section).
 
 ### KEY only
 
 ```c
-#ifndef __XELP_CONFIG_H__
-#define __XELP_CONFIG_H__
-
-#ifdef XELP_CONFIG_OVERRIDE
-#include "xelp_ovr.h"
-#else
-
-#define XELPKEY_CLI      (XELPKEY_CTP)
-#define XELPKEY_KEY      (XELPKEY_ESC)
-
-#define XELP_ENABLE_KEY  1
-
-#define XELP_REGS_SZ    4
-#define XELPREG int
-
-#endif /* XELP_CONFIG_OVERRIDE */
-#endif /* __XELP_CONFIG_H__ */
+/* xelp_ovr.h */
+#undef XELP_ENABLE_CLI
+#undef XELP_ENABLE_LINE_EDIT
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 ```
 
 ### CLI (typical)
 
 ```c
-#ifndef __XELP_CONFIG_H__
-#define __XELP_CONFIG_H__
-
-#ifdef XELP_CONFIG_OVERRIDE
-#include "xelp_ovr.h"
-#else
-
-#define XELPKEY_CLI      (XELPKEY_CTP)
-#define XELPKEY_KEY      (XELPKEY_ESC)
-
-#define XELP_CLI_ESC     ('`')
-#define XELP_QUO_ESC     ('\\')
-
-#define XELP_ENABLE_CLI        1
-#define XELP_ENABLE_LINE_EDIT  1
-#define XELP_ENABLE_KEY        1
-#define XELP_ENABLE_HELP       1
-#define XELP_ENABLE_HISTORY    1   /* optional: UP/DOWN arrow command recall */
-
+/* xelp_ovr.h */
+#undef  XELP_ENABLE_THR
+#undef  XELP_CLI_PROMPT
 #define XELP_CLI_PROMPT  "mydev>"
-
-#define XELP_REGS_SZ    4
-#define XELPREG int
-
-#endif /* XELP_CONFIG_OVERRIDE */
-#endif /* __XELP_CONFIG_H__ */
 ```
 
 ### Full
 
-```c
-#ifndef __XELP_CONFIG_H__
-#define __XELP_CONFIG_H__
-
-#ifdef XELP_CONFIG_OVERRIDE
-#include "xelp_ovr.h"
-#else
-
-#define XELPKEY_CLI      (XELPKEY_CTP)
-#define XELPKEY_KEY      (XELPKEY_ESC)
-#define XELPKEY_THR      (XELPKEY_CTT)
-
-#define XELP_CLI_ESC     ('`')
-#define XELP_QUO_ESC     ('\\')
-
-#define XELP_ENABLE_FULL       1
-#define XELP_ENABLE_LINE_EDIT  1
-
-#define XELP_CLI_PROMPT  "xelp>"
-
-#define XELP_REGS_SZ    4
-#define XELPREG int
-
-#endif /* XELP_CONFIG_OVERRIDE */
-#endif /* __XELP_CONFIG_H__ */
-```
+The defaults already enable every feature, so no `xelp_ovr.h` is needed.
 
 ## Config Override for Multi-Target Builds
 

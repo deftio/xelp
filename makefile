@@ -1,8 +1,32 @@
 # make file for xelp posix tests (xelp interpreter for embedded systems)
 # @author M A Chatterjee <deftio [at] deftio [dot] com>
 
-CC=gcc   	# C compiler to use
-CPP=g++		# C++ compiler to use
+# C compiler.  An explicit CC (environment, as CI sets it, or command line)
+# wins; only make's built-in default "cc" is replaced by gcc.
+ifeq ($(origin CC),default)
+CC = gcc
+endif
+
+# gcov reader matching the compiler: GCC's gcov cannot read clang's coverage
+# data, so a clang build uses llvm-cov gcov (the matching version when it
+# exists).  Override with GCOV="...".
+CC_IS_CLANG := $(shell $(CC) --version 2>/dev/null | grep -qi clang && echo 1)
+ifeq ($(origin GCOV),undefined)
+ifeq ($(CC_IS_CLANG),1)
+CLANG_MAJOR := $(shell $(CC) -dumpversion 2>/dev/null | cut -d. -f1)
+GCOV := $(shell \
+	if gcov --version 2>/dev/null | grep -q LLVM; then echo gcov; \
+	elif command -v llvm-cov-$(CLANG_MAJOR) >/dev/null 2>&1; then echo "llvm-cov-$(CLANG_MAJOR) gcov"; \
+	elif command -v llvm-cov >/dev/null 2>&1; then echo "llvm-cov gcov"; \
+	elif command -v xcrun >/dev/null 2>&1; then echo "xcrun llvm-cov gcov"; \
+	else echo gcov; fi)
+else
+GCC_MAJOR := $(shell $(CC) -dumpversion 2>/dev/null | cut -d. -f1)
+GCOV := $(shell \
+	if command -v gcov-$(GCC_MAJOR) >/dev/null 2>&1; then echo gcov-$(GCC_MAJOR); \
+	else echo gcov; fi)
+endif
+endif
 
 C_FLAGS=-I. -Wall -Wextra -Werror -g -O0 -fprofile-arcs -ftest-coverage
 CPP_FLAGS=-std=c++11 -Wall
@@ -13,7 +37,7 @@ BUILD_DIR=build
 INCLUDES=\
     -I$(LIB_DIR)\
 
-.PHONY: help tests tests-unsigned-char clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint
+.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings
 
 #=======================================================================
 # Default target: print available targets
@@ -24,6 +48,12 @@ help:
 	@echo "  make prerelease   Validate + cross-build sizes + update README tables"
 	@echo "  make tests        Build + run unit tests with coverage"
 	@echo "  make tests-unsigned-char  Run unit tests built with -funsigned-char"
+	@echo "  make tests-cpp    C++ wrapper tests: g++ and clang++, C++11/17, freestanding, Arduino stub"
+	@echo "  make tests-profiles  Unit tests rebuilt in other feature profiles (tests/profiles/)"
+	@echo "  make tests-sanitize  C and C++ unit suites (and every profile) under ASan + UBSan"
+	@echo "  make tests-compile   Positive and negative compile tests (tests/compile/)"
+	@echo "  make symcheck     Fail on any undefined symbol in standalone xelp.o (SYMCHECK_ARGS=\"--strict --m0\")"
+	@echo "  make m0-check     Cortex-M0: symcheck --m0 plus freestanding C and C++ links (Docker)"
 	@echo "  make examples     Build all examples (no interactive launch)"
 	@echo "  make example      Build + run the posix ncurses demo (interactive)"
 	@echo "  make coverage     Tests + coverage summary"
@@ -31,8 +61,17 @@ help:
 	@echo "  make sizes        Feature profile compiled sizes (ARM + host)"
 	@echo "  make version      Extract and print library version"
 	@echo "  make fuzz         Run fuzz tests (requires clang + libFuzzer)"
+	@echo "  make fuzz-release Release fuzz campaign: each harness FUZZ_RELEASE_TIME s (default 1800)"
+	@echo "  make tests-release Release-script resume tests (stubs, offline)"
 	@echo "  make lint         Run cppcheck static analysis on src + examples"
-	@echo "  make clean        Remove test build artifacts"
+	@echo "  make check        gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)"
+	@echo "  make gh-settings  GitHub settings CI needs: CodeQL default setup off, required checks match (gh)"
+	@echo "  make arduino      Compile Arduino examples on the pinned matrix + arduino-lint (slow first run)"
+	@echo "  make sdk-examples ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images"
+	@echo "  make cpp-examples examples/cpp checks: identical commands, transcript, coverage"
+	@echo "  make codeql       CodeQL c-cpp + actions with the shared config (fails on any finding)"
+	@echo "  make clean        Remove build artifacts (keeps the pinned tool caches)"
+	@echo "  make clean-cache  Remove the pinned tool caches (Arduino cores, arduino-lint)"
 	@echo "  make clean-all    Remove all build artifacts including examples"
 	@echo ""
 
@@ -49,19 +88,31 @@ OBJ_TESTS=\
     $(BUILD_DIR)/jumpbug_unit_test_fw.o\
     $(BUILD_DIR)/xelp_unit_tests.o
 
-$(BUILD_DIR)/xelp.o: $(LIB_DIR)/xelp.c $(LIB_DIR)/xelp.h $(LIB_DIR)/xelpcfg.h | $(BUILD_DIR)
+# The objects depend on the compiler and flags through this stamp, so a
+# build with another CC (CC=clang make tests) never links stale objects.
+CC_STAMP=$(BUILD_DIR)/cc.stamp
+$(CC_STAMP): FORCE | $(BUILD_DIR)
+	@echo '$(CC) $(C_FLAGS)' | cmp -s - $@ || echo '$(CC) $(C_FLAGS)' > $@
+FORCE:
+.PHONY: FORCE
+
+$(BUILD_DIR)/xelp.o: $(LIB_DIR)/xelp.c $(LIB_DIR)/xelp.h $(LIB_DIR)/xelpcfg.h $(CC_STAMP) | $(BUILD_DIR)
 	$(CC) $(C_FLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/jumpbug_unit_test_fw.o: $(TEST_DIR)/jumpbug_unit_test_fw.c | $(BUILD_DIR)
+$(BUILD_DIR)/jumpbug_unit_test_fw.o: $(TEST_DIR)/jumpbug_unit_test_fw.c $(CC_STAMP) | $(BUILD_DIR)
 	$(CC) $(C_FLAGS) $(INCLUDES) -c $< -o $@
 
-$(BUILD_DIR)/xelp_unit_tests.o: $(TEST_DIR)/xelp_unit_tests.c $(LIB_DIR)/xelp.h $(LIB_DIR)/xelpcfg.h | $(BUILD_DIR)
+$(BUILD_DIR)/xelp_unit_tests.o: $(TEST_DIR)/xelp_unit_tests.c $(LIB_DIR)/xelp.h $(LIB_DIR)/xelpcfg.h $(CC_STAMP) | $(BUILD_DIR)
 	$(CC) $(C_FLAGS) $(INCLUDES) -c $< -o $@
 
 tests: $(OBJ_TESTS)
 	$(CC) $(C_FLAGS) $(INCLUDES) $(OBJ_TESTS) -o $(BUILD_DIR)/xelp_unit_tests.out
+	@# Counters from an older build of xelp.o do not match a rebuilt object
+	@# (gcov reports "GCOV_TAG_COUNTER_ARCS mismatch" and a bogus percentage),
+	@# so every run starts from fresh counters.
+	@find $(BUILD_DIR) -maxdepth 1 -name '*.gcda' -delete
 	@$(BUILD_DIR)/xelp_unit_tests.out
-	@gcov -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c
+	@$(GCOV) -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c
 	@mv -f *.gcov $(BUILD_DIR)/ 2>/dev/null || true
 
 #-----------------------------------------------------------------------
@@ -85,9 +136,56 @@ tests-unsigned-char:
 		-o $(UC_DIR)/xelp_unit_tests_uc.out
 	@$(UC_DIR)/xelp_unit_tests_uc.out
 
+#-----------------------------------------------------------------------
+# The unit suite rebuilt in other feature profiles.  Each directory under
+# tests/profiles/ holds an xelp_ovr.h; the suite's #ifdefs pick the cases
+# that apply.  No coverage instrumentation (the main `tests` run owns that).
+PROFILE_DIRS=$(wildcard $(TEST_DIR)/profiles/*)
+
+tests-profiles:
+	@for d in $(PROFILE_DIRS); do \
+		n=$$(basename $$d); mkdir -p $(BUILD_DIR)/profiles/$$n; \
+		echo "--- unit tests, profile $$n ---"; \
+		$(CC) -I. -Wall -Wextra -Werror -g -O0 -DXELP_CONFIG_OVERRIDE -I$$d $(INCLUDES) \
+			$(LIB_DIR)/xelp.c $(TEST_DIR)/jumpbug_unit_test_fw.c $(TEST_DIR)/xelp_unit_tests.c \
+			-o $(BUILD_DIR)/profiles/$$n/xelp_unit_tests.out || exit 1; \
+		(cd $(BUILD_DIR)/profiles/$$n && ./xelp_unit_tests.out > run.log 2>&1); rc=$$?; \
+		grep -E "^Total|passed|failed" $(BUILD_DIR)/profiles/$$n/run.log; \
+		if [ $$rc -ne 0 ]; then echo "FAIL: profile $$n exited $$rc (log: $(BUILD_DIR)/profiles/$$n/run.log)"; exit 1; fi; \
+	done
+
+#-----------------------------------------------------------------------
+# The C suite (default, unsigned char, every profile) and the C++ suite
+# under AddressSanitizer + UndefinedBehaviorSanitizer, every report fatal.
+# Catches out-of-bounds and uninitialized-index bugs in tests and core that
+# the plain builds pass silently.  SAN_CC / SAN_CXX pick the compiler.
+tests-sanitize:
+	@bash tools/sanitize-tests.sh
+
+#-----------------------------------------------------------------------
+# Compile tests: files that must build, and files that must fail to build
+# (for example a 0.3.x callback passed to a 0.4.0 setter).
+tests-compile:
+	@bash tools/compile-tests.sh
+
+#-----------------------------------------------------------------------
+# C++ wrapper tests.  Needs a real GCC (brew install gcc on macOS, where
+# g++ is Apple clang) and clang++.  See tools/cpp-check.sh.
+tests-cpp:
+	@bash tools/cpp-check.sh
+
+#-----------------------------------------------------------------------
+# Undefined-symbol check for standalone, non-instrumented xelp.o objects
+# (-ffreestanding -fno-stack-protector) across tools/profiles.txt and
+# -O0/-Os/-O2/-O3.  Strict: any undefined symbol fails.  Add --m0 for the
+# Cortex-M0 objects (Docker), as `make check` and the release do.
+SYMCHECK_ARGS ?= --strict
+symcheck:
+	@bash tools/symcheck.sh $(SYMCHECK_ARGS)
+
 coverage: tests
 	@echo "--- Coverage Summary ---"
-	@gcov -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c 2>/dev/null | grep -E "File|Lines|Branches|Taken"
+	@$(GCOV) -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c 2>/dev/null | grep -E "File|Lines|Branches|Taken"
 	@mv -f *.gcov $(BUILD_DIR)/ 2>/dev/null || true
 	@echo "See $(BUILD_DIR)/xelp.c.gcov for line-by-line details (gcov -b)"
 
@@ -99,13 +197,13 @@ version:
 
 #=======================================================================
 # Build examples (build-only, no interactive launch)
-# posix-simple and posix-simple-cpp require ncurses
+# posix-simple requires ncurses
 
 examples:
 	@echo "--- Building posix-simple ---"
 	$(MAKE) -C examples/posix-simple BUILD_DIR=../../build/examples/posix-simple build
-	@echo "--- Building posix-simple-cpp ---"
-	$(MAKE) -C examples/posix-simple-cpp BUILD_DIR=../../build/examples/posix-simple-cpp build
+	@echo "--- Building cpp/posix ---"
+	$(MAKE) -C examples/cpp/posix BUILD=../../../build/examples/cpp-posix
 	@echo "--- Building scripting ---"
 	$(MAKE) -C examples/scripting BUILD_DIR=../../build/examples/scripting build
 	@echo "--- Building posix-argv ---"
@@ -126,39 +224,110 @@ lint:
 			--error-exitcode=1 \
 			--suppress=missingIncludeSystem \
 			-I src \
-			src/ examples/posix-simple/ examples/scripting/ examples/posix-argv/; \
+			src/ examples/posix-simple/ examples/scripting/ examples/posix-argv/ || exit 1; \
 		echo "--- cppcheck: examples (C++) ---"; \
 		cppcheck --enable=warning,performance,portability \
 			--error-exitcode=1 \
 			--suppress=missingIncludeSystem \
 			-I src \
 			--language=c++ \
-			examples/posix-simple-cpp/xelp-example-cpp.cpp; \
+			examples/cpp/posix/platform.cpp examples/cpp/posix/commands.cpp || exit 1; \
 		echo "--- cppcheck passed ---"; \
 	else \
 		echo "--- cppcheck not found, skipping lint (install: brew/apt install cppcheck) ---"; \
 	fi
+	@bash tools/script-lint.sh
+
+#=======================================================================
+# Repository hygiene.  The Arduino Library Manager rejects any release that
+# contains a symlink (rule LS005); 0.3.1-0.3.5 were never indexed because of
+# symlinks under examples/.  Fail fast if one is ever tracked again.
+check-symlinks:
+	@LINKS=$$(git ls-files -s | awk '$$1 == "120000" { print $$4 }'); \
+	if [ -n "$$LINKS" ]; then \
+		echo "FAIL: tracked symlinks block Arduino Library Manager indexing:"; \
+		echo "$$LINKS" | sed 's/^/  /'; exit 1; \
+	fi; echo "--- no tracked symlinks ---"
+
+#=======================================================================
+# Arduino gate: every Arduino example on the pinned matrix in
+# tools/arduino-matrix.txt, isolated under build/arduino/, plus strict
+# arduino-lint.  Not part of validate (needs board cores); the release
+# script runs it.  ARDUINO_FILTER=<env-or-sketch> builds a subset.
+arduino:
+	@bash tools/arduino-check.sh $(ARDUINO_FILTER)
+
+#=======================================================================
+# CodeQL gate: same config and query suites as .github/workflows/codeql.yml.
+codeql:
+	@bash tools/codeql-check.sh
+
+#=======================================================================
+# examples/cpp: shared commands identical everywhere, PORT: markers, host
+# transcript with 100% coverage of commands.cpp, the posix example end to
+# end, and the BLE handoff tests.  Part of validate.
+cpp-examples:
+	@bash tools/cpp-examples-check.sh
+
+# ESP-IDF, Pico SDK and bare-metal C++ examples, built against this
+# checkout in pinned Docker images.  Not part of validate (Docker, large
+# images); `make check` and the release run it.
+sdk-examples:
+	@bash tools/sdk-examples.sh $(SDK_FILTER)
+
+#=======================================================================
+# make check -- everything that predicts the cloud result, before pushing:
+# the GitHub settings CI depends on, validate, the Arduino matrix, the SDK
+# examples, the Cortex-M0 links and CodeQL, stopping at the first failure.
+check:
+	@$(MAKE) --no-print-directory gh-settings
+	@$(MAKE) --no-print-directory validate
+	@$(MAKE) --no-print-directory arduino
+	@$(MAKE) --no-print-directory sdk-examples
+	@$(MAKE) --no-print-directory m0-check
+	@$(MAKE) --no-print-directory codeql
+	@echo ""
+	@echo "=== make check passed: gh-settings + validate + arduino + sdk-examples + m0-check + codeql ==="
+
+# GitHub settings that CI depends on (read-only, needs gh): CodeQL default
+# setup off, and branch protection requiring exactly the jobs in
+# tools/release-required-checks.txt.  First in `make check` and in the
+# release preflight, so a settings mismatch fails here, not in CI.
+gh-settings:
+	@bash tools/gh-settings-check.sh
+
+# Cortex-M0 in the cross-build image: xelp.o has zero undefined symbols in
+# every profile and optimization level, and two apps (C, and C++ with
+# cmd<&fn>) link with -nostdlib and no -lgcc.  Report: build/linksize/report.txt.
+m0-check:
+	@bash tools/crossbuild.sh --image
+	@bash tools/symcheck.sh --strict --m0
+	@bash tools/linksize.sh
 
 #=======================================================================
 # Local validation: lint + tests + examples build (no Docker, no release)
 # Use this for day-to-day development before pushing.
 
-validate: lint tests tests-unsigned-char examples
+#=======================================================================
+# Release-script resume tests: tools/make_release.sh state logic against
+# stub gh/curl/make/docker/pio/compote and a throwaway local origin.
+# Offline, a few seconds; never touches this repository's refs.
+tests-release:
+	@bash tests/release/run_release_tests.sh
+
+validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release
 	@echo ""
 	@echo "--- Coverage gate ---"
-	@LINE_PCT=$$(gcov -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c 2>/dev/null \
-		| grep "Lines executed" | head -1 \
-		| grep -o '[0-9]*\.[0-9]*'); \
-	BRANCH_PCT=$$(gcov -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c 2>/dev/null \
-		| grep "Taken at least once" | head -1 \
-		| grep -o '[0-9]*\.[0-9]*'); \
+	@echo "  ($(CC), $(GCOV))"
+	@REPORT=$$($(GCOV) -b -o $(BUILD_DIR) $(LIB_DIR)/xelp.c 2>/dev/null); \
 	mv -f *.gcov $(BUILD_DIR)/ 2>/dev/null || true; \
+	LINE_PCT=$$(echo "$$REPORT" | grep "Lines executed" | head -1 | grep -o '[0-9]*\.[0-9]*'); \
+	BRANCH_PCT=$$(echo "$$REPORT" | grep "Taken at least once" | head -1 | grep -o '[0-9]*\.[0-9]*'); \
 	echo "  Lines:    $${LINE_PCT}%"; \
 	echo "  Branches: $${BRANCH_PCT}% taken at least once"; \
-	LINE_OK=$$(echo "$${LINE_PCT} >= 100.0" | bc 2>/dev/null || echo 1); \
-	BRANCH_OK=$$(echo "$${BRANCH_PCT} >= 96.0" | bc 2>/dev/null || echo 1); \
-	if [ "$$LINE_OK" != "1" ]; then echo "FAIL: line coverage < 100%"; exit 1; fi; \
-	if [ "$$BRANCH_OK" != "1" ]; then echo "FAIL: branch coverage < 96%"; exit 1; fi
+	if [ -z "$$LINE_PCT" ] || [ -z "$$BRANCH_PCT" ]; then echo "FAIL: no coverage figures from $(GCOV) (a failure, not a pass)"; exit 1; fi; \
+	awk -v l="$$LINE_PCT" 'BEGIN { exit !(l >= 100.0) }' || { echo "FAIL: line coverage < 100%"; exit 1; }; \
+	awk -v b="$$BRANCH_PCT" 'BEGIN { exit !(b >= 96.0) }' || { echo "FAIL: branch coverage < 96%"; exit 1; }
 	@echo ""
 	@echo "=== Validation passed: lint + tests + coverage + examples build clean ==="
 
@@ -184,25 +353,49 @@ FUZZ_FLAGS = -fsanitize=fuzzer,address,undefined -g -O1 -I$(LIB_DIR)
 FUZZ_DIR = tests/fuzz
 FUZZ_TIME ?= 60
 
-fuzz-parsekey: | $(BUILD_DIR)
-	$(FUZZ_CC) $(FUZZ_FLAGS) $(LIB_DIR)/xelp.c $(FUZZ_DIR)/fuzz_parsekey.c \
-		-o $(BUILD_DIR)/fuzz_parsekey
-	@mkdir -p $(FUZZ_DIR)/corpus_parsekey
-	$(BUILD_DIR)/fuzz_parsekey $(FUZZ_DIR)/corpus_parsekey -max_total_time=$(FUZZ_TIME)
+# New inputs, crash artifacts and logs go under build/fuzz/ so the tracked
+# seed corpora in tests/fuzz/corpus_* stay unchanged.  libFuzzer writes
+# discoveries to the first corpus directory and only reads the others.
+FUZZ_OUT = $(BUILD_DIR)/fuzz
 
-fuzz-parse: | $(BUILD_DIR)
-	$(FUZZ_CC) $(FUZZ_FLAGS) $(LIB_DIR)/xelp.c $(FUZZ_DIR)/fuzz_parse.c \
-		-o $(BUILD_DIR)/fuzz_parse
-	@mkdir -p $(FUZZ_DIR)/corpus_parse
-	$(BUILD_DIR)/fuzz_parse $(FUZZ_DIR)/corpus_parse -max_total_time=$(FUZZ_TIME)
-
-fuzz-buf2argv: | $(BUILD_DIR)
-	$(FUZZ_CC) $(FUZZ_FLAGS) $(LIB_DIR)/xelp.c $(FUZZ_DIR)/fuzz_buf2argv.c \
-		-o $(BUILD_DIR)/fuzz_buf2argv
-	@mkdir -p $(FUZZ_DIR)/corpus_buf2argv
-	$(BUILD_DIR)/fuzz_buf2argv $(FUZZ_DIR)/corpus_buf2argv -max_total_time=$(FUZZ_TIME)
+define FUZZ_RULE
+fuzz-$(1): | $$(BUILD_DIR)
+	@mkdir -p $$(FUZZ_OUT)/corpus_$(1) $$(FUZZ_OUT)/artifacts_$(1)
+	$$(FUZZ_CC) $$(FUZZ_FLAGS) $$(LIB_DIR)/xelp.c $$(FUZZ_DIR)/fuzz_$(1).c \
+		-o $$(BUILD_DIR)/fuzz_$(1)
+	@mkdir -p $$(FUZZ_DIR)/corpus_$(1)
+	$$(BUILD_DIR)/fuzz_$(1) $$(FUZZ_OUT)/corpus_$(1) $$(FUZZ_DIR)/corpus_$(1) \
+		-artifact_prefix=$$(FUZZ_OUT)/artifacts_$(1)/ -max_total_time=$$(FUZZ_TIME)
+endef
+$(eval $(call FUZZ_RULE,parsekey))
+$(eval $(call FUZZ_RULE,parse))
+$(eval $(call FUZZ_RULE,buf2argv))
 
 fuzz: fuzz-parsekey fuzz-parse fuzz-buf2argv
+
+# Release fuzz campaign (run by tools/make_release.sh on the pinned commit):
+# each harness for FUZZ_RELEASE_TIME seconds, sanitizer reports fatal
+# (-fno-sanitize-recover=all), logs in build/fuzz/release-<harness>.log.
+# Fails on a crash, timeout, leak or any sanitizer report.
+FUZZ_RELEASE_TIME ?= 1800
+FUZZ_RELEASE_HARNESSES = parse parsekey buf2argv
+fuzz-release: | $(BUILD_DIR)
+	@mkdir -p $(FUZZ_OUT)
+	@echo "fuzz-release: $$($(FUZZ_CC) --version | head -1); $(FUZZ_RELEASE_TIME)s per harness"
+	@for h in $(FUZZ_RELEASE_HARNESSES); do \
+		log=$(FUZZ_OUT)/release-$$h.log; \
+		echo "--- fuzz-$$h: $(FUZZ_RELEASE_TIME)s (log: $$log) ---"; \
+		start=$$(date +%s); \
+		if ! $(MAKE) --no-print-directory fuzz-$$h FUZZ_TIME=$(FUZZ_RELEASE_TIME) \
+			FUZZ_FLAGS="$(FUZZ_FLAGS) -fno-sanitize-recover=all" > $$log 2>&1; then \
+			tail -40 $$log; echo "FAIL: fuzz-$$h crashed or failed (log: $$log, artifacts: $(FUZZ_OUT)/artifacts_$$h/)"; exit 1; \
+		fi; \
+		if grep -E "runtime error:|ERROR: [A-Za-z]*Sanitizer|SUMMARY: [A-Za-z]*Sanitizer|ERROR: libFuzzer" $$log; then \
+			echo "FAIL: sanitizer report in $$log"; exit 1; \
+		fi; \
+		echo "  fuzz-$$h: clean, $$(( $$(date +%s) - start ))s, $$(ls $(FUZZ_OUT)/corpus_$$h | wc -l | tr -d ' ') corpus files"; \
+	done
+	@echo "=== fuzz-release passed: parse, parsekey, buf2argv ==="
 
 #=======================================================================
 # Per-function compiled sizes (x86-32 and ARM32 if available)
@@ -215,15 +408,23 @@ sizes:
 	@bash dev/size_profiles.sh
 
 #=======================================================================
-# clean -- wipe all build artifacts (src/ stays clean)
+# clean -- wipe build artifacts (src/ stays clean).  Keeps the downloaded,
+# pinned tool caches (build/arduino: board cores, build/tools: arduino-lint),
+# which take minutes and gigabytes to fetch again; `make clean-cache` drops them.
+CACHE_DIRS = arduino tools
 clean:
-	-rm -rf $(BUILD_DIR)
+	-@if [ -d $(BUILD_DIR) ]; then \
+		find $(BUILD_DIR) -mindepth 1 -maxdepth 1 $(foreach d,$(CACHE_DIRS),! -name $(d)) -exec rm -rf {} + ; \
+	fi
 	-rm -f *.gcov *.gcda *.gcno
+
+clean-cache:
+	-rm -rf $(foreach d,$(CACHE_DIRS),$(BUILD_DIR)/$(d))
 
 # clean-all -- clean tests + all examples
 clean-all: clean
 	-$(MAKE) -C examples/posix-simple BUILD_DIR=../../build/examples/posix-simple clean
-	-$(MAKE) -C examples/posix-simple-cpp BUILD_DIR=../../build/examples/posix-simple-cpp clean
+	-$(MAKE) -C examples/cpp/posix BUILD=../../../build/examples/cpp-posix clean
 	-$(MAKE) -C examples/scripting BUILD_DIR=../../build/examples/scripting clean
 	-$(MAKE) -C examples/posix-argv BUILD_DIR=../../build/examples/posix-argv clean
 

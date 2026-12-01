@@ -105,22 +105,27 @@ XELPCLIFuncMapEntry gMyCLICommands[] = {
 	XELP_FUNC_ENTRY_LAST
 };
 
+/* 0.3.x XelpStr2Int semantics (0 on any error), kept as a test helper only:
+   0.4.0 removed XelpStr2Int because it cannot tell "0" from bad input. */
+static XELPNUM t_s2n(const char *s, int len) { XELPNUM n = 0; XelpStrToNum(s, len, &n); return n; }
+
 char gChar;
-void dummyOut(char c) {gChar = c;}
+void dummyOut(XELP *x, char c) {(void)x; gChar = c;}
 
 int gInt;
-void dummyIntOut(int i) {gInt = i;}
+void dummyIntOut(XELP *x, int i) {(void)x; gInt = i;}
 
 int gBool;
-void dummyVoid0() {gBool = 0;}
-void dummyVoid1() {gBool = 1;}
-void dummyPassThru(char c) { (void)c; }
+void dummyVoid0(XELP *x) {(void)x; gBool = 0;}
+void dummyVoid1(XELP *x) {(void)x; gBool = 1;}
+void dummyPassThru(XELP *x, char c) { (void)x; (void)c; }
 
 #define GDUMMYBUFLEN (0x1000)
 char gDummyBuf[GDUMMYBUFLEN];
 XelpBuf gDummyXelpBuf;
 
-void gDummyBufOut(char c) {
+void gDummyBufOut(XELP *x, char c) {
+    (void)x;
     XELP_XB_PUTC(gDummyXelpBuf,c);
 }
 
@@ -262,96 +267,96 @@ XELPRESULT test_XelpStrEq2() {
     return XELP_S_OK;
 }
 /* ====================================================================
- test_XelpStr2Int()
+ test_StrToNumLegacy() - the 0.3.x XelpStr2Int cases, via t_s2n()
  */
 
-XELPRESULT test_XelpStr2Int() {
-	if (JB_ASSERT(XelpStr2Int("90",2) != 90,"Str2Int  90"))
+XELPRESULT test_StrToNumLegacy() {
+	if (JB_ASSERT(t_s2n("90",2) != 90,"Str2Int  90"))
 		return XELP_E_ERR;
 
-    if (JB_ASSERT(XelpStr2Int("31h",3) != 49,"Str2Int 31h"))
+    if (JB_ASSERT(t_s2n("31h",3) != 49,"Str2Int 31h"))
 		return XELP_E_ERR;
 
-    if (JB_ASSERT(XelpStr2Int("-87",3) != -87,"Str2Int -87"))
+    if (JB_ASSERT(t_s2n("-87",3) != -87,"Str2Int -87"))
 		return XELP_E_ERR;
 
-    if (JB_ASSERT(XelpStr2Int("+6546",5) != 6546,"Str2Int +6546"))
+    if (JB_ASSERT(t_s2n("+6546",5) != 6546,"Str2Int +6546"))
 		return XELP_E_ERR;
 
     /* zero */
-    if (JB_ASSERT(XelpStr2Int("0",1) != 0,"Str2Int 0"))
+    if (JB_ASSERT(t_s2n("0",1) != 0,"Str2Int 0"))
 		return XELP_E_ERR;
 
     /* single digit */
-    if (JB_ASSERT(XelpStr2Int("7",1) != 7,"Str2Int 7"))
+    if (JB_ASSERT(t_s2n("7",1) != 7,"Str2Int 7"))
 		return XELP_E_ERR;
 
     /* uppercase hex */
-    if (JB_ASSERT(XelpStr2Int("1Ah",3) != 0x1A,"Str2Int 1Ah uppercase"))
+    if (JB_ASSERT(t_s2n("1Ah",3) != 0x1A,"Str2Int 1Ah uppercase"))
 		return XELP_E_ERR;
 
     /* mixed case hex */
-    if (JB_ASSERT(XelpStr2Int("aBh",3) != 0xAB,"Str2Int aBh mixed case"))
+    if (JB_ASSERT(t_s2n("aBh",3) != 0xAB,"Str2Int aBh mixed case"))
 		return XELP_E_ERR;
 
     /* large decimal */
-    if (JB_ASSERT(XelpStr2Int("12345",5) != 12345,"Str2Int 12345"))
+    if (JB_ASSERT(t_s2n("12345",5) != 12345,"Str2Int 12345"))
 		return XELP_E_ERR;
 
     /* hex 0h edge */
-    if (JB_ASSERT(XelpStr2Int("0h",2) != 0,"Str2Int 0h"))
+    if (JB_ASSERT(t_s2n("0h",2) != 0,"Str2Int 0h"))
 		return XELP_E_ERR;
 
 	return XELP_S_OK;
 }
 /* ====================================================================
- test_XelpParseNum()
+ test_XelpStrToNum()
  */
 
-XELPRESULT test_XelpParseNum() {
-    int n;
+XELPRESULT test_XelpStrToNum() {
+    XELPNUM n;
     XELPRESULT r;
 
-    r = XelpParseNum("90",2, &n);
+    r = XelpStrToNum("90",2, &n);
     if (JB_ASSERT( ((n != 90) || ( r != XELP_S_OK)) ,"XelpParseNum 90"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("3ab30h",6, &n);
+    r = XelpStrToNum("3ab30h",6, &n);
     if (JB_ASSERT( (n != 0x3ab30) || ( r != XELP_S_OK) ,"XelpParseNum 3ab30h"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("0x3ab30",7, &n);
+    r = XelpStrToNum("0x3ab30",7, &n);
     if (JB_ASSERT( (n != 0x3ab30) || ( r != XELP_S_OK) ,"XelpParseNum 0x3ab30"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("-87",3, &n);
+    r = XelpStrToNum("-87",3, &n);
     if (JB_ASSERT( (n !=  -87) || ( r != XELP_S_OK) ,"XelpParseNum -87"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("+6457",5, &n);
+    r = XelpStrToNum("+6457",5, &n);
     if (JB_ASSERT( (n != 6457) || ( r != XELP_S_OK) ,"XelpParseNum +6457"))
        { return XELP_E_ERR;}
 
     /* uppercase hex with 0x prefix */
-    r = XelpParseNum("0x1A",4, &n);
+    r = XelpStrToNum("0x1A",4, &n);
     if (JB_ASSERT( (n != 0x1A) || ( r != XELP_S_OK) ,"XelpParseNum 0x1A"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("0xFF",4, &n);
+    r = XelpStrToNum("0xFF",4, &n);
     if (JB_ASSERT( (n != 0xFF) || ( r != XELP_S_OK) ,"XelpParseNum 0xFF"))
         return XELP_E_ERR;
 
-    r = XelpParseNum("0x0",3, &n);
+    r = XelpStrToNum("0x0",3, &n);
     if (JB_ASSERT( (n != 0) || ( r != XELP_S_OK) ,"XelpParseNum 0x0"))
         return XELP_E_ERR;
 
     /* zero */
-    r = XelpParseNum("0",1, &n);
+    r = XelpStrToNum("0",1, &n);
     if (JB_ASSERT( (n != 0) || ( r != XELP_S_OK) ,"XelpParseNum 0"))
         return XELP_E_ERR;
 
     /* uppercase hex with h suffix */
-    r = XelpParseNum("ABCh",4, &n);
+    r = XelpStrToNum("ABCh",4, &n);
     if (JB_ASSERT( (n != 0xABC) || ( r != XELP_S_OK) ,"XelpParseNum ABCh uppercase"))
         return XELP_E_ERR;
 
@@ -681,35 +686,35 @@ XELPRESULT test_XelpOut_comprehensive() {
     resetDummyBuf();
     XELP_SET_FN_OUT(myXelp,gDummyBufOut);
     XelpOut(&myXelp,"hello",0);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 5, "XelpOut maxlen=0 prints all"))
         return XELP_E_ERR;
 
     /* maxlen=-1 should also print until null terminator (unbounded) */
     resetDummyBuf();
     XelpOut(&myXelp,"world",-1);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 5, "XelpOut maxlen=-1 prints all"))
         return XELP_E_ERR;
 
     /* maxlen larger than string -- should stop at null terminator */
     resetDummyBuf();
     XelpOut(&myXelp,"hi",100);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 2, "XelpOut maxlen>strlen"))
         return XELP_E_ERR;
 
     /* maxlen=1 on longer string -- should print exactly 1 char */
     resetDummyBuf();
     XelpOut(&myXelp,"abcdef",1);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 1, "XelpOut maxlen=1 truncates"))
         return XELP_E_ERR;
 
     /* empty string should print nothing */
     resetDummyBuf();
     XelpOut(&myXelp,"",5);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "XelpOut empty string"))
         return XELP_E_ERR;
 
@@ -755,7 +760,7 @@ XELPRESULT test_XelpHelp() {
 	XELP_SET_FN_OUT(x,gDummyBufOut);
 
     r = XelpHelp(&x);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
 
     /* Bug fix: use > 0 instead of hard-coded 149, since output length depends on bug fixes */
     if (JB_ASSERT( (r!= XELP_S_OK) || ( XelpStrLen(gDummyBuf) <= 0), "Test Help output" )) {
@@ -770,7 +775,7 @@ XELPRESULT test_XelpHelp() {
         XELP_SET_FN_CLI(x2,cliCmds);
         XELP_SET_FN_OUT(x2,gDummyBufOut);
         r = XelpHelp(&x2);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT( (r!= XELP_S_OK) || (XelpStrLen(gDummyBuf) <= 0), "Test Help no keys"))
             return XELP_E_ERR;
     }
@@ -783,7 +788,7 @@ XELPRESULT test_XelpHelp() {
         XELP_SET_FN_KEY(x3,keyCmds);
         XELP_SET_FN_OUT(x3,gDummyBufOut);
         r = XelpHelp(&x3);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT( (r!= XELP_S_OK) || (XelpStrLen(gDummyBuf) <= 0), "Test Help no cli"))
             return XELP_E_ERR;
     }
@@ -795,7 +800,7 @@ XELPRESULT test_XelpHelp() {
         XelpInit(&x4,"Help null tables");
         XELP_SET_FN_OUT(x4,gDummyBufOut);
         r = XelpHelp(&x4);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT( r != XELP_S_OK, "Test Help null tables"))
             return XELP_E_ERR;
     }
@@ -903,7 +908,7 @@ XELPRESULT test_XelpParseKey() {
 
 #ifndef XELP_ENABLE_LINE_EDIT
         XELP_SET_FN_BKSP(x, dummyVoid1);
-        dummyVoid0();
+        dummyVoid0(0);
         r = XelpParseKey(&x,XELPKEY_CLI);
         r = XelpParseKey(&x,'a');
         r = XelpParseKey(&x,XELPKEY_BKSP);
@@ -931,7 +936,7 @@ XELPRESULT test_XelpParseKey() {
        reprocessed in the new mode.  To isolate the KEY mode change, we send a NUL
        byte after ESC (NUL is not a mode-switch key, so it gets dispatched in KEY mode). */
     {
-        XELP_SET_FN_EMCHG(x,0);
+        XELP_CLR_FN_EMCHG(x);
 
         r = XelpParseKey(&x,XELPKEY_CLI);
         if (JB_ASSERT( (r!= XELP_S_OK) || (x.mCurMode != XELP_MODE_CLI), "XelpParseKey -- mode change to CLI 1")){
@@ -956,12 +961,12 @@ XELPRESULT test_XelpParseKey() {
             return XELP_E_ERR;
         }
 
-        XELP_SET_FN_EMCHG(x,0);
+        XELP_CLR_FN_EMCHG(x);
     }
 
     /* test THR function redirects */
     {
-        XELP_SET_FN_EMCHG(x,0);
+        XELP_CLR_FN_EMCHG(x);
 
         r = XelpParseKey(&x,XELPKEY_THR);
         if (JB_ASSERT( (r!= XELP_S_OK) || (x.mCurMode != XELP_MODE_THR), "XelpParseKey -- mode change to THR")){
@@ -1008,7 +1013,7 @@ XELPRESULT test_XelpParseKey() {
 
     /* test backspace at buffer start (no-op) */
     {
-        XELP_SET_FN_BKSP(x,0);
+        XELP_CLR_FN_BKSP(x);
         r = XelpParseKey(&x,XELPKEY_CLI);
         /* buffer is now at start, backspace should be no-op */
         r = XelpParseKey(&x,XELPKEY_BKSP);
@@ -1018,7 +1023,7 @@ XELPRESULT test_XelpParseKey() {
 
     /* test CLI buffer overflow -- type more than XELP_CMDBUFSZ chars */
     {
-        XELP_SET_FN_BKSP(x,0);
+        XELP_CLR_FN_BKSP(x);
         r = XelpParseKey(&x,XELPKEY_CLI);
         for (i = 0; i < XELP_CMDBUFSZ + 10; i++) {
             r = XelpParseKey(&x,'x');
@@ -1438,7 +1443,7 @@ XELPRESULT test_XelpBufMacros() {
         XELP_SET_FN_OUT(xelp,gDummyBufOut);
         XELP_XB_INIT(ob,obuf,5);
         XELP_XB_OUT(&xelp,ob);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(XelpStrLen(gDummyBuf) != 5, "XELP_XB_OUT macro"))
             return XELP_E_ERR;
     }
@@ -2126,125 +2131,123 @@ XELPRESULT test_stress_malformed() {
     /* --- XelpStr2Int with garbage: returns 0 on invalid input --- */
     {
         int v;
-        v = XelpStr2Int("zzz",3);
+        v = t_s2n("zzz",3);
         if (JB_ASSERT(v != 0, "Str2Int garbage returns 0"))
             return XELP_E_ERR;
 
-        v = XelpStr2Int("   h",4);
+        v = t_s2n("   h",4);
         if (JB_ASSERT(v != 0, "Str2Int spaces-h returns 0"))
             return XELP_E_ERR;
 
-        v = XelpStr2Int("343.3",5);
+        v = t_s2n("343.3",5);
         if (JB_ASSERT(v != 0, "Str2Int decimal point returns 0"))
             return XELP_E_ERR;
     }
 
-    /* --- XelpParseNum validation: must return XELP_E_ERR on bad input --- */
+    /* --- XelpStrToNum validation: must return XELP_E_ERR on bad input --- */
     {
-        int n = 99;
+        XELPNUM n = 99;
 
         /* garbage decimal */
-        r = XelpParseNum("xyz",3,&n);
+        r = XelpStrToNum("xyz",3,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum garbage decimal"))
             return XELP_E_ERR;
 
         /* decimal with embedded dot */
         n = 99;
-        r = XelpParseNum("3.14",4,&n);
+        r = XelpStrToNum("3.14",4,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum decimal point"))
             return XELP_E_ERR;
 
         /* bare "0x" -- no hex digits */
         n = 99;
-        r = XelpParseNum("0x",2,&n);
+        r = XelpStrToNum("0x",2,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum bare 0x"))
             return XELP_E_ERR;
 
         /* bare "h" -- no hex digits */
         n = 99;
-        r = XelpParseNum("h",1,&n);
+        r = XelpStrToNum("h",1,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum bare h"))
             return XELP_E_ERR;
 
         /* empty string */
         n = 99;
-        r = XelpParseNum("",0,&n);
+        r = XelpStrToNum("",0,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum empty"))
             return XELP_E_ERR;
 
         /* sign only, no digits */
         n = 99;
-        r = XelpParseNum("-",1,&n);
+        r = XelpStrToNum("-",1,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum minus only"))
             return XELP_E_ERR;
 
         n = 99;
-        r = XelpParseNum("+",1,&n);
+        r = XelpStrToNum("+",1,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum plus only"))
             return XELP_E_ERR;
 
         /* hex with non-hex char: "0xGG" */
         n = 99;
-        r = XelpParseNum("0xGG",4,&n);
+        r = XelpStrToNum("0xGG",4,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum 0xGG"))
             return XELP_E_ERR;
 
         /* hex suffix with non-hex body: "zzh" */
         n = 99;
-        r = XelpParseNum("zzh",3,&n);
+        r = XelpStrToNum("zzh",3,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum zzh"))
             return XELP_E_ERR;
 
         /* spaces in decimal: "1 2" */
         n = 99;
-        r = XelpParseNum("1 2",3,&n);
+        r = XelpStrToNum("1 2",3,&n);
         if (JB_ASSERT(r != XELP_E_ERR, "ParseNum space in decimal"))
             return XELP_E_ERR;
 
         /* valid inputs still work after exercising error paths */
         n = 0;
-        r = XelpParseNum("42",2,&n);
+        r = XelpStrToNum("42",2,&n);
         if (JB_ASSERT((r != XELP_S_OK) || (n != 42), "ParseNum 42 after errors"))
             return XELP_E_ERR;
 
         n = 0;
-        r = XelpParseNum("0xFF",4,&n);
+        r = XelpStrToNum("0xFF",4,&n);
         if (JB_ASSERT((r != XELP_S_OK) || (n != 0xFF), "ParseNum 0xFF after errors"))
             return XELP_E_ERR;
 
         n = 0;
-        r = XelpParseNum("ABh",3,&n);
+        r = XelpStrToNum("ABh",3,&n);
         if (JB_ASSERT((r != XELP_S_OK) || (n != 0xAB), "ParseNum ABh after errors"))
             return XELP_E_ERR;
 
         n = 0;
-        r = XelpParseNum("-99",3,&n);
+        r = XelpStrToNum("-99",3,&n);
         if (JB_ASSERT((r != XELP_S_OK) || (n != -99), "ParseNum -99 after errors"))
             return XELP_E_ERR;
 
-        /* --- integer overflow: must return XELP_E_ERR, not wrap --- */
+        /* --- overflow: XELP_E_OVERFLOW, never a wrapped value, *n unchanged.
+               The inputs overflow every XELPNUM width up to 64 bits. --- */
 
-        /* decimal overflow: 20 digits always overflows any int */
         n = 0;
-        r = XelpParseNum("99999999999999999999",20,&n);
-        if (JB_ASSERT(r != XELP_E_ERR, "ParseNum decimal overflow"))
+        r = XelpStrToNum("99999999999999999999",20,&n);   /* 20 digits > 2^64 */
+        if (JB_ASSERT(r != XELP_E_OVERFLOW || n != 0, "StrToNum decimal overflow"))
             return XELP_E_ERR;
 
-        /* hex overflow: 0x + 16 F's overflows any int */
         n = 0;
-        r = XelpParseNum("0xFFFFFFFFFF",12,&n);
-        if (JB_ASSERT(r != XELP_E_ERR, "ParseNum hex overflow"))
+        r = XelpStrToNum("0x1FFFFFFFFFFFFFFFF",19,&n);    /* 65 bits */
+        if (JB_ASSERT(r != XELP_E_OVERFLOW || n != 0, "StrToNum hex overflow"))
             return XELP_E_ERR;
 
-        /* hex suffix overflow */
         n = 0;
-        r = XelpParseNum("FFFFFFFFFFh",11,&n);
-        if (JB_ASSERT(r != XELP_E_ERR, "ParseNum hex suffix overflow"))
+        r = XelpStrToNum("1FFFFFFFFFFFFFFFFh",18,&n);     /* 65 bits, h suffix */
+        if (JB_ASSERT(r != XELP_E_OVERFLOW || n != 0, "StrToNum hex suffix overflow"))
             return XELP_E_ERR;
 
         /* boundary: largest valid positive (via Str2Int which wraps ParseNum) */
         n = 0;
-        r = XelpParseNum("32767",5,&n);  /* valid on 16-bit and 32-bit */
+        r = XelpStrToNum("32767",5,&n);  /* valid on 16-bit and 32-bit */
         if (JB_ASSERT(r != XELP_S_OK, "ParseNum 32767 ok"))
             return XELP_E_ERR;
     }
@@ -2348,15 +2351,15 @@ XELPRESULT cmd_set_regs(XELP *ths, const char *args, int len) {
 
     XELP_XB_TOP(b);
     XelpTokN(&b, 1, &tok);
-    ths->mR[1] = XelpStr2Int(tok.s, tok.p - tok.s);
+    ths->mR[1] = t_s2n(tok.s, tok.p - tok.s);
 
     XELP_XB_TOP(b);
     XelpTokN(&b, 2, &tok);
-    ths->mR[2] = XelpStr2Int(tok.s, tok.p - tok.s);
+    ths->mR[2] = t_s2n(tok.s, tok.p - tok.s);
 
     XELP_XB_TOP(b);
     XelpTokN(&b, 3, &tok);
-    ths->mR[3] = XelpStr2Int(tok.s, tok.p - tok.s);
+    ths->mR[3] = t_s2n(tok.s, tok.p - tok.s);
 
     return XELP_S_OK;
 }
@@ -2600,8 +2603,8 @@ XELPRESULT test_MultiByteKeyDispatch() {
     return XELP_S_OK;
 }
 
-#ifdef XELP_ENABLE_LINE_EDIT
 /* ====================================================================
+ Helpers shared by every profile.
  Helper: feed a string of raw bytes to XelpParseKey (for simulating typed input)
  */
 static void feedString(XELP *x, const char *s) {
@@ -2626,6 +2629,7 @@ static void getCmdBuf(XELP *x, char *dst, int maxlen) {
     dst[len] = 0;
 }
 
+#ifdef XELP_ENABLE_LINE_EDIT
 /* ====================================================================
  test_CLILineEdit_Insert() - type "hello", LEFT*3, "X", verify "heXllo"
  */
@@ -2993,7 +2997,7 @@ XELPRESULT test_HelpMultiByteKeys() {
     XELP_SET_FN_OUT(x,gDummyBufOut);
 
     r = XelpHelp(&x);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
 
     if (JB_ASSERT(r != XELP_S_OK, "help multibyte result"))
         return XELP_E_ERR;
@@ -3150,13 +3154,19 @@ XELPRESULT test_CLIMalformedKeys() {
     if (JB_ASSERT(x.mCmdXB.p < x.mCmdXB.s, "malformed no underflow"))
         return XELP_E_ERR;
 
-    /* 8. DEL (0x7F) mid-line (same as BKSP path) */
+    /* 8. DEL (0x7F) mid-line (same as BKSP path).  Append-only builds drop
+       the LEFT arrow, so DEL removes the last character instead. */
     feedString(&x, "abc");
     feedKeycode(&x, XELP_KEYCODE_LEFT);
     XelpParseKey(&x, XELPKEY_DEL);
     getCmdBuf(&x, buf, sizeof(buf));
+#ifdef XELP_ENABLE_LINE_EDIT
     if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ac"), "malformed DEL mid-line"))
         return XELP_E_ERR;
+#else
+    if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ab"), "append-only DEL erases last char"))
+        return XELP_E_ERR;
+#endif
     XelpParseKey(&x, XELPKEY_ENTER);
 
     /* 9. CSI with very long intermediate sequence (> 4 bytes emulated) */
@@ -3330,7 +3340,8 @@ XELPRESULT test_MultiInstance() {
  */
 XELPRESULT test_XelpArgs() {
     XelpBuf tok;
-    int val, n;
+    XELPNUM val;
+    int n;
     XelpArgs a;
     XELPRESULT r;
 
@@ -3345,11 +3356,11 @@ XELPRESULT test_XelpArgs() {
         if (JB_ASSERT((int)(tok.p - tok.s) != 6, "Args tok0 len"))
             return XELP_E_ERR;
 
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 17, "Args int 17"))
             return XELP_E_ERR;
 
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 5, "Args int 5"))
             return XELP_E_ERR;
 
@@ -3405,11 +3416,11 @@ XELPRESULT test_XelpArgs() {
         XelpArgsInit(&a, buf5, XelpStrLen(buf5));
         XelpNextTok(&a, 0); /* skip "cmd" */
 
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 0xFF, "Args hex 0xFF"))
             return XELP_E_ERR;
 
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 0xAB, "Args hex ABh"))
             return XELP_E_ERR;
     }
@@ -3419,7 +3430,7 @@ XELPRESULT test_XelpArgs() {
         char buf6[] = "cmd abc";
         XelpArgsInit(&a, buf6, XelpStrLen(buf6));
         XelpNextTok(&a, 0); /* skip "cmd" */
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_E_ERR, "Args non-numeric"))
             return XELP_E_ERR;
     }
@@ -3444,7 +3455,7 @@ XELPRESULT test_XelpArgs() {
         char buf8[] = "cmd -42";
         XelpArgsInit(&a, buf8, XelpStrLen(buf8));
         XelpNextTok(&a, 0);
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != -42, "Args negative int"))
             return XELP_E_ERR;
     }
@@ -3457,14 +3468,14 @@ XELPRESULT test_XelpArgs() {
  */
 XELPRESULT test_XelpArgIntStr() {
     XELPRESULT r;
-    int val;
+    XELPNUM val;
     const char *s;
     int slen;
 
     /* 1. XelpArgInt: get arg 1 as int */
     {
         char buf[] = "led 42";
-        r = XelpArgInt(buf, XelpStrLen(buf), 1, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 1, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 42, "ArgInt basic"))
             return XELP_E_ERR;
     }
@@ -3472,7 +3483,7 @@ XELPRESULT test_XelpArgIntStr() {
     /* 2. XelpArgInt: arg 0 is the command name */
     {
         char buf[] = "divmod 10 3";
-        r = XelpArgInt(buf, XelpStrLen(buf), 0, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 0, &val);
         /* "divmod" is not a number */
         if (JB_ASSERT(r != XELP_E_ERR, "ArgInt arg0 not a number"))
             return XELP_E_ERR;
@@ -3481,10 +3492,10 @@ XELPRESULT test_XelpArgIntStr() {
     /* 3. XelpArgInt: multi args */
     {
         char buf[] = "divmod 10 3";
-        r = XelpArgInt(buf, XelpStrLen(buf), 1, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 1, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 10, "ArgInt arg1=10"))
             return XELP_E_ERR;
-        r = XelpArgInt(buf, XelpStrLen(buf), 2, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 2, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 3, "ArgInt arg2=3"))
             return XELP_E_ERR;
     }
@@ -3492,7 +3503,7 @@ XELPRESULT test_XelpArgIntStr() {
     /* 4. XelpArgInt: hex */
     {
         char buf[] = "cmd 0xFF";
-        r = XelpArgInt(buf, XelpStrLen(buf), 1, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 1, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 255, "ArgInt hex 0xFF"))
             return XELP_E_ERR;
     }
@@ -3501,7 +3512,7 @@ XELPRESULT test_XelpArgIntStr() {
     {
         char buf[] = "cmd 1";
         val = -1;
-        r = XelpArgInt(buf, XelpStrLen(buf), 5, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 5, &val);
         if (JB_ASSERT(r != XELP_E_ERR, "ArgInt past end"))
             return XELP_E_ERR;
         if (JB_ASSERT(val != -1, "ArgInt past end val unchanged"))
@@ -3511,7 +3522,7 @@ XELPRESULT test_XelpArgIntStr() {
     /* 6. XelpArgInt: negative */
     {
         char buf[] = "adj -7";
-        r = XelpArgInt(buf, XelpStrLen(buf), 1, &val);
+        r = XelpArgNum(buf, XelpStrLen(buf), 1, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != -7, "ArgInt negative"))
             return XELP_E_ERR;
     }
@@ -3574,7 +3585,7 @@ XELPRESULT test_CursorWithEcho() {
 
         resetDummyBuf();
         feedString(&x, "abc");
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "abc"),
@@ -3685,7 +3696,7 @@ XELPRESULT test_CursorWithEcho() {
         feedKeycode(&x, XELP_KEYCODE_LEFT);
         feedKeycode(&x, XELP_KEYCODE_LEFT);
         XelpParseKey(&x, 'X');
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "secrXet"),
@@ -3709,7 +3720,7 @@ XELPRESULT test_CursorWithEcho() {
         feedString(&x, "AB");
         feedKeycode(&x, XELP_KEYCODE_END);
         feedString(&x, "CD");
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ABtestCD"),
@@ -3774,7 +3785,7 @@ XELPRESULT test_CursorWithEcho() {
         feedString(&x, "CD");                 /* masked echo: "**" */
         XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
         feedString(&x, "EF");                 /* normal echo: "EF" */
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ABCDEF"),
@@ -3888,7 +3899,7 @@ XELPRESULT test_CursorWithEcho() {
         resetDummyBuf();
         feedString(&x, "foo");
         XelpParseKey(&x, XELPKEY_ENTER);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         /* command should have executed */
         if (JB_ASSERT(gGlobalCallbackData.c1 != 1, "Mask ENTER executes cmd"))
@@ -3911,7 +3922,7 @@ XELPRESULT test_CursorWithEcho() {
         feedString(&x, "test");
         feedKeycode(&x, XELP_KEYCODE_LEFT);
         XelpParseKey(&x, 'X');
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "tesXt"),
@@ -3944,7 +3955,7 @@ XELPRESULT test_OutputEnable() {
     /* 2. XelpOut with output enabled */
     resetDummyBuf();
     XelpOut(&x, "hello", 0);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 5, "OutEnable XelpOut normal"))
         return XELP_E_ERR;
 
@@ -3955,7 +3966,7 @@ XELPRESULT test_OutputEnable() {
 
     resetDummyBuf();
     XelpOut(&x, "hello", 0);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "OutEnable XelpOut muted"))
         return XELP_E_ERR;
 
@@ -3963,14 +3974,14 @@ XELPRESULT test_OutputEnable() {
     XELP_SET_OUT_ENABLE(x, 1);
     resetDummyBuf();
     XelpOut(&x, "hi", 0);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 2, "OutEnable XelpOut resumed"))
         return XELP_E_ERR;
 
     /* 4b. XelpPutc with output enabled */
     resetDummyBuf();
     XelpPutc(&x, 'Z');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(gDummyBuf[0] != 'Z' || XelpStrLen(gDummyBuf) != 1, "XelpPutc normal"))
         return XELP_E_ERR;
 
@@ -3978,7 +3989,7 @@ XELPRESULT test_OutputEnable() {
     XELP_SET_OUT_ENABLE(x, 0);
     resetDummyBuf();
     XelpPutc(&x, 'Q');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "XelpPutc muted"))
         return XELP_E_ERR;
     XELP_SET_OUT_ENABLE(x, 1);
@@ -3987,7 +3998,7 @@ XELPRESULT test_OutputEnable() {
     XELP_SET_OUT_ENABLE(x, 0);
     resetDummyBuf();
     XelpHelp(&x);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "OutEnable help muted"))
         return XELP_E_ERR;
     XELP_SET_OUT_ENABLE(x, 1);
@@ -3996,7 +4007,7 @@ XELPRESULT test_OutputEnable() {
     XELP_SET_OUT_ENABLE(x, 0);
     resetDummyBuf();
     XelpParseKey(&x, 'A');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "OutEnable key echo muted"))
         return XELP_E_ERR;
     XELP_SET_OUT_ENABLE(x, 1);
@@ -4011,7 +4022,7 @@ XELPRESULT test_OutputEnable() {
         resetDummyBuf();
         XelpParseKey(&x2, 'x');
         XelpParseKey(&x2, XELPKEY_ENTER);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "OutEnable prompt muted"))
             return XELP_E_ERR;
     }
@@ -4026,7 +4037,7 @@ XELPRESULT test_OutputEnable() {
         XELP_SET_OUT_ENABLE(x3, 1);
         resetDummyBuf();
         XelpParseKey(&x3, 'A');
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(XelpStrLen(gDummyBuf) != 1, "OutEnable restore echo"))
             return XELP_E_ERR;
     }
@@ -4055,7 +4066,7 @@ XELPRESULT test_EchoControl() {
     XelpParseKey(&x, 'a');
     XelpParseKey(&x, 'b');
     XelpParseKey(&x, 'c');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(gDummyBuf[0] != 'a' || gDummyBuf[1] != 'b' || gDummyBuf[2] != 'c',
                   "Echo normal chars"))
         return XELP_E_ERR;
@@ -4069,7 +4080,7 @@ XELPRESULT test_EchoControl() {
     XelpParseKey(&x, 'x');
     XelpParseKey(&x, 'y');
     XelpParseKey(&x, 'z');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(gDummyBuf[0] != '*' || gDummyBuf[1] != '*' || gDummyBuf[2] != '*',
                   "Echo mask '*'"))
         return XELP_E_ERR;
@@ -4083,14 +4094,14 @@ XELPRESULT test_EchoControl() {
     resetDummyBuf();
     XelpParseKey(&x, 'a');
     XelpParseKey(&x, 'b');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(XelpStrLen(gDummyBuf) != 0, "Echo off no output"))
         return XELP_E_ERR;
 
     /* 5. ENTER still echoes newline even with echo off */
     resetDummyBuf();
     XelpParseKey(&x, XELPKEY_ENTER);
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     /* ENTER produces '\n' plus possibly prompt -- at minimum '\n' */
     if (JB_ASSERT(gDummyBuf[0] != '\n', "Echo off ENTER still echoes"))
         return XELP_E_ERR;
@@ -4102,7 +4113,7 @@ XELPRESULT test_EchoControl() {
     XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
     resetDummyBuf();
     XelpParseKey(&x, 'd');
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     if (JB_ASSERT(gDummyBuf[0] != 'd', "Echo restored normal"))
         return XELP_E_ERR;
 
@@ -4115,7 +4126,7 @@ XELPRESULT test_EchoControl() {
     resetDummyBuf();
     XelpParseKey(&x, XELPKEY_DEL); /* backspace */
     /* should not crash; buffer should have 1 char now */
-    gDummyBufOut(0);
+    gDummyBufOut(0, 0);
     /* just verify no crash; cursor control chars may appear */
 
     XelpParseKey(&x, XELPKEY_ENTER);
@@ -4136,7 +4147,7 @@ XELPRESULT test_EchoControl() {
         XelpParseKey(&px, 'r');
         XelpParseKey(&px, 'e');
         XelpParseKey(&px, 't');
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(XelpStrLen(gDummyBuf) != 6, "Password mask len 6"))
             return XELP_E_ERR;
         for (i = 0; i < 6; i++) {
@@ -4153,7 +4164,7 @@ XELPRESULT test_EchoControl() {
         XELP_SET_ECHO(ox, '*');
         resetDummyBuf();
         XelpOut(&ox, "test", 0);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(XelpStrLen(gDummyBuf) != 4, "XelpOut independent of echo"))
             return XELP_E_ERR;
         if (JB_ASSERT(gDummyBuf[0] != 't', "XelpOut not masked"))
@@ -4742,7 +4753,7 @@ XELPRESULT test_HistoryAndEcho() {
 
         resetDummyBuf();
         feedKeycode(&x, XELP_KEYCODE_UP);
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "secret"),
@@ -4795,7 +4806,7 @@ XELPRESULT test_HistoryAndEcho() {
         XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
         resetDummyBuf();
         XelpParseKey(&x, 'Q');
-        gDummyBufOut(0);
+        gDummyBufOut(0, 0);
         if (JB_ASSERT(gDummyBuf[0] != 'Q', "Echo resumes after recall"))
             return XELP_E_ERR;
     }
@@ -5040,7 +5051,7 @@ XELPRESULT test_XelpBuf2Argv() {
     const char *argv[XELP_ARGV_MAX];
     int argc;
     XELPRESULT r;
-    int val;
+    XELPNUM val;
     const char *s;
     int slen;
 
@@ -5149,7 +5160,7 @@ XELPRESULT test_XelpBuf2Argv() {
             return XELP_E_ERR;
     }
 
-    /* 11. Semicolon terminator: stops at ; */
+    /* 11. Semicolon terminator: tokenizing stops at the semicolon */
     {
         char buf[] = "echo hi; echo bye";
         r = XelpBuf2Argv(&x, buf, XelpStrLen(buf), &argc, argv, XELP_ARGV_MAX);
@@ -5222,7 +5233,7 @@ XELPRESULT test_XelpBuf2Argv() {
         r = XelpBuf2Argv(&x, buf, XelpStrLen(buf), &argc, argv, XELP_ARGV_MAX);
         if (JB_ASSERT(r != XELP_S_OK, "B2A ArgvInt setup"))
             return XELP_E_ERR;
-        r = XelpArgvInt(argv, argc, 1, &val);
+        r = XelpArgvNum(argv, argc, 1, &val);
         if (JB_ASSERT(r != XELP_S_OK || val != 42, "B2A ArgvInt val"))
             return XELP_E_ERR;
     }
@@ -5233,7 +5244,7 @@ XELPRESULT test_XelpBuf2Argv() {
         r = XelpBuf2Argv(&x, buf, XelpStrLen(buf), &argc, argv, XELP_ARGV_MAX);
         if (JB_ASSERT(r != XELP_S_OK, "B2A ArgvInt oor setup"))
             return XELP_E_ERR;
-        r = XelpArgvInt(argv, argc, 1, &val);
+        r = XelpArgvNum(argv, argc, 1, &val);
         if (JB_ASSERT(r != XELP_E_ERR, "B2A ArgvInt oor"))
             return XELP_E_ERR;
     }
@@ -5288,7 +5299,7 @@ XELPRESULT test_XelpBuf2Argv_overflow() {
     const char *argv[XELP_ARGV_MAX];
     int argc;
     XELPRESULT r;
-    int val;
+    XELPNUM val;
     const char *s;
     int slen;
     int i;
@@ -5513,7 +5524,7 @@ XELPRESULT test_XelpBuf2Argv_overflow() {
         r = XelpBuf2Argv(&x, buf, XelpStrLen(buf), &argc, argv, XELP_ARGV_MAX);
         if (JB_ASSERT(r != XELP_S_OK, "OVF E19 setup"))
             return XELP_E_ERR;
-        r = XelpArgvInt(argv, argc, -1, &val);
+        r = XelpArgvNum(argv, argc, -1, &val);
         if (JB_ASSERT(r != XELP_E_ERR, "OVF E19 neg idx"))
             return XELP_E_ERR;
     }
@@ -5535,7 +5546,7 @@ XELPRESULT test_XelpBuf2Argv_overflow() {
         r = XelpBuf2Argv(&x, buf, XelpStrLen(buf), &argc, argv, XELP_ARGV_MAX);
         if (JB_ASSERT(r != XELP_S_OK, "OVF E21 setup"))
             return XELP_E_ERR;
-        r = XelpArgvInt(argv, argc, argc, &val);
+        r = XelpArgvNum(argv, argc, argc, &val);
         if (JB_ASSERT(r != XELP_E_ERR, "OVF E21 n=argc"))
             return XELP_E_ERR;
     }
@@ -5580,21 +5591,21 @@ XELPRESULT test_BranchCoverage() {
     {
         XelpArgs a;
         char buf[] = "hello";
-        int val = -1;
+        XELPNUM val = -1;
         XelpArgsInit(&a, buf, XelpStrLen(buf));
         /* consume the only token */
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         /* "hello" is not a valid integer -- XelpParseNum should fail */
         if (JB_ASSERT(r == XELP_S_OK, "BC2 NextInt NaN"))
             return XELP_E_ERR;
         /* now past end */
-        r = XelpNextInt(&a, &val);
+        r = XelpNextNum(&a, &val);
         if (JB_ASSERT(r == XELP_S_OK, "BC2 NextInt eof"))
             return XELP_E_ERR;
     }
 
-    /* 3. Mode switch to CLI with no CLI funcs registered:
-       should stay in current mode (KEY).
+    /* 3. Mode switch to CLI with no CLI funcs registered: CLI runs without
+       a table (built-in help, default handler), so CTRL-P still switches.
        Set mode directly since XELPKEY_KEY=ESC triggers the key accumulator. */
     {
         XelpInit(&x, "TestBC3");
@@ -5602,9 +5613,9 @@ XELPRESULT test_BranchCoverage() {
         /* register KEY funcs but NOT CLI funcs */
         XELP_SET_FN_KEY(x, gMyKeyCommands);
         x.mCurMode = XELP_MODE_KEY;
-        /* try to switch to CLI mode via CTRL-P: should be ignored (no CLI funcs) */
+        /* CTRL-P switches to CLI even with no CLI table */
         XelpParseKey(&x, XELPKEY_CLI);
-        if (JB_ASSERT(x.mCurMode != XELP_MODE_KEY, "BC3 no CLI stay KEY"))
+        if (JB_ASSERT(x.mCurMode != XELP_MODE_CLI, "BC3 no CLI table: CTRL-P reaches CLI"))
             return XELP_E_ERR;
     }
 
@@ -5812,6 +5823,760 @@ XELPRESULT test_BranchCoverage() {
     return XELP_S_OK;
 }
 
+/*************************************************
+ 0.4.0 platform callbacks: every callback receives the calling instance,
+ and mpAppPtr carries per-instance application context.
+ */
+#define T_EXPECT(ok, msg) do { if (JB_ASSERT(!(ok), (msg))) return XELP_E_ERR; } while (0)
+
+typedef struct { char buf[1024]; int n; } TPort;
+
+static void tport_clear(TPort *p) { p->n = 0; p->buf[0] = 0; }
+static void tport_put(TPort *p, char c) {
+    if (p->n < (int)sizeof(p->buf) - 1) { p->buf[p->n++] = c; p->buf[p->n] = 0; }
+}
+static int tport_has(const TPort *p, const char *s) {
+    int k = XelpStrLen(s), i, j;
+    for (i = 0; i + k <= p->n; i++) {
+        for (j = 0; j < k && p->buf[i + j] == s[j]; j++) { }
+        if (j == k) return 1;
+    }
+    return 0;
+}
+/* One output function for any number of consoles: the port comes from the
+   instance's application pointer. */
+static void tport_out(XELP *x, char c) {
+    TPort *p = (TPort *)XELP_GET_APP_PTR(*x);
+    if (p) tport_put(p, c);
+}
+
+static XELP *gCbModeInst, *gCbThrInst, *gCbBkspInst, *gCbErrInst;
+static int   gCbMode, gCbBkspCount;
+static char  gCbThr;
+static TPort gCbErrPort;
+static void cb_mode(XELP *x, int m)  { gCbModeInst = x; gCbMode = m; }
+static void cb_thr(XELP *x, char c)  { gCbThrInst = x; gCbThr = c; }
+static void cb_bksp(XELP *x)         { gCbBkspInst = x; gCbBkspCount++; }
+static void cb_err(XELP *x, char c)  { gCbErrInst = x; tport_put(&gCbErrPort, c); }
+
+XELPRESULT test_CallbackInstance(void) {
+    XELP a, b;
+    TPort pa, pb;
+
+    tport_clear(&pa); tport_clear(&pb);
+    XelpInit(&a, "about-A");
+    XelpInit(&b, "about-B");
+    T_EXPECT(XELP_GET_APP_PTR(a) == 0 && XELP_GET_APP_PTR(b) == 0, "app ptr is null after XelpInit");
+
+    XELP_SET_FN_OUT(a, &tport_out);
+    XELP_SET_FN_OUT(b, &tport_out);           /* same function on both consoles */
+    XELP_SET_APP_PTR(a, &pa);
+    XELP_SET_APP_PTR(b, &pb);
+    T_EXPECT(XELP_GET_APP_PTR(a) == (void *)&pa, "app ptr reads back");
+
+    XelpOut(&a, "one", 0);
+    XelpOut(&b, "two", 0);
+    XelpPutc(&a, '!');
+    T_EXPECT(tport_has(&pa, "one!") && !tport_has(&pa, "two"), "A output only on port A");
+    T_EXPECT(tport_has(&pb, "two") && !tport_has(&pb, "one"), "B output only on port B");
+
+#ifdef XELP_ENABLE_HELP
+    tport_clear(&pa); tport_clear(&pb);
+    XelpHelp(&b);
+    T_EXPECT(tport_has(&pb, "about-B") && pa.n == 0, "help output routed to the calling console");
+#endif
+
+    /* clearing one console's context leaves the other alone */
+    XELP_SET_APP_PTR(b, 0);
+    tport_clear(&pa); tport_clear(&pb);
+    XelpOut(&b, "dropped", 0);
+    XelpOut(&a, "kept", 0);
+    T_EXPECT(pb.n == 0 && tport_has(&pa, "kept"), "cleared context drops output, other console unaffected");
+
+    /* reinitializing clears the slot and every callback */
+    XelpInit(&a, "again");
+    T_EXPECT(XELP_GET_APP_PTR(a) == 0 && a.mpfOut == 0, "XelpInit clears app ptr and callbacks");
+
+    /* mode change and pass-through receive the instance */
+#if defined(XELP_ENABLE_THR)
+    XelpInit(&a, "A"); XelpInit(&b, "B");
+    XELP_SET_FN_EMCHG(a, &cb_mode);  XELP_SET_FN_EMCHG(b, &cb_mode);
+    XELP_SET_FN_THR(a, &cb_thr);     XELP_SET_FN_THR(b, &cb_thr);
+    gCbModeInst = 0; gCbThrInst = 0;
+    XelpParseKey(&b, XELPKEY_THR);
+    T_EXPECT(gCbModeInst == &b && gCbMode == XELP_MODE_THR, "mode change gets the switching instance");
+    XelpParseKey(&b, 'z');
+    T_EXPECT(gCbThrInst == &b && gCbThr == 'z', "pass-through gets the instance and the key");
+    XelpParseKey(&a, XELPKEY_THR);
+    XelpParseKey(&a, 'q');
+    T_EXPECT(gCbModeInst == &a && gCbThrInst == &a && gCbThr == 'q', "second instance reports itself");
+#endif
+
+    /* the clear macros unbind each callback */
+    XelpInit(&a, "A");
+    XELP_SET_FN_OUT(a, &tport_out);
+    XELP_SET_FN_ERR(a, &cb_err);
+    XELP_SET_FN_EMCHG(a, &cb_mode);
+    XELP_CLR_FN_OUT(a);
+    XELP_CLR_FN_ERR(a);
+    XELP_CLR_FN_EMCHG(a);
+    T_EXPECT(a.mpfOut == 0 && a.mpfErr == 0 && a.mpfEditModeChg == 0, "XELP_CLR_FN_* clear the callbacks");
+#ifdef XELP_ENABLE_THR
+    XELP_SET_FN_THR(a, &cb_thr);  XELP_CLR_FN_THR(a);
+    T_EXPECT(a.mpfPassThru == 0, "XELP_CLR_FN_THR clears pass-through");
+#endif
+#ifdef XELP_ENABLE_CLI
+    XELP_SET_FN_BKSP(a, &cb_bksp); XELP_CLR_FN_BKSP(a);
+    T_EXPECT(a.mpfBksp == 0, "XELP_CLR_FN_BKSP clears backspace");
+#endif
+    return XELP_S_OK;
+}
+
+XELPRESULT test_XelpErr(void) {
+    XELP x;
+    TPort out;
+
+    tport_clear(&out); tport_clear(&gCbErrPort);
+    XelpInit(&x, "err");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+
+    /* no error callback: XELP_ERR_FALLBACK decides */
+    XelpErr(&x, "e0", 0);
+#if XELP_ERR_FALLBACK
+    T_EXPECT(tport_has(&out, "e0"), "fallback 1 sends errors to normal output");
+    tport_clear(&out);
+    XELP_SET_OUT_ENABLE(x, 0);
+    XelpErr(&x, "e1", 0);
+    T_EXPECT(out.n == 0, "fallback output respects mute");
+    XELP_SET_OUT_ENABLE(x, 1);
+#else
+    T_EXPECT(out.n == 0, "fallback 0 drops errors");
+#endif
+    T_EXPECT(XelpErr(&x, 0, 0) == XELP_S_OK, "null message is OK");
+
+    /* error callback set: text goes there, with the instance, even when muted */
+    tport_clear(&out);
+    XELP_SET_FN_ERR(x, &cb_err);
+    gCbErrInst = 0;
+    XelpErr(&x, "bad thing", 3);
+    T_EXPECT(tport_has(&gCbErrPort, "bad") && !tport_has(&gCbErrPort, "bad ") && gCbErrInst == &x,
+             "XelpErr honors maxlen and passes the instance");
+    tport_clear(&gCbErrPort);
+    XELP_SET_OUT_ENABLE(x, 0);
+    XelpErr(&x, "while muted", 0);
+    T_EXPECT(tport_has(&gCbErrPort, "while muted"), "error channel ignores mute");
+    T_EXPECT(out.n == 0, "error text never reaches normal output");
+    return XELP_S_OK;
+}
+
+#if defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_LINE_EDIT)
+/* Append-only CLI: backspace callback gets the instance and respects mute. */
+XELPRESULT test_BackspaceMute(void) {
+    XELP x;
+    XelpInit(&x, "bk");
+    XELP_SET_FN_CLI(x, gMyCLICommands);
+    XELP_SET_FN_BKSP(x, &cb_bksp);
+    gCbBkspCount = 0; gCbBkspInst = 0;
+    XelpParseKey(&x, 'a');
+    XelpParseKey(&x, XELPKEY_BS);
+    T_EXPECT(gCbBkspCount == 1 && gCbBkspInst == &x, "backspace callback gets the instance");
+    XelpParseKey(&x, 'b');
+    XELP_SET_OUT_ENABLE(x, 0);
+    XelpParseKey(&x, XELPKEY_BS);
+    T_EXPECT(gCbBkspCount == 1, "muted backspace makes no callback");
+    T_EXPECT(x.mCmdXB.p == x.mCmdXB.s, "muted backspace still edits the buffer");
+    return XELP_S_OK;
+}
+#endif
+
+/*************************************************
+ 0.4.0 tables, built-in help, XelpCopy, XelpDiscardInput.
+ */
+static int gT2Hits, gT2DefHits;
+#if defined(XELP_ENABLE_HELP) && defined(XELP_HELP_CMD)
+static int gT2UserHelp;
+#endif
+static XELPRESULT t2_hit(XELP *x, const char *a, int n)      { (void)x; (void)a; (void)n; gT2Hits++; return XELP_S_OK; }
+static XELPRESULT t2_notfound(XELP *x, const char *a, int n) { (void)x; (void)a; (void)n; gT2Hits++; return XELP_E_CMDNOTFOUND; }
+static XELPRESULT t2_def(XELP *x, const char *a, int n)      { (void)x; (void)a; (void)n; gT2DefHits++; return XELP_W_WARN; }
+#if defined(XELP_ENABLE_HELP) && defined(XELP_HELP_CMD)
+static XELPRESULT t2_userhelp(XELP *x, const char *a, int n) { (void)x; (void)a; (void)n; gT2UserHelp++; return XELP_S_OK; }
+#endif
+static XELPRESULT t2_echo(XELP *x, const char *a, int n)     { XelpOut(x, a, n); XelpPutc(x, '|'); return XELP_S_OK; }
+
+XELPRESULT test_TableRules(void) {
+    XELP x;
+    TPort out;
+    /* const tables: live in flash on MCUs, need no cast */
+    static const XELPCLIFuncMapEntry kStop[] = {
+        { &t2_hit, "one",   "first" },
+        { 0,       "ghost", "named entry with no function ends the table" },
+        { &t2_hit, "after", "never reached" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    static const XELPCLIFuncMapEntry kNameless[] = {
+        { &t2_hit, 0,      "function with no name: skipped" },
+        { &t2_hit, "real", "reachable past a nameless entry" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    static const XELPCLIFuncMapEntry kNotFound[] = {
+        { &t2_notfound, "nf", "returns XELP_E_CMDNOTFOUND" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    static const XELPCLIFuncMapEntry kEmpty[] = { XELP_FUNC_ENTRY_LAST };
+
+    tport_clear(&out);   /* fixture starts empty: output may come before any check */
+    XelpInit(&x, "tables");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_DEF_CLI(x, &t2_def);
+
+    /* a named entry with a null function ends the table: no null call */
+    XELP_SET_FN_CLI(x, kStop);
+    gT2Hits = gT2DefHits = 0;
+    XelpParse(&x, "ghost", 5);
+    T_EXPECT(gT2Hits == 0 && gT2DefHits == 1, "null-function entry ends dispatch");
+    XelpParse(&x, "after", 5);
+    T_EXPECT(gT2Hits == 0 && gT2DefHits == 2, "entries past the stop are unreachable");
+    XelpParse(&x, "one", 3);
+    T_EXPECT(gT2Hits == 1, "entries before the stop dispatch");
+#ifdef XELP_ENABLE_HELP
+    tport_clear(&out);
+    XelpHelp(&x);
+    T_EXPECT(tport_has(&out, "one") && !tport_has(&out, "ghost") && !tport_has(&out, "after"),
+             "help stops at the same place as dispatch");
+#endif
+
+    /* a function with no name is skipped by dispatch and help */
+    XELP_SET_FN_CLI(x, kNameless);
+    gT2Hits = gT2DefHits = 0;
+    XelpParse(&x, "real", 4);
+    T_EXPECT(gT2Hits == 1 && gT2DefHits == 0, "nameless entry skipped, walk continues");
+#ifdef XELP_ENABLE_HELP
+    tport_clear(&out);
+    XelpHelp(&x);
+    T_EXPECT(tport_has(&out, "real") && !tport_has(&out, "skipped"), "help skips nameless entries");
+#endif
+
+    /* lookup is separate from the result */
+    XELP_SET_FN_CLI(x, kNotFound);
+    gT2Hits = gT2DefHits = 0;
+    XelpParse(&x, "nf", 2);
+    T_EXPECT(gT2Hits == 1 && gT2DefHits == 0, "matched handler's CMDNOTFOUND does not reach the default handler");
+    T_EXPECT(XELP_R0(x) == XELP_E_CMDNOTFOUND, "the handler's own result stays in r0");
+
+    /* unknown command: sentinel-only table, then no table at all */
+    XELP_SET_FN_CLI(x, kEmpty);
+    gT2DefHits = 0; XELP_SET_R0(x, 99);
+    XelpParse(&x, "nope", 4);
+    T_EXPECT(gT2DefHits == 1 && XELP_R0(x) == XELP_W_WARN, "empty table: default handler runs, r0 written");
+    XELP_SET_FN_CLI(x, 0);
+    gT2DefHits = 0; XELP_SET_R0(x, 99);
+    XelpParse(&x, "nope", 4);
+    T_EXPECT(gT2DefHits == 1 && XELP_R0(x) == XELP_W_WARN, "null table: default handler still runs");
+    XELP_SET_FN_DEF_CLI(x, 0);
+    XELP_SET_R0(x, 99);
+    XelpParse(&x, "nope", 4);
+    T_EXPECT(XELP_R0(x) == XELP_E_CMDNOTFOUND, "null table, no default: r0 = XELP_E_CMDNOTFOUND");
+    return XELP_S_OK;
+}
+
+#if defined(XELP_ENABLE_HELP)
+XELPRESULT test_BuiltinHelp(void) {
+    XELP x;
+    TPort out;
+    static const XELPCLIFuncMapEntry kPlain[] = {
+        { &t2_hit, "go", "run it" },
+        XELP_FUNC_ENTRY_LAST
+    };
+#ifdef XELP_HELP_CMD
+    static const XELPCLIFuncMapEntry kOwnHelp[] = {
+        { &t2_userhelp, "help", "my own help" },
+        XELP_FUNC_ENTRY_LAST
+    };
+#endif
+    static const char kLong[] =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        "TAIL-PAST-255";
+
+    tport_clear(&out);   /* fixture starts empty: output may come before any check */
+    XelpInit(&x, "about-help");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_CLI(x, kPlain);
+    gT2DefHits = 0;
+    XELP_SET_FN_DEF_CLI(x, &t2_def);
+
+#ifdef XELP_HELP_CMD
+    tport_clear(&out);
+    XelpParse(&x, "help", 4);
+    T_EXPECT(tport_has(&out, "about-help") && tport_has(&out, "go"), "built-in help answers from a C table");
+    T_EXPECT(tport_has(&out, XELP_HELP_CMD "\t" XELP_HELP_CMD_STR), "listing includes the built-in help line");
+    T_EXPECT(gT2DefHits == 0 && XELP_R0(x) == XELP_S_OK, "built-in help does not reach the default handler");
+
+    tport_clear(&out);
+    XelpParse(&x, "go; help # trailing comment", 27);
+    T_EXPECT(tport_has(&out, "about-help"), "built-in help runs from a script");
+
+    /* null table: help still answers */
+    XELP_SET_FN_CLI(x, 0);
+    tport_clear(&out);
+    XelpParse(&x, "help", 4);
+    T_EXPECT(tport_has(&out, "about-help") && tport_has(&out, XELP_HELP_CMD "\t"), "help with no table");
+
+    /* the application's own help wins and the built-in line is not listed */
+    XELP_SET_FN_CLI(x, kOwnHelp);
+    gT2UserHelp = 0;
+    tport_clear(&out);
+    XelpParse(&x, "help", 4);
+    T_EXPECT(gT2UserHelp == 1 && !tport_has(&out, "about-help"), "user help beats the built-in");
+    tport_clear(&out);
+    XelpHelp(&x);
+    T_EXPECT(tport_has(&out, "my own help") && !tport_has(&out, XELP_HELP_CMD_STR), "built-in line hidden when the table has help");
+#else
+    /* XELP_HELP_CMD undefined: "help" is just an unknown command */
+    tport_clear(&out);
+    XelpParse(&x, "help", 4);
+    T_EXPECT(gT2DefHits == 1 && !tport_has(&out, "about-help"), "no built-in help when XELP_HELP_CMD is undefined");
+#endif
+
+    /* long strings: no 255-byte cap unless XELP_HELP_MAXSTR asks for one */
+    XelpInit(&x, kLong);
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    tport_clear(&out);
+    XelpHelp(&x);
+#if XELP_HELP_MAXSTR > 0
+    T_EXPECT(!tport_has(&out, "TAIL-PAST-255") && tport_has(&out, "0123"), "XELP_HELP_MAXSTR bounds each string");
+#else
+    T_EXPECT(tport_has(&out, "TAIL-PAST-255"), "help prints a string longer than 255 bytes whole");
+#endif
+    return XELP_S_OK;
+}
+#endif
+
+#ifdef XELP_ENABLE_CLI
+static void t2_type(XELP *x, const char *s) { while (*s) XelpParseKey(x, *s++); }
+
+XELPRESULT test_XelpCopy(void) {
+    XELP a, b;
+    TPort pa, pb;
+    static const XELPCLIFuncMapEntry kEcho[] = {
+        { &t2_echo, "say", "echo the line" },
+        XELP_FUNC_ENTRY_LAST
+    };
+
+    XelpInit(&a, "copy");
+    XELP_SET_FN_OUT(a, &tport_out);
+    XELP_SET_APP_PTR(a, &pa);
+    XELP_SET_FN_CLI(a, kEcho);
+    tport_clear(&pa); tport_clear(&pb);
+
+    t2_type(&a, "say one");           /* mid-line */
+    T_EXPECT(XelpCopy(&a, &a) == XELP_S_OK, "self-copy is a no-op");
+    XelpCopy(&b, &a);
+    T_EXPECT(b.mCmdXB.s == b.mCmdMsgBuf && b.mCmdXB.p == b.mCmdMsgBuf + 7, "copy rebases the line buffer");
+#ifdef XELP_ENABLE_LINE_EDIT
+    T_EXPECT(b.mCur == b.mCmdXB.p, "copy rebases the cursor");
+#endif
+    T_EXPECT(XELP_GET_APP_PTR(b) == (void *)&pa, "copy shares the app pointer at first");
+    XELP_SET_APP_PTR(b, &pb);         /* rebind the copy to its own port */
+
+    t2_type(&a, "A\n");
+    t2_type(&b, "B\n");
+    T_EXPECT(tport_has(&pa, "say oneA|") && !tport_has(&pa, "oneB"), "original finishes its own line");
+    T_EXPECT(tport_has(&pb, "say oneB|") && !tport_has(&pb, "oneA"), "copy finishes its own line");
+
+#ifdef XELP_ENABLE_LINE_EDIT
+    /* cursor edits after a copy stay in each instance's own buffer */
+    tport_clear(&pa); tport_clear(&pb);
+    t2_type(&a, "say xy");
+    XelpCopy(&b, &a);
+    XELP_SET_APP_PTR(b, &pb);
+    XelpParseKey(&b, 0x1B); XelpParseKey(&b, '['); XelpParseKey(&b, 'D');   /* LEFT on the copy */
+    XelpParseKey(&b, 'Z');
+    t2_type(&a, "\n");
+    t2_type(&b, "\n");
+    T_EXPECT(tport_has(&pa, "say xy|") && tport_has(&pb, "say xZy|"), "cursor edit on the copy only");
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+    /* history is copied, then evolves independently */
+    XelpCopy(&b, &a);
+    XELP_SET_APP_PTR(b, &pb);
+    t2_type(&a, "say only-a\n");
+    tport_clear(&pa); tport_clear(&pb);
+    XelpParseKey(&b, 0x1B); XelpParseKey(&b, '['); XelpParseKey(&b, 'A');   /* UP on the copy */
+    t2_type(&b, "\n");
+    T_EXPECT(tport_has(&pb, "say xy|") && !tport_has(&pb, "only-a"), "copy recalls its own history");
+#endif
+    return XELP_S_OK;
+}
+
+/* Type n copies of c. */
+static void t2_typeN(XELP *x, char c, int n) { while (n-- > 0) XelpParseKey(x, c); }
+
+XELPRESULT test_OverlongLine(void) {
+    XELP x;
+    TPort out;
+    static const XELPCLIFuncMapEntry kEcho[] = {
+        { &t2_echo, "say", "echo the line" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    tport_clear(&out);
+    XelpInit(&x, "overlong");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_CLI(x, kEcho);
+
+    /* exactly full: still runs (the buffer holds XELP_CMDBUFSZ - 1 chars) */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'a', XELP_CMDBUFSZ - 1 - 4);
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(tport_has(&out, "a|") && XELP_R0(x) == XELP_S_OK, "a line that exactly fits runs");
+
+    /* one char too many: the line is discarded, not its prefix run */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'b', XELP_CMDBUFSZ);
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(!tport_has(&out, "|") && XELP_R0(x) == XELP_E_CMDBUFFULL, "overlong line not dispatched, R0 = CMDBUFFULL");
+    tport_clear(&out);
+    t2_type(&x, "say next\n");
+    T_EXPECT(tport_has(&out, "say next|") && XELP_R0(x) == XELP_S_OK, "the next line runs normally");
+
+    /* erasing after the overflow does not make the line whole again */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'c', XELP_CMDBUFSZ);
+    t2_typeN(&x, '\b', 10);
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(!tport_has(&out, "|") && XELP_R0(x) == XELP_E_CMDBUFFULL, "erasing does not restore the lost chars");
+
+    /* a discard clears the mark */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'd', XELP_CMDBUFSZ);
+    XelpDiscardInput(&x);
+    tport_clear(&out);
+    t2_type(&x, "say clean\n");
+    T_EXPECT(tport_has(&out, "say clean|"), "discard clears the overlong mark");
+
+#ifdef XELP_ENABLE_LINE_EDIT
+    /* insert at the cursor into a full line */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'e', XELP_CMDBUFSZ - 1 - 4);
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'D');   /* LEFT */
+    XelpParseKey(&x, 'Z');
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(!tport_has(&out, "|") && XELP_R0(x) == XELP_E_CMDBUFFULL, "insert into a full line discards it");
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+    /* not saved to history: UP recalls the last good command */
+    XelpInit(&x, "overlong-hist");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_CLI(x, kEcho);
+    t2_type(&x, "say good\n");
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'f', XELP_CMDBUFSZ);
+    t2_type(&x, "\n");
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');   /* UP */
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(tport_has(&out, "say good|"), "overlong line not saved to history");
+
+    /* overlong line, UP to a good entry: that entry runs */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'g', XELP_CMDBUFSZ);
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');   /* UP */
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(tport_has(&out, "say good|") && XELP_R0(x) == XELP_S_OK, "a recalled entry replaces the overlong line");
+
+    /* overlong line, UP then DOWN back to it: still discarded */
+    t2_type(&x, "say ");
+    t2_typeN(&x, 'h', XELP_CMDBUFSZ);
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');   /* UP */
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'B');   /* DOWN */
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    T_EXPECT(!tport_has(&out, "|") && XELP_R0(x) == XELP_E_CMDBUFFULL, "the restored overlong line keeps its mark");
+#endif
+    return XELP_S_OK;
+}
+
+#ifdef XELP_ENABLE_KEY
+XELPRESULT test_CtrlPWithoutTable(void) {
+    XELP x;
+    XelpInit(&x, "no-table");
+    XELP_SET_FN_OUT(x, dummyOut);
+    XELP_SET_FN_DEF_CLI(x, &t2_def);           /* default handler only, no CLI table */
+    x.mCurMode = XELP_MODE_KEY;
+    XelpParseKey(&x, XELPKEY_CLI);
+    T_EXPECT(x.mCurMode == XELP_MODE_CLI, "Ctrl-P leaves KEY mode with no CLI table");
+    gT2DefHits = 0;
+    t2_type(&x, "anything\n");
+    T_EXPECT(gT2DefHits == 1, "the default handler runs");
+    return XELP_S_OK;
+}
+#endif
+
+XELPRESULT test_DiscardInput(void) {
+    XELP x;
+    TPort out;
+    static const XELPCLIFuncMapEntry kEcho[] = {
+        { &t2_echo, "say", "echo the line" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    tport_clear(&out);   /* fixture starts empty: output may come before any check */
+    XelpInit(&x, "discard");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_CLI(x, kEcho);
+    XELP_SET_R1(x, 41);
+
+    /* mid-line */
+    t2_type(&x, "say partial");
+    XelpDiscardInput(&x);
+    tport_clear(&out);
+    t2_type(&x, "say fresh\n");
+    T_EXPECT(tport_has(&out, "say fresh|") && !tport_has(&out, "partial"), "mid-line input discarded");
+    T_EXPECT(XELP_R1(x) == 41 && XELP_GET_APP_PTR(x) == (void *)&out && x.mpfOut != 0,
+             "registers and bindings survive a discard");
+
+    /* mid key sequence: ESC [ then discard; the next byte is ordinary */
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '[');
+    XelpDiscardInput(&x);
+    tport_clear(&out);
+    t2_type(&x, "say A\n");
+    T_EXPECT(tport_has(&out, "say A|"), "partial escape sequence discarded");
+
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+    /* after CR: a following LF must not be swallowed as half of CRLF */
+    t2_type(&x, "say cr\r");
+    XelpDiscardInput(&x);
+    tport_clear(&out);
+    t2_type(&x, "\n");                     /* would be swallowed without the discard */
+    T_EXPECT(out.n > 0, "CR/LF coalescing state reset");
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+    /* while browsing history */
+    t2_type(&x, "say hist\n");
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');
+    T_EXPECT(x.mHistBrowse != -1, "browsing history");
+    XelpDiscardInput(&x);
+    T_EXPECT(x.mHistBrowse == -1 && x.mCmdXB.p == x.mCmdXB.s, "discard ends the browse and empties the line");
+    tport_clear(&out);
+    t2_type(&x, "say after\n");
+    T_EXPECT(tport_has(&out, "say after|") && !tport_has(&out, "hist|"), "fresh command runs on its own");
+    XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');
+    T_EXPECT(x.mCmdXB.p > x.mCmdXB.s, "saved history kept");
+#endif
+    return XELP_S_OK;
+}
+
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+/* Ring wrap for any depth (the hist-depth3 profile runs this at depth 3). */
+XELPRESULT test_HistoryWrapAnyDepth(void) {
+    XELP x;
+    TPort out;
+    char cmd[16];
+    int i;
+    static const XELPCLIFuncMapEntry kEcho[] = {
+        { &t2_echo, "say", "echo the line" },
+        XELP_FUNC_ENTRY_LAST
+    };
+    tport_clear(&out);   /* fixture starts empty: output may come before any check */
+    XelpInit(&x, "wrap");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_CLI(x, kEcho);
+    /* write DEPTH + 2 distinct commands so the ring wraps */
+    for (i = 0; i < XELP_HIST_DEPTH + 2; i++) {
+        cmd[0] = 's'; cmd[1] = 'a'; cmd[2] = 'y'; cmd[3] = ' ';
+        cmd[4] = (char)('a' + i); cmd[5] = '\n'; cmd[6] = 0;
+        t2_type(&x, cmd);
+    }
+    T_EXPECT(x.mHistCount == XELP_HIST_DEPTH, "ring holds DEPTH entries");
+    /* duplicate suppression across the wrap point */
+    cmd[4] = (char)('a' + XELP_HIST_DEPTH + 1);
+    t2_type(&x, cmd);
+    T_EXPECT(x.mHistCount == XELP_HIST_DEPTH, "consecutive duplicate not stored");
+    /* UP DEPTH times reaches the oldest surviving entry */
+    for (i = 0; i < XELP_HIST_DEPTH; i++) {
+        XelpParseKey(&x, 0x1B); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');
+    }
+    tport_clear(&out);
+    t2_type(&x, "\n");
+    cmd[4] = (char)('a' + 2); cmd[5] = '|'; cmd[6] = 0;
+    T_EXPECT(tport_has(&out, cmd), "oldest surviving entry recalled after wrap");
+    return XELP_S_OK;
+}
+#endif
+#endif /* XELP_ENABLE_CLI */
+
+/*************************************************
+ 0.4.0 numbers: XelpStrToNum / XelpStrToUNum / XelpOutNum / XelpOutUNum.
+ Written to hold for any configured width (16, 32 or 64 bits).
+ */
+#define T_SMAX  ((XELPNUM)XELPNUM_MAX)
+#define T_SMIN  ((XELPNUM)XELPNUM_MIN)
+#define T_UMAX  ((XELPUNUM)XELPUNUM_MAX)
+
+#ifdef XELP_ENABLE_NUMOUT
+/* map an unsigned pattern onto the signed range without implementation-
+   defined conversions */
+static XELPNUM t_u2s(XELPUNUM u) {
+    if (u <= (XELPUNUM)T_SMAX) return (XELPNUM)u;
+    return -(XELPNUM)(T_UMAX - u) - 1;
+}
+#endif
+
+XELPRESULT test_NumParse(void) {
+    XELPNUM n;
+    XELPUNUM u;
+    XELPRESULT r;
+
+    /* zero, signs, radixes, whitespace */
+    n = 5; r = XelpStrToNum("0", 1, &n);        T_EXPECT(r == XELP_S_OK && n == 0, "0");
+    n = 5; r = XelpStrToNum("-0", 2, &n);       T_EXPECT(r == XELP_S_OK && n == 0, "-0");
+    n = 0; r = XelpStrToNum("+42", 3, &n);      T_EXPECT(r == XELP_S_OK && n == 42, "+42");
+    n = 0; r = XelpStrToNum("-42", 3, &n);      T_EXPECT(r == XELP_S_OK && n == -42, "-42");
+    n = 0; r = XelpStrToNum("0x1F", 4, &n);     T_EXPECT(r == XELP_S_OK && n == 31, "0x1F");
+    n = 0; r = XelpStrToNum("0X1f", 4, &n);     T_EXPECT(r == XELP_S_OK && n == 31, "0X1f");
+    n = 0; r = XelpStrToNum("1Fh", 3, &n);      T_EXPECT(r == XELP_S_OK && n == 31, "1Fh suffix");
+    n = 0; r = XelpStrToNum("-0x10", 5, &n);    T_EXPECT(r == XELP_S_OK && n == -16, "-0x10");
+    n = 0; r = XelpStrToNum(" \t 77\t ", 7, &n); T_EXPECT(r == XELP_S_OK && n == 77, "spaces and tabs trimmed");
+    n = 0; r = XelpStrToNum("12345", 3, &n);    T_EXPECT(r == XELP_S_OK && n == 123, "length bounds the span");
+
+    /* malformed: XELP_E_ERR, value untouched */
+    n = 9; r = XelpStrToNum("", 0, &n);         T_EXPECT(r == XELP_E_ERR && n == 9, "empty");
+    n = 9; r = XelpStrToNum("   ", 3, &n);      T_EXPECT(r == XELP_E_ERR && n == 9, "blank");
+    n = 9; r = XelpStrToNum("-", 1, &n);        T_EXPECT(r == XELP_E_ERR && n == 9, "sign only");
+    n = 9; r = XelpStrToNum("0x", 2, &n);       T_EXPECT(r == XELP_E_ERR && n == 9, "prefix only");
+    n = 9; r = XelpStrToNum("h", 1, &n);        T_EXPECT(r == XELP_E_ERR && n == 9, "suffix only");
+    n = 9; r = XelpStrToNum("12a", 3, &n);      T_EXPECT(r == XELP_E_ERR && n == 9, "trailing junk");
+    n = 9; r = XelpStrToNum("1 2", 3, &n);      T_EXPECT(r == XELP_E_ERR && n == 9, "inner space");
+    n = 9; r = XelpStrToNum("--1", 3, &n);      T_EXPECT(r == XELP_E_ERR && n == 9, "double sign");
+    n = 9; r = XelpStrToNum("0x1fh", 5, &n);    T_EXPECT(r == XELP_E_ERR && n == 9, "prefix and suffix");
+    n = 9; r = XelpStrToNum(0, 3, &n);          T_EXPECT(r == XELP_E_ERR && n == 9, "null span");
+    n = 9; r = XelpStrToNum("99999999999999999999x", 21, &n);
+    T_EXPECT(r == XELP_E_ERR && n == 9, "malformed wins over overflow");
+
+    /* unsigned grammar */
+    u = 7; r = XelpStrToUNum("+5", 2, &u);      T_EXPECT(r == XELP_S_OK && u == 5, "unsigned +5");
+    u = 7; r = XelpStrToUNum("-5", 2, &u);      T_EXPECT(r == XELP_E_ERR && u == 7, "unsigned rejects minus");
+    u = 7; r = XelpStrToUNum("-0", 2, &u);      T_EXPECT(r == XELP_E_ERR && u == 7, "unsigned rejects -0");
+    return XELP_S_OK;
+}
+
+#ifdef XELP_ENABLE_NUMOUT
+/* print with the formatter into a port and hand back a C string */
+static const char *t_fmtS(XELP *x, TPort *p, XELPNUM v, int fmt)  { tport_clear(p); XelpOutNum(x, v, fmt);  return p->buf; }
+static const char *t_fmtU(XELP *x, TPort *p, XELPUNUM v, int fmt) { tport_clear(p); XelpOutUNum(x, v, fmt); return p->buf; }
+static int t_streq(const char *a, const char *b) { return XelpStrEq(a, XelpStrLen(a), b) == XELP_S_OK; }
+
+XELPRESULT test_NumOut(void) {
+    XELP x;
+    TPort p;
+    tport_clear(&p);   /* fixture starts empty: output may come before any check */
+    XelpInit(&x, "num");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &p);
+
+    T_EXPECT(t_streq(t_fmtS(&x, &p, 0, 0), "0"), "0");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, -12, 0), "-12"), "-12");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, 1000, 0), "1000"), "1000 (interior zeros)");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, -12, 5), "  -12"), "space pad counts the sign");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, -12, XELP_NUM_ZPAD | 5), "-0012"), "zero pad goes after the sign");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, 123, 2), "123"), "width never truncates");
+    T_EXPECT(t_streq(t_fmtU(&x, &p, 0x1f, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 6), "0x001f"), "0x001f");
+    T_EXPECT(t_streq(t_fmtU(&x, &p, 255, XELP_NUM_HEX), "ff"), "lowercase hex, no prefix");
+    T_EXPECT(t_streq(t_fmtU(&x, &p, 0, XELP_NUM_HEX | XELP_NUM_PFX), "0x0"), "hex zero");
+    T_EXPECT(t_streq(t_fmtS(&x, &p, -255, XELP_NUM_HEX | XELP_NUM_PFX), "-0xff"), "negative hex: minus before prefix");
+    T_EXPECT(t_streq(t_fmtU(&x, &p, 65535U, 8), "   65535"), "unsigned with width");
+    T_EXPECT(t_streq(t_fmtU(&x, &p, 0xABCDU, XELP_NUM_HEX | XELP_NUM_PFX | 8), "  0xabcd"), "prefix inside space pad");
+
+    /* mute swallows formatter output */
+    XELP_SET_OUT_ENABLE(x, 0);
+    T_EXPECT(t_fmtS(&x, &p, 42, 0)[0] == 0, "muted formatter prints nothing");
+    XELP_SET_OUT_ENABLE(x, 1);
+    return XELP_S_OK;
+}
+
+/* Round trips across the whole range, plus the parsers' range limits. */
+XELPRESULT test_NumRoundTrip(void) {
+    XELP x;
+    TPort p;
+    XELPNUM n, sv;
+    XELPUNUM u, uv, g;
+    int i, k, fmts[2];
+    XelpInit(&x, "rt");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &p);
+    fmts[0] = 0;
+    fmts[1] = XELP_NUM_HEX | XELP_NUM_PFX;
+
+    for (k = 0; k < 2; k++) {
+        /* the edges */
+        sv = T_SMAX; n = 0;
+        t_fmtS(&x, &p, sv, fmts[k]);
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_S_OK && n == sv, "round trip XELPNUM_MAX");
+        sv = T_SMIN; n = 0;
+        t_fmtS(&x, &p, sv, fmts[k]);
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_S_OK && n == sv, "round trip XELPNUM_MIN");
+        uv = T_UMAX; u = 0;
+        t_fmtU(&x, &p, uv, fmts[k]);
+        T_EXPECT(XelpStrToUNum(p.buf, p.n, &u) == XELP_S_OK && u == uv, "round trip XELPUNUM_MAX");
+
+        /* just outside: append a digit / add one to the magnitude */
+        t_fmtS(&x, &p, T_SMAX, fmts[k]);
+        tport_put(&p, '0');
+        n = 3;
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_E_OVERFLOW && n == 3, "past MAX overflows");
+        t_fmtU(&x, &p, T_UMAX, fmts[k]);
+        tport_put(&p, '0');
+        u = 3;
+        T_EXPECT(XelpStrToUNum(p.buf, p.n, &u) == XELP_E_OVERFLOW && u == 3, "past UMAX overflows");
+
+        /* a deterministic sweep of patterns across the full range */
+        g = 1;
+        for (i = 0; i < 400; i++) {
+            g = (XELPUNUM)(g * 1103515245UL + 12345UL);    /* wraps: defined for unsigned */
+            uv = (i & 1) ? g : (XELPUNUM)(g >> (i % 15));
+            t_fmtU(&x, &p, uv, fmts[k]);
+            T_EXPECT(XelpStrToUNum(p.buf, p.n, &u) == XELP_S_OK && u == uv, "unsigned sweep round trip");
+            sv = t_u2s(uv);
+            t_fmtS(&x, &p, sv, fmts[k] | XELP_NUM_ZPAD | (i & 31));   /* padding round-trips too */
+            T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_S_OK && n == sv, "signed sweep round trip");
+        }
+    }
+
+    /* exact signed limits, written in decimal via the formatter */
+    {
+        XELPUNUM negMag = (XELPUNUM)T_SMAX + 1u;   /* magnitude of MIN */
+        t_fmtU(&x, &p, negMag, 0);                  /* "MAX+1" */
+        n = 4;
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_E_OVERFLOW && n == 4, "+(MAX+1) overflows signed");
+        tport_clear(&p); tport_put(&p, '-');
+        XelpOutUNum(&x, negMag, 0);                 /* "-(MAX+1)" == MIN */
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_S_OK && n == T_SMIN, "-(MAX+1) is MIN");
+        tport_clear(&p); tport_put(&p, '-');
+        XelpOutUNum(&x, negMag + 1u, 0);            /* one past MIN */
+        n = 4;
+        T_EXPECT(XelpStrToNum(p.buf, p.n, &n) == XELP_E_OVERFLOW && n == 4, "-(MAX+2) overflows signed");
+        T_EXPECT(XelpStrToUNum(p.buf + 1, p.n - 1, &u) == XELP_S_OK && u == negMag + 1u,
+                 "the same magnitude fits unsigned");
+    }
+    return XELP_S_OK;
+}
+#endif /* XELP_ENABLE_NUMOUT */
+
 /* 	************************************************
 	Xelp Simple Unit Test suite.
 */
@@ -5831,7 +6596,7 @@ int run_tests() {
     JumpBug_InitGlobal("Xelp", putcharc,flogout);
 
     JumpBug_RunUnit(test_XelpStrLen,"XelpStrLen");
-	JumpBug_RunUnit(test_XelpStr2Int,"XelpStr2Int");
+	JumpBug_RunUnit(test_StrToNumLegacy,"StrToNumLegacy");
     JumpBug_RunUnit(test_XelpStrEq, "StrEq");
     JumpBug_RunUnit(test_XelpStrEq2, "StrEq2");
     JumpBug_RunUnit(test_XelpBufCmp,"XelpBufCmp");
@@ -5848,7 +6613,7 @@ int run_tests() {
     JumpBug_RunUnit(test_XelpParse,"XelpParse");
     JumpBug_RunUnit(test_XelpParseXB,"XelpParseXB");
     JumpBug_RunUnit(test_XelpHelp,"XelpHelp");
-    JumpBug_RunUnit(test_XelpParseNum,"XelpParseNum");
+    JumpBug_RunUnit(test_XelpStrToNum,"XelpStrToNum");
     JumpBug_RunUnit(test_XelpBufMacros,"XelpBufMacros");
     JumpBug_RunUnit(test_default_handlers,"DefaultHandlers");
     JumpBug_RunUnit(test_buffer_boundaries,"BufferBoundaries");
@@ -5880,6 +6645,31 @@ int run_tests() {
 #endif
     JumpBug_RunUnit(test_OutputEnable,"OutputEnable");
     JumpBug_RunUnit(test_EchoControl,"EchoControl");
+    JumpBug_RunUnit(test_CallbackInstance,"CallbackInstance");
+    JumpBug_RunUnit(test_XelpErr,"XelpErr");
+#if defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_LINE_EDIT)
+    JumpBug_RunUnit(test_BackspaceMute,"BackspaceMute");
+#endif
+    JumpBug_RunUnit(test_NumParse,"NumParse");
+#ifdef XELP_ENABLE_NUMOUT
+    JumpBug_RunUnit(test_NumOut,"NumOut");
+    JumpBug_RunUnit(test_NumRoundTrip,"NumRoundTrip");
+#endif
+    JumpBug_RunUnit(test_TableRules,"TableRules");
+#ifdef XELP_ENABLE_HELP
+    JumpBug_RunUnit(test_BuiltinHelp,"BuiltinHelp");
+#endif
+#ifdef XELP_ENABLE_CLI
+    JumpBug_RunUnit(test_XelpCopy,"XelpCopy");
+    JumpBug_RunUnit(test_DiscardInput,"DiscardInput");
+    JumpBug_RunUnit(test_OverlongLine,"OverlongLine");
+#ifdef XELP_ENABLE_KEY
+    JumpBug_RunUnit(test_CtrlPWithoutTable,"CtrlPWithoutTable");
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+    JumpBug_RunUnit(test_HistoryWrapAnyDepth,"HistoryWrapAnyDepth");
+#endif
+#endif
 #if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
     JumpBug_RunUnit(test_HistoryBasic,"HistoryBasic");
     JumpBug_RunUnit(test_HistoryInProgressSave,"HistInProgress");

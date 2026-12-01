@@ -44,7 +44,7 @@ def try_gnu_size(objfile):
             if val > 0:
                 return val
     except (subprocess.TimeoutExpired, ValueError, IndexError):
-        pass
+        pass  # no usable size output: fall through and report none
     return None
 
 
@@ -91,10 +91,11 @@ def try_od65(objfile):
         )
         if result.returncode != 0:
             return None
-        # Look for:  Segment "CODE"  ...  Size: NNN
+        # Look for the CODE segment, then its Size: line.  Older od65 prints
+        # 'Segment "CODE"'; cc65 2.18+ prints 'Name: "CODE"'.
         in_code = False
         for line in result.stdout.splitlines():
-            if 'Segment "CODE"' in line:
+            if 'Segment "CODE"' in line or re.search(r'Name:\s*"CODE"', line):
                 in_code = True
             elif in_code and "Size:" in line:
                 m = re.search(r"Size:\s*(\d+)", line)
@@ -104,7 +105,7 @@ def try_od65(objfile):
                         return val
                 in_code = False
     except (subprocess.TimeoutExpired, ValueError):
-        pass
+        pass  # no usable map output: fall through and report none
     return None
 
 

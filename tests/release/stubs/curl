@@ -1,0 +1,54 @@
+#!/bin/bash
+# Stub curl for tests/release: serves registry JSON built from
+# STUB_{PIO,IDF,ARDUINO}_VERSIONS ("fail" = network error, "404" = not
+# registered).  A version published by the pio/compote stubs is added once
+# $STUB_STATE/<registry>.published exists.  Never reaches the network.
+echo "curl $*" >> "$STUB_LOG"
+out=""; fmt=""; url=""; last=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) out="$2"; shift ;;
+        -w) fmt="$2"; shift ;;
+        --max-time) shift ;;
+        -*) ;;
+        *) url="$1" ;;
+    esac
+    shift
+done
+case "$url" in
+    *platformio*)    key=pio;     vers="${STUB_PIO_VERSIONS:-}" ;;
+    *espressif*)     key=idf;     vers="${STUB_IDF_VERSIONS:-}" ;;
+    *arduino.cc*)    key=arduino; vers="${STUB_ARDUINO_VERSIONS:-}" ;;
+    *) echo "curl stub: unknown url $url" >&2; exit 6 ;;
+esac
+[ "$vers" = fail ] && { echo "curl: (28) Operation timed out" >&2; exit 28; }
+code=200
+if [ "$vers" = 404 ]; then
+    code=404; body='{"error":"not found"}'
+else
+    [ -f "$STUB_STATE/$key.published" ] && vers="$vers $STUB_PUBLISH_VERSION"
+    items=""
+    for v in $vers; do
+        case "$key" in
+            pio) items="$items${items:+,}{\"name\":\"$v\"}" ;;
+            idf) items="$items${items:+,}{\"version\":\"$v\"}" ;;
+            arduino) items="$items,{\"name\":\"xelp\",\"version\":\"$v\"}" ;;
+        esac
+        last="$v"
+    done
+    case "$key" in
+        pio) extra=""
+             [ -n "$last" ] && extra=",\"version\":{\"name\":\"$last\"}"
+             body="{\"versions\":[$items]$extra}" ;;
+        idf) body="{\"versions\":[$items]}" ;;
+        arduino) body="{\"libraries\":[{\"name\":\"other\",\"version\":\"9.9.9\"}$items]}" ;;
+    esac
+fi
+if [ "$key" = arduino ] && [ "$code" = 200 ]; then
+    if [ -n "$out" ]; then printf '%s' "$body" | gzip -c > "$out"; else printf '%s' "$body" | gzip -c; fi
+else
+    if [ -n "$out" ]; then printf '%s' "$body" > "$out"; else printf '%s' "$body"; fi
+fi
+[ -n "$fmt" ] && printf '%s' "$code"
+[ "$code" = 200 ] || [ -n "$fmt" ] || exit 22
+exit 0

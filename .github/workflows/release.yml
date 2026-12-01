@@ -6,18 +6,18 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev cppcheck
+          sudo apt-get install -y libncurses-dev cppcheck g++ clang
 
       - name: Extract version from xelp.h
         id: version
@@ -26,8 +26,8 @@ jobs:
           gcc tools/extract_version.c -Isrc -o build/extract_version
           build/extract_version build/xelp_version.yaml
           cat build/xelp_version.yaml
-          echo "src_version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> $GITHUB_OUTPUT
-          echo "src_tag=$(sed -n 's/^tag: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> $GITHUB_OUTPUT
+          echo "src_version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
+          echo "src_tag=$(sed -n 's/^tag: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
 
       - name: Verify tag matches XELP_VERSION
         run: |
@@ -55,8 +55,10 @@ jobs:
   release:
     needs: validate
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Extract version
         id: version
@@ -65,8 +67,8 @@ jobs:
           gcc tools/extract_version.c -Isrc -o build/extract_version
           build/extract_version build/xelp_version.yaml
           TAG="${GITHUB_REF#refs/tags/}"
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
 
       - name: Extract changelog for this version
         id: changelog
@@ -88,27 +90,48 @@ jobs:
           fi
           echo "$NOTES" > /tmp/release_notes.md
 
+      # gh is preinstalled on GitHub-hosted runners, so this job runs no
+      # third-party action while it holds contents: write.
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: xelp ${{ steps.version.outputs.version }}
-          body_path: /tmp/release_notes.md
-          draft: false
-          prerelease: false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it unchanged."
+          else
+            gh release create "$TAG" --verify-tag \
+              --title "xelp $VERSION" --notes-file /tmp/release_notes.md
+          fi
 
-  pio-publish:
-    needs: release
+  # The registries publish only after the same Arduino gate as CI passes for
+  # this tag.  (The Arduino Library Manager reads the tag itself, which is why
+  # the release script runs `make arduino` locally before tagging.)
+  arduino:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02 # v2.0.0
+        with:
+          version: 1.4.1
+      - name: Pinned arduino-lint (SHA-256 checked)
+        run: bash tools/get-arduino-lint.sh
+      - name: Arduino build matrix + library lint
+        run: make arduino
 
-      - uses: actions/setup-python@v7
+  pio-publish:
+    needs: [release, arduino]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.x'
 
       - name: Install PlatformIO
-        run: pip install platformio
+        run: pip install platformio==6.1.19
 
       - name: Publish to PlatformIO registry
         run: pio pkg publish . --no-interactive
@@ -116,17 +139,17 @@ jobs:
           PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
 
   idf-publish:
-    needs: release
+    needs: [release, arduino]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.x'
 
       - name: Install idf-component-manager
-        run: pip install idf-component-manager
+        run: pip install idf-component-manager==2.5.2
 
       # --namespace is required.  compote defaults to the "espressif" namespace;
       # locally the right one comes from default_namespace in

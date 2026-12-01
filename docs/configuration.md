@@ -1,21 +1,40 @@
 # Configuration Guide
 
-All compile-time options are controlled in `src/xelpcfg.h`. Comment in or
-out `#define` lines to enable or disable features. Each feature that is
-compiled out saves code space.
+All compile-time options have defaults in `src/xelpcfg.h`, and every
+feature is on by default. The recommended way to change them is an
+`xelp_ovr.h` file in your own project (see [Config Override](#config-override)),
+so the library sources stay untouched. Each feature that is compiled out
+saves code space.
 
 ## Feature Flags
+
+Each flag compiles a feature in when it is defined. `#undef` it in
+`xelp_ovr.h` to leave the feature out.
 
 | Flag | Purpose | Size Impact |
 |------|---------|-------------|
 | `XELP_ENABLE_CLI` | Command line mode with prompt, backspace, and command dispatch | Required for CLI and scripting |
-| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. | ~800--1000 bytes |
+| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~800--1000 bytes |
 | `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~200--500 bytes |
 | `XELP_ENABLE_THR` | Pass-through mode (redirect keys to another peripheral) | ~50--125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help function listing all commands | ~180--350 bytes |
+| `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~180--350 bytes |
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvInt`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_FULL` | Enable KEY, CLI, THR, and HELP. Does **not** enable LINE_EDIT, HISTORY, or ARGV — define those separately. | Core modes combined |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing is always compiled in. | small (division-free) |
+| `XELP_ENABLE_FULL` | Forces KEY, CLI, THR, and HELP on. It does not turn anything else off. | Core modes combined |
+
+```c
+/* xelp_ovr.h: drop pass-through mode and integer output */
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_NUMOUT
+```
+
+## Command Tables
+
+Command tables have no library limit. The instance stores only a pointer
+to each table, and every walk stops at the `XELP_FUNC_ENTRY_LAST`
+terminator, so the size of a table is up to the application. The C++
+wrapper also stores only the pointer.
 
 ## Key Mappings
 
@@ -27,9 +46,13 @@ These define which key presses switch between modes at the command line:
 | `XELPKEY_KEY` | ESC (0x1B) | Enter KEY mode |
 | `XELPKEY_THR` | CTRL-T (0x14) | Enter THRU mode |
 
-Override by redefining in `xelpcfg.h`, e.g. `#define XELPKEY_CLI ('c')`
+Override in `xelp_ovr.h`, e.g. `#undef XELPKEY_CLI` then
+`#define XELPKEY_CLI ('c')`.
 
 ## Escape Characters
+
+These control how special characters are escaped in commands and quoted
+strings.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
@@ -39,16 +62,73 @@ Override by redefining in `xelpcfg.h`, e.g. `#define XELPKEY_CLI ('c')`
 
 ## Buffer and Register Sizes
 
+These set the per-instance RAM cost. All of them can also be set on the
+compiler command line, e.g. `-DXELP_CMDBUFSZ=128`.
+
 | Define | Default | Purpose |
 |--------|---------|---------|
 | `XELP_CMDBUFSZ` | 64 | CLI input buffer size in bytes |
 | `XELP_ARGVBUFSZ` | `XELP_CMDBUFSZ` | Scratch buffer size for `XelpBuf2Argv` (bytes per instance). Override to a larger value if variable expansion or long script lines may produce arguments longer than the CLI input buffer. Only allocated when `XELP_ENABLE_ARGV` is defined. |
 | `XELP_ARGV_MAX` | 8 | Default maximum number of arguments for `XelpBuf2Argv` and `XELP_PARSE_ARGV`. |
+| `XELP_MAX_EASY_ARGV` | `XELP_ARGV_MAX` | C++ only (`XelpCLI.h`): the most arguments a `cmd<&fn>` adapter splits a line into. A longer line gives `XELP_E_ERR` to argv handlers; raw handlers and `onUnknown` always get the whole line. |
 | `XELP_HIST_DEPTH` | 4 | Number of commands stored in history ring (requires `XELP_ENABLE_HISTORY`) |
 | `XELP_REGS_SZ` | 4 | Number of callee-clobbers-all return registers (minimum 4). R0 is command status, R1-R3 are command-specific. |
 | `XELPREG` | `int` | Register type (change for platforms where `int` is not ideal) |
 
+`XELP_MAX_EASY_ARGV` is read by `XelpCLI.h`, after `xelp_ovr.h`, so it
+needs no `#undef`:
+
+```c
+/* xelp_ovr.h: C++ handlers with up to 12 arguments */
+#define XELP_MAX_EASY_ARGV  12
+```
+
+The argv array lives on the stack of each `cmd<&fn>` call, so a larger value
+costs stack, not static RAM. Keep `XELP_ARGVBUFSZ` large enough for the
+lines you expect.
+
+## Number Types
+
+The number parsers and formatters (`XelpStrToNum`, `XelpStrToUNum`,
+`XelpNextNum`, `XelpArgNum`, `XelpArgvNum`, `XelpOutNum`, `XelpOutUNum`) use
+these types. The default `long` is at least 32 bits on every C89 compiler,
+including targets where `int` is 16 bits.
+
+| Define | Default | Purpose |
+|--------|---------|---------|
+| `XELPNUM` | `long` | Signed number type |
+| `XELPUNUM` | `unsigned long` | Unsigned number type, same size as `XELPNUM` |
+| `XELPNUM_MAX` | `LONG_MAX` | Largest `XELPNUM` (overflow limit) |
+| `XELPNUM_MIN` | `LONG_MIN` | Smallest `XELPNUM` |
+| `XELPUNUM_MAX` | `ULONG_MAX` | Largest `XELPUNUM` |
+
+Set all five together, or none; a partial set is a compile error, and
+`xelp.c` checks at compile time that the pair has the same size. They are
+defined after `xelp_ovr.h` is included, so an override needs no `#undef`.
+For example, on a part where 32-bit arithmetic is too costly:
+
+```c
+/* xelp_ovr.h: int-sized numbers */
+#include <limits.h>
+#define XELPNUM       int
+#define XELPUNUM      unsigned int
+#define XELPNUM_MAX   INT_MAX
+#define XELPNUM_MIN   INT_MIN
+#define XELPUNUM_MAX  UINT_MAX
+```
+
+Registers (`XELPREG`) stay `int` either way. To store a full `long` result
+in a register, widen the registers too:
+
+```c
+/* xelp_ovr.h */
+#undef  XELPREG
+#define XELPREG long
+```
+
 ## ENTER Key Detection
+
+These decide which characters end a line in interactive input.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
@@ -61,27 +141,76 @@ others LF, some send both). Only affects interactive input
 
 ## Prompt
 
+The prompt can be shared by all instances or set per instance.
+
 | Define | Default | Purpose |
 |--------|---------|---------|
 | `XELP_CLI_PROMPT` | `"xelp>"` | String shown at CLI prompt |
 
 For per-instance prompts, set to `(ths->mpPrompt)` and use
-`XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt>")` at runtime.
+`XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt>")` at runtime (or
+`setPrompt()` in C++).
 
-## Help Strings
+## Help
+
+These settings control the built-in help command and the help listing.
+They apply when `XELP_ENABLE_HELP` is defined.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
+| `XELP_HELP_CMD` | `"help"` | The command word xelp answers itself with `XelpHelp()`. The application's table is searched first, so a table entry with this name always wins; the built-in runs only when no entry matched, before the default handler. `#undef` it to turn the built-in off. |
+| `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
+| `XELP_HELP_MAXSTR` | 0 | How many bytes `XelpHelp` reads from each help string (about text, command names, help strings). 0 means no limit: strings print up to their terminator. A positive value bounds each read. |
 | `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Header for KEY command help section |
 | `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Header for CLI command help section |
 | `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message shown at top of help |
+
+```c
+/* xelp_ovr.h: answer "?" instead of "help" */
+#undef  XELP_HELP_CMD
+#define XELP_HELP_CMD      "?"
+#undef  XELP_HELP_CMD_STR
+#define XELP_HELP_CMD_STR  "this list"
+
+/* or turn the built-in command off (XelpHelp() is still available) */
+#undef  XELP_HELP_CMD
+
+/* bound every help string read to 80 bytes */
+#undef  XELP_HELP_MAXSTR
+#define XELP_HELP_MAXSTR   80
+```
+
+A bound only protects against a string with a missing terminator when at
+least that many bytes are readable. 0.3.x always cut help strings at 255
+characters; 0.4.0 has no cap unless you set one.
+
+## Error Output
+
+`XelpErr()` writes to the error callback set with `XELP_SET_FN_ERR`. That
+channel ignores mute, so diagnostics still go out while the console is
+silenced, for example while it streams data. This setting decides what
+happens when no error callback is set.
+
+| Define | Default | Purpose |
+|--------|---------|---------|
+| `XELP_ERR_FALLBACK` | 0 | 0 drops `XelpErr` text. 1 sends it through the normal output channel, which respects mute. |
+
+```c
+/* xelp_ovr.h: bring-up build, show errors on the console */
+#undef  XELP_ERR_FALLBACK
+#define XELP_ERR_FALLBACK  1
+```
+
+There is no fallback that ignores mute, because it would put error text
+into a data stream.
 
 ## Config Override
 
 Define `XELP_CONFIG_OVERRIDE` in your compiler flags and create
 `xelp_ovr.h` in your include path. The file is included *after* the
 defaults in `xelpcfg.h`, so use `#undef` then `#define` to change values.
-Anything you don't touch keeps its default.
+Anything you don't touch keeps its default. The number types are the one
+exception: they are defined after `xelp_ovr.h`, so they need no `#undef`.
 
 ```c
 /* xelp_ovr.h example */
@@ -96,12 +225,20 @@ Anything you don't touch keeps its default.
 
 ## Example Configurations
 
+Each example is an `xelp_ovr.h` that starts from the defaults (everything
+on) and removes what is not needed.
+
 ### Minimal (KEY mode only)
 
 ```c
-/* xelpcfg.h */
-#define XELP_ENABLE_KEY   1
-/* Leave CLI, LINE_EDIT, THR, HELP undefined */
+/* xelp_ovr.h */
+#undef XELP_ENABLE_CLI
+#undef XELP_ENABLE_LINE_EDIT
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 ```
 
 Estimated size: ~900 bytes
@@ -109,16 +246,18 @@ Estimated size: ~900 bytes
 ### CLI with help
 
 ```c
-#define XELP_ENABLE_CLI   1
-#define XELP_ENABLE_HELP  1
+/* xelp_ovr.h */
+#undef XELP_ENABLE_LINE_EDIT
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_KEY
+#undef XELP_ENABLE_THR
 ```
 
 Estimated size: ~2 KB
 
 ### Full
 
-```c
-#define XELP_ENABLE_FULL  1
-```
+Use the defaults, with no `xelp_ovr.h`.
 
 Estimated size: ~3--4 KB (platform dependent)

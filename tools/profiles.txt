@@ -1,0 +1,15 @@
+# Feature profiles used by the symbol check (tools/symcheck.sh) and size
+# reports.  One profile per line: a label, then the XELP_ENABLE_* features it
+# turns on.  Every feature not listed is #undef'd through xelp_ovr.h.
+# HISTORY_DEPTH=<n> sets XELP_HIST_DEPTH; NUMTYPE=int sets XELPNUM/XELPUNUM to int.
+
+key            KEY
+cli            CLI
+cli-help       CLI HELP
+cli-le         CLI LINE_EDIT
+cli-le-help-key CLI LINE_EDIT HELP KEY
+full           CLI LINE_EDIT HELP KEY THR ARGV NUMOUT
+full-nonumout  CLI LINE_EDIT HELP KEY THR ARGV
+full-hist      CLI LINE_EDIT HELP KEY THR ARGV NUMOUT HISTORY
+full-hist3     CLI LINE_EDIT HELP KEY THR ARGV NUMOUT HISTORY HISTORY_DEPTH=3
+num-int        CLI HELP NUMOUT NUMTYPE=int

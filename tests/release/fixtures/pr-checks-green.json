@@ -1,0 +1,65 @@
+[
+  {
+    "name": "build-and-test (ubuntu-latest, gcc)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "build-and-test (ubuntu-latest, clang)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "build-and-test (macos-latest, clang)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "arduino",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "sdk-examples",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "Analyze (c-cpp)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CodeQL",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "Analyze (actions)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CodeQL",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "Analyze (python)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CodeQL",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "CodeQL",
+    "bucket": "pass",
+    "state": "NEUTRAL",
+    "workflow": "",
+    "link": "https://github.com/deftio/xelp/security/code-scanning"
+  }
+]

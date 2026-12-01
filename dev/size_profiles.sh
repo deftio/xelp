@@ -44,11 +44,8 @@ build() {
 #undef XELP_ENABLE_ARGV
 HEADER
 
-    local has_help=0 has_cli=0
     for flag in "$@"; do
         echo "#define $flag 1" >> "$ovr"
-        [ "$flag" = "XELP_ENABLE_HELP" ] && has_help=1
-        [ "$flag" = "XELP_ENABLE_CLI" ]  && has_cli=1
     done
 
     local sz_arm="" sz_host=""

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stub make: logs and succeeds; nothing is built or run.
+echo "make $*" >> "$STUB_LOG"
+exit 0

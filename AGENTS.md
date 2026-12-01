@@ -6,34 +6,49 @@ understand the internal architecture. Read this instead of the full
 source when integrating xelp into a project.
 
 For the llmstxt.org-format project index, see [llms.txt](llms.txt).
+For code written against 0.3.x, see
+[docs/migration-0.4.md](docs/migration-0.4.md).
 
 ## What xelp is
 
 A command line interpreter, script engine, and single-key menu system
 for embedded systems. Pure C, zero dynamic memory, no OS, no stdlib.
 Three files: `xelp.c`, `xelp.h`, `xelpcfg.h`. Compiles on 8-bit
-through 64-bit targets with any C89+ compiler. Version 0.3.5.
+through 64-bit targets with any C89+ compiler. An optional C++ wrapper
+(`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
+Version 0.4.0.
 
 ## Critical constraints
 
+These rules apply to all xelp-related code, and most of them are
+checked by the build.
+
 - **No malloc, no heap.** Never suggest `malloc`, `calloc`, `strdup`,
   `asprintf`, or any dynamic allocation in xelp-related code.
-- **No stdlib string functions.** xelp provides its own: `XelpStrLen`,
-  `XelpStrEq`, `XelpStrEq2`, `XelpStr2Int`, `XelpParseNum`,
-  `XelpBufCmp`. Do not use `strlen`, `strcmp`, `atoi`, `strtol`, or
+- **No libc at all in the core.** `xelp.o` has zero undefined symbols
+  (`make symcheck` fails otherwise), so not even an implicit `memcpy`
+  or `memset` from a struct copy. xelp provides its own string and
+  number helpers: `XelpStrLen`, `XelpStrEq`, `XelpStrEq2`,
+  `XelpStrToNum`, `XelpStrToUNum`, `XelpBufCmp`, `XelpOutNum`,
+  `XelpOutUNum`. Do not use `strlen`, `strcmp`, `atoi`, `strtol`, or
   `sprintf` unless the user's platform already links them.
 - **No printf.** xelp outputs one character at a time through a
-  user-supplied `void (*)(char)` function. Use `XelpOut()` to print
-  strings. Use `XelpPutc()` for single characters.
+  user-supplied `void out(XELP *ths, char c)` function. Use `XelpOut()`
+  to print strings, `XelpPutc()` for single characters, and
+  `XelpOutNum()` / `XelpOutUNum()` for integers.
 - **Strings stored by pointer.** Prompt strings and about messages
   passed to `XELP_SET_VAL_CLI_PROMPT()` and `XELP_SET_ABOUT()` are
   stored by pointer, not copied. They must be null-terminated and must
   remain valid for the life of the instance (string literals, static
   buffers, or globals -- never stack-local buffers that go out of scope).
+  The same holds for command tables and the application pointer.
 - **C89/C90 compatibility.** No `//` comments in `src/` files. No
   mixed declarations and code. No VLAs. No GCC extensions.
 - **No globals.** All state goes through the `XELP *ths` instance
   pointer. Multiple instances must run independently.
+- **One owner per instance.** One task or loop makes every call on an
+  instance. Input from an interrupt or another task is handed to the
+  owner through a queue. xelp has no locks and never blocks.
 
 ---
 
@@ -57,7 +72,7 @@ through 64-bit targets with any C89+ compiler. Version 0.3.5.
             |
             +-- KEY mode: XelpExecKC() -> key table lookup -> handler(ths, keycode)
             |
-            +-- THR mode: mpfPassThru(char)
+            +-- THR mode: mpfPassThru(ths, char)
             |
             +-- CLI mode: line buffer -> on ENTER:
                     |
@@ -69,7 +84,9 @@ through 64-bit targets with any C89+ compiler. Version 0.3.5.
                             |
                             +-- command table linear search
                             |
-                            +-- handler(ths, args, len)
+                            +-- built-in help (if no entry matched)
+                            |
+                            +-- default handler (if still no match)
 
   XelpParse(ths, buf, len)       <-- scripting: parse entire buffer at once
         |
@@ -78,6 +95,8 @@ through 64-bit targets with any C89+ compiler. Version 0.3.5.
 
 ## Three modes
 
+Each instance is in one of three entry modes at a time.
+
 | Mode | Constant | Description | Compile flag |
 |------|----------|-------------|-------------|
 | CLI | `XELP_MODE_CLI` (0x00) | Line-buffered input with prompt. Type commands, press ENTER. | `XELP_ENABLE_CLI` |
@@ -85,12 +104,20 @@ through 64-bit targets with any C89+ compiler. Version 0.3.5.
 | THR | `XELP_MODE_THR` (0x02) | All keys pass through to another peripheral. | `XELP_ENABLE_THR` |
 
 Default mode switch keys: **ESC** -> KEY, **CTRL-P** -> CLI,
-**CTRL-T** -> THR. Configurable in `xelpcfg.h`. If a mode is not
-compiled in, its switch key is silently ignored.
+**CTRL-T** -> THR. Configurable in `xelpcfg.h`. CTRL-P always reaches
+CLI when it is compiled in, even with no command table (built-in help
+and the default handler still run), so KEY mode is never a trap. The
+KEY and THR keys are ignored when that mode is not compiled in or its
+table or pass-through function is not set.
+
+A typed line longer than the buffer (`XELP_CMDBUFSZ - 1` characters) is discarded at ENTER, never run as its truncated prefix: R0 is set to `XELP_E_CMDBUFFULL` and the line is not saved to history.
 
 ---
 
-## Function signatures (v0.3.3+)
+## Function signatures (v0.4.0)
+
+Every command handler and every platform callback receives the
+instance that called it as its first argument.
 
 ### CLI command functions
 
@@ -124,16 +151,33 @@ Multi-byte key constants: `XELP_KEYCODE_UP`, `XELP_KEYCODE_DOWN`,
 Single-char keys are their natural value (`'?'` == 0x3F).
 `XELP_KC_IS_MULTI(k)` returns true if the keycode is multi-byte (>= 0x100).
 
+### Platform callbacks
+
+These are the hardware abstraction. Each has a typedef in `xelp.h`.
+
+| Typedef | Signature | Set with |
+|---------|-----------|----------|
+| `XelpOutFn` | `void out(XELP *ths, char c)` | `XELP_SET_FN_OUT`, `XELP_SET_FN_ERR` |
+| `XelpBkspFn` | `void bksp(XELP *ths)` | `XELP_SET_FN_BKSP` |
+| `XelpThruFn` | `void thr(XELP *ths, char c)` | `XELP_SET_FN_THR` |
+| `XelpModeFn` | `void mode(XELP *ths, int mode)` | `XELP_SET_FN_EMCHG` |
+
+Because the callback receives the instance, one function can serve any
+number of consoles: it looks up its port with `XELP_GET_APP_PTR(*ths)`.
+
 ### Command tables
 
+Tables can be `const` (and stay in flash). One table can be shared by
+any number of instances.
+
 ```c
-XELPCLIFuncMapEntry cli_commands[] = {
+static const XELPCLIFuncMapEntry cli_commands[] = {
     { &my_command,  "mycmd",  "description for help" },
     { &other_cmd,   "other",  "another command"      },
     XELP_FUNC_ENTRY_LAST   /* required terminator */
 };
 
-XELPKeyFuncMapEntry key_commands[] = {
+static const XELPKeyFuncMapEntry key_commands[] = {
     { &my_key_handler, '?',              "show help"  },
     { &toggle_led,     'l',              "toggle LED" },
     { &on_arrow_up,    XELP_KEYCODE_UP,  "scroll up"  },
@@ -141,27 +185,54 @@ XELPKeyFuncMapEntry key_commands[] = {
 };
 ```
 
+The rule for every table walk (dispatch, help, everything): it stops at
+the first entry whose function pointer is 0. A CLI entry also needs a
+name; an entry with a function and a null name is skipped. Tables have
+no size limit in the library.
+
+`help` is built in (when `XELP_ENABLE_HELP` is on). Do not add a table
+entry that only calls `XelpHelp`. A table entry named `help` always
+wins over the built-in.
+
 **Note:** v0.2.x used different signatures without the `XELP *ths`
-parameter. All current code must use the v0.3.0+ signatures shown above.
+parameter, and 0.3.x platform callbacks had no `XELP *` argument. All
+current code must use the 0.4.0 signatures shown above.
+
+### Why tables end with XELP_FUNC_ENTRY_LAST
+
+A terminated table carries its own end, so it works through any
+pointer: passed to a function, kept in an array of command sets, or
+swapped at run time with `XELP_SET_FN_CLI(x, other)`. A count would
+have to travel with every pointer, and `sizeof` only works where the
+array itself is visible. The instance stores one pointer per table and
+no size, the table can be `const` and live in flash, and the same table
+serves C and the C++ wrapper. Forgetting the terminator walks off the
+end of the array.
 
 ### Default handlers
 
-Called when no command/key matches. Optional.
+A default handler is called only when no name matched (and, for CLI,
+the built-in help did not match either). It is optional. A matched
+handler that returns `XELP_E_CMDNOTFOUND` does not fall through to it.
 
 ```c
 XELPRESULT default_cli(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
     XelpOut(ths, "Unknown command\n", 0);
     return XELP_E_CMDNOTFOUND;
 }
 
 XELPRESULT default_key(XELP *ths, XELPKEYCODE key) {
-    (void)key;
+    (void)ths; (void)key;
     return XELP_S_NOTFOUND;
 }
 
 XELP_SET_FN_DEF_CLI(cli, &default_cli);
 XELP_SET_FN_DEF_KEY(cli, &default_key);
 ```
+
+With no default handler, an unknown command leaves
+`XELP_E_CMDNOTFOUND` in `R0`.
 
 ---
 
@@ -172,44 +243,101 @@ Every xelp integration follows this pattern:
 ```c
 #include "xelp.h"
 
-void uart_putc(char c)  { /* write one char to your hardware */ }
-void uart_bksp(void)    { uart_putc('\b'); uart_putc(' '); uart_putc('\b'); }
+void uart_putc(XELP *ths, char c) { (void)ths; /* write one char to your hardware */ }
+void uart_bksp(XELP *ths)         { uart_putc(ths, '\b'); uart_putc(ths, ' '); uart_putc(ths, '\b'); }
 
 XELP cli;
 
 void init(void) {
-    XelpInit(&cli, "My Device v1.0");     /* 1. init instance           */
+    XelpInit(&cli, "My Device v1.0");     /* 1. init instance (clears callbacks and app ptr) */
     XELP_SET_FN_OUT(cli, &uart_putc);     /* 2. set output function     */
-    XELP_SET_FN_BKSP(cli, &uart_bksp);   /* 3. set backspace handler   */
+    XELP_SET_FN_BKSP(cli, &uart_bksp);    /* 3. set backspace handler   */
     XELP_SET_FN_CLI(cli, cli_commands);   /* 4. register command table  */
     XELP_SET_FN_KEY(cli, key_commands);   /* 5. register key table      */
+    XELP_SET_APP_PTR(cli, &my_port);      /* 6. optional: per-console context, after XelpInit */
 }
 
 void loop(void) {
     if (char_available())
-        XelpParseKey(&cli, read_char());  /* 6. feed chars one at a time */
+        XelpParseKey(&cli, read_char());  /* 7. feed chars one at a time */
 }
 ```
 
 ### All setup macros
 
+The `XELP_SET_FN_*` callback setters check the callback's argument list
+at compile time, so a 0.3.x callback (without `XELP *`) is a hard
+compile error. Because of that check, they cannot take `0`; use the
+`XELP_CLR_FN_*` macros to unbind a callback at run time.
+
 | Macro | Purpose |
 |-------|---------|
-| `XELP_SET_FN_OUT(ths, fn)` | Set output function: `void fn(char)` **(required)** |
-| `XELP_SET_FN_ERR(ths, fn)` | Set error output function (optional) |
-| `XELP_SET_FN_BKSP(ths, fn)` | Set backspace handler: `void fn(void)` |
-| `XELP_SET_FN_THR(ths, fn)` | Set pass-through function |
-| `XELP_SET_FN_EMCHG(ths, fn)` | Set mode-change callback: `void fn(int)` |
-| `XELP_SET_FN_CLI(ths, tbl)` | Set CLI command table |
-| `XELP_SET_FN_KEY(ths, tbl)` | Set KEY command table |
+| `XELP_SET_FN_OUT(ths, fn)` | Set output function: `void fn(XELP*, char)` **(required)** |
+| `XELP_SET_FN_ERR(ths, fn)` | Set error output function: `void fn(XELP*, char)` (optional) |
+| `XELP_SET_FN_BKSP(ths, fn)` | Set backspace handler: `void fn(XELP*)` |
+| `XELP_SET_FN_THR(ths, fn)` | Set pass-through function: `void fn(XELP*, char)` |
+| `XELP_SET_FN_EMCHG(ths, fn)` | Set mode-change callback: `void fn(XELP*, int)` |
+| `XELP_CLR_FN_OUT(ths)` and `_ERR`, `_BKSP`, `_THR`, `_EMCHG` | Unbind a callback |
+| `XELP_SET_FN_CLI(ths, tbl)` | Set CLI command table (const or not) |
+| `XELP_SET_FN_KEY(ths, tbl)` | Set KEY command table (const or not) |
 | `XELP_SET_FN_DEF_CLI(ths, fn)` | Set default CLI handler |
 | `XELP_SET_FN_DEF_KEY(ths, fn)` | Set default KEY handler |
+| `XELP_SET_APP_PTR(ths, ptr)` | Attach application context (set 0 to clear) |
+| `XELP_GET_APP_PTR(ths)` | Read application context (`void*`) |
 | `XELP_SET_VAL_CLI_PROMPT(ths, str)` | Set prompt (stored by pointer) |
 | `XELP_SET_ABOUT(ths, str)` | Set about/help message (stored by pointer) |
 
 ---
 
+## Application context (mpAppPtr)
+
+Each instance carries `mpAppPtr`, a `void*` that belongs to the
+application: a port descriptor, a session, roles or permissions. It is
+how one set of callbacks and one command table serve several ports.
+
+- **Null by default** - `XelpInit()` sets it to 0, so attach it after
+  `XelpInit()`.
+- **Borrowed** - xelp stores and returns it, and never dereferences,
+  allocates, frees or type-checks it. The object must outlive every
+  callback that can use it (make it static or global).
+- **Copied shallow** - `XelpCopy()` copies the pointer value, so a copy
+  shares the same object until you set a new one.
+- **Data only** - use a data pointer here; function pointers belong in
+  the callback fields.
+
+```c
+typedef struct { int uart; const char *name; } Port;
+static Port gPorts[2] = { { 0, "debug" }, { 1, "service" } };   /* long-lived */
+
+static void port_putc(XELP *ths, char c) {
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    if (p) uart_write(p->uart, c);
+}
+
+static XELPRESULT cmd_whoami(XELP *ths, const char *args, int len) {
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    (void)args; (void)len;
+    XelpOut(ths, p ? p->name : "?", 0);
+    XelpOut(ths, "\n", 0);
+    return XELP_S_OK;
+}
+
+for (i = 0; i < 2; i++) {
+    XelpInit(&cli[i], "console");
+    XELP_SET_FN_OUT(cli[i], &port_putc);       /* same function for every console */
+    XELP_SET_FN_CLI(cli[i], commands);         /* same table */
+    XELP_SET_APP_PTR(cli[i], &gPorts[i]);      /* after XelpInit */
+}
+```
+
+See `examples/multi-instance/multi-instance-example.c`.
+
+---
+
 ## Parsing arguments inside commands
+
+xelp offers four ways to read arguments. All of them parse numbers as
+`XELPNUM` (default `long`) with the same rules as `XelpStrToNum`.
 
 ### XelpArgs -- sequential iterator (preferred)
 
@@ -220,11 +348,11 @@ O(1) per token. Preferred over `XelpTokN`.
 XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
     XelpArgs a;
     XelpBuf key;
-    int value;
+    XELPNUM value;
     XelpArgsInit(&a, args, len);
     XelpNextTok(&a, 0);              /* skip command name ("set") */
     XelpNextTok(&a, &key);           /* key: use key.s .. key.p */
-    XelpNextInt(&a, &value);
+    if (XelpNextNum(&a, &value) != XELP_S_OK) return XELP_E_ERR;
     /* ... use key and value ... */
     return XELP_S_OK;
 }
@@ -234,59 +362,67 @@ XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
 |----------|---------|
 | `XelpArgsInit(a, args, len)` | Initialize iterator from `const char *args` |
 | `XelpNextTok(a, &tok)` | Get next token as `XelpBuf` (pass `NULL` or `0` to skip) |
-| `XelpNextInt(a, &val)` | Get next token and parse as int |
+| `XelpNextNum(a, &val)` | Get next token and parse as `XELPNUM` |
 | `XelpArgCount(a, &n)` | Count total tokens (does not consume; preserves position) |
 
 Tokens are NOT null-terminated. Use `tok.s`..`tok.p` span or
 `XELP_XB_LEN(tok)` for length.
 
-### Direct argument access (XelpArgInt / XelpArgStr)
+### Direct argument access (XelpArgNum / XelpArgStr)
 
 For one-shot access to a specific argument by index (O(N) per call):
 
 ```c
 XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
     const char *key;
-    int klen, value;
+    int klen;
+    XELPNUM value;
     XelpArgStr(args, len, 1, &key, &klen);  /* arg 1 = key name */
-    XelpArgInt(args, len, 2, &value);        /* arg 2 = int value */
+    if (XelpArgNum(args, len, 2, &value) != XELP_S_OK)   /* arg 2 = number */
+        return XELP_E_ERR;
     return XELP_S_OK;
 }
 ```
 
 | Function | Purpose |
 |----------|---------|
-| `XelpArgInt(args, len, n, &val)` | Get arg N as int (wraps TokN + ParseNum) |
+| `XelpArgNum(args, len, n, &val)` | Get arg N as `XELPNUM` |
 | `XelpArgStr(args, len, n, &s, &slen)` | Get arg N as string span (pointer + length) |
 
 Arg 0 is the command name (per argc/argv convention).
 
 ### XelpBuf2Argv -- opt-in argc/argv tokenizer
 
-Tokenizes args into a standard argc/argv array, using
-`ths->mCmdMsgBuf` as scratch (zero extra RAM). Strips quotes,
-processes escape sequences, null-terminates each token.
+Tokenizes args into a standard argc/argv array, using the instance's
+own scratch buffer `ths->mArgvBuf` (`XELP_ARGVBUFSZ` bytes, separate
+from the CLI line buffer). Strips quotes, processes escape sequences,
+null-terminates each token. The input line is not modified.
 
 ```c
 XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
-    char *argv[XELP_ARGV_MAX];
+    const char *argv[XELP_ARGV_MAX];
     int argc;
+    XELPNUM v;
     if (XelpBuf2Argv(ths, args, len, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK)
         return XELP_E_ERR;
     /* argv[0] = "set", argv[1] = key, argv[2] = value, etc. */
+    if (XelpArgvNum(argv, argc, 2, &v) != XELP_S_OK)
+        return XELP_E_ERR;
     return XELP_S_OK;
 }
 ```
 
 | Function | Purpose |
 |----------|---------|
-| `XelpBuf2Argv(ths, args, len, &argc, argv, maxargs)` | Tokenize into argc/argv (uses mCmdMsgBuf as scratch) |
-| `XelpArgvInt(argv, argc, n, &val)` | Get argv[n] as int |
+| `XelpBuf2Argv(ths, args, len, &argc, argv, maxargs)` | Tokenize into argc/argv (uses `mArgvBuf` as scratch) |
+| `XelpArgvNum(argv, argc, n, &val)` | Get argv[n] as `XELPNUM` |
 | `XelpArgvStr(argv, argc, n, &s, &slen)` | Get argv[n] as string pointer + length |
+| `XELP_PARSE_ARGV(ths, args, len)` | Macro (C99+/C++): declares `argc`/`argv` and returns `XELP_E_ERR` on failure |
 
 `XELP_ARGV_MAX` (default 8) is a convenience constant for sizing the
-argv array. Tokens are null-terminated (unlike XelpArgs/XelpTokN).
-Returns `XELP_E_ERR` if input exceeds `XELP_CMDBUFSZ` or too many args.
+argv array. Tokens are null-terminated (unlike XelpArgs/XelpTokN) and
+valid only during the handler call. Returns `XELP_E_ERR` if the input
+exceeds `XELP_ARGVBUFSZ` or there are too many args.
 
 ### Random-access alternative (XelpTokN)
 
@@ -301,6 +437,47 @@ XELPRESULT cmd_get(XELP *ths, const char *args, int len) {
     /* tok.s .. tok.p is the token */
     return XELP_S_OK;
 }
+```
+
+---
+
+## Numbers
+
+Number parsing and output use `XELPNUM` / `XELPUNUM` (default `long` /
+`unsigned long`, at least 32 bits even where `int` is 16). They never
+use division or libc.
+
+### Parsing
+
+`XelpStrToNum(span, len, &v)` and `XelpStrToUNum(span, len, &v)` parse
+a bounded, read-only span:
+
+- Decimal: `123`, `-45`, `+67` (unsigned rejects `-`)
+- Hex prefix: `0xFF`, `0X1A`, `-0x10`
+- Hex suffix: `FFh`, `1Ah`
+- Leading and trailing spaces and tabs are trimmed; the rest must be the numeral.
+
+They return `XELP_S_OK`, `XELP_E_OVERFLOW` for a valid numeral outside
+the type's range, or `XELP_E_ERR` for anything malformed. On failure
+the destination is unchanged. Test `!= XELP_S_OK` for "any failure".
+
+### Output
+
+`XelpOutNum(ths, v, fmt)` and `XelpOutUNum(ths, v, fmt)` print through
+the instance's output path, so mute applies. `fmt` is flags ORed with a
+minimum field width (0..31). Requires `XELP_ENABLE_NUMOUT` (on by
+default).
+
+| Flag | Effect |
+|------|--------|
+| `XELP_NUM_DEC` | Decimal (default, 0) |
+| `XELP_NUM_HEX` | Hexadecimal, lowercase digits |
+| `XELP_NUM_PFX` | `0x` prefix (hex output then parses back) |
+| `XELP_NUM_ZPAD` | Pad with `0` between sign/prefix and digits |
+
+```c
+XelpOutNum (ths, -12, 0);                                               /* "-12"        */
+XelpOutUNum(ths, 0x2000fff0UL, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 10); /* "0x2000fff0" */
 ```
 
 ---
@@ -329,6 +506,9 @@ const char *script =
 XelpParse(&cli, script, XelpStrLen(script));
 ```
 
+`XelpParse` returns the parser's own status. Each command's result is
+in `R0` after it runs.
+
 ---
 
 ## Output from commands
@@ -349,11 +529,19 @@ characters. If `maxlen <= 0`, prints until null terminator.
 `XelpPutc(ths, c)`: single-character output through the instance's output
 function. Respects `mOutEnable`. Use instead of `XelpOut` for single chars.
 
+`XelpErr(ths, msg, maxlen)`: same rules, but writes to the error
+callback (`XELP_SET_FN_ERR`), which ignores mute. With no error
+callback, `XELP_ERR_FALLBACK` decides: 0 (default) drops the text, 1
+sends it through the normal output path. The core never calls
+`XelpErr` itself; it reports through `R0`.
+
 ---
 
 ## Multiple instances
 
-xelp uses no global state. Each instance is independent:
+xelp uses no global state. Each instance is independent: its own line
+buffer, history, mode, registers and context. One output function and
+one table can serve all of them.
 
 ```c
 XELP cli_serial;
@@ -362,17 +550,41 @@ XELP cli_ble;
 XelpInit(&cli_serial, "Serial Console");
 XelpInit(&cli_ble,    "BLE Console");
 
-XELP_SET_FN_OUT(cli_serial, &serial_putc);
-XELP_SET_FN_OUT(cli_ble,    &ble_putc);
+XELP_SET_FN_OUT(cli_serial, &port_putc);   /* one function ...            */
+XELP_SET_FN_OUT(cli_ble,    &port_putc);
+XELP_SET_APP_PTR(cli_serial, &gSerialPort); /* ... finds its port here     */
+XELP_SET_APP_PTR(cli_ble,    &gBlePort);
 
 /* Same command table works for both -- ths routes output correctly */
 XELP_SET_FN_CLI(cli_serial, commands);
 XELP_SET_FN_CLI(cli_ble,    commands);
 ```
 
+`XelpCopy(&dst, &src)` copies a configured instance (mid-line or not)
+and rebases its internal buffer pointers onto `dst`. Everything else is
+copied by value: rebind the copy's output and application pointer
+before driving another transport. Do not copy an instance while one of
+its handlers is running.
+
+`XelpDiscardInput(ths)` silently cancels a partial line, key sequence
+and history browse. Use it for a transport that drops bytes or
+reconnects. Call it between input calls, not from inside a handler.
+
+### Threading
+
+xelp has no locks. Serialize all calls on one instance (input,
+dispatch, copy, configuration, output) in one owner task or loop. An
+interrupt or another task (a BLE stack callback, a USB task) puts
+received bytes in a queue, and the owner reads the queue and calls
+`XelpParseKey`. Callbacks called from an interrupt-driven instance must
+be interrupt-safe. Separate instances can run in separate tasks.
+
 ---
 
 ## Return codes
+
+Errors are negative, success is 0, warnings and informational results
+are positive.
 
 | Constant             | Value | Meaning                       |
 |----------------------|-------|-------------------------------|
@@ -382,6 +594,7 @@ XELP_SET_FN_CLI(cli_ble,    commands);
 | `XELP_E_ERR`        | -1    | General error                 |
 | `XELP_E_CMDBUFFULL` | -2    | Command buffer full           |
 | `XELP_E_CMDNOTFOUND`| -3    | Command not found in dispatch |
+| `XELP_E_OVERFLOW`   | -4    | Valid numeral outside the destination's range |
 
 `XELP_T_OK(r)` returns true if `r >= 0`.
 
@@ -409,19 +622,24 @@ XELPRESULT cmd_divmod(XELP *ths, const char *args, int len) {
 }
 ```
 
+`XELPREG` is `int` by default. A parsed `XELPNUM` (default `long`) may
+not fit on a 16-bit target: range-check before storing it, or define
+`XELPREG` as `long` in `xelp_ovr.h`.
+
 C++ wrapper: `cli.r0()` (read-only), `cli.r1()`-`cli.r3()` (read/write).
 
 ---
 
 ## Output control
 
-Two `char` fields in the XELP struct control output behavior:
+Two `char` fields in the XELP struct control output behavior.
 
 ### Output enable (`mOutEnable`)
 
-Gates **ALL** output (XelpOut, echo, prompt, help, redraw).
-Set via `XELP_SET_OUT_ENABLE(ths, val)`. Default: 1 (enabled).
-Set to 0 for silent scripting / batch mode.
+Gates **ALL** normal output (XelpOut, XelpPutc, XelpOutNum, echo,
+prompt, help, redraw, backspace). Set via `XELP_SET_OUT_ENABLE(ths, val)`.
+Default: 1 (enabled). Set to 0 for silent scripting / batch mode. The
+error callback is not muted.
 
 ### Echo control (`mEchoChar`)
 
@@ -442,7 +660,9 @@ XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore after ENTER */
 
 ## Compile-time configuration
 
-Edit `src/xelpcfg.h` to enable/disable features:
+Edit `src/xelpcfg.h`, or better, override settings in `xelp_ovr.h`
+(see below). `xelpcfg.h` turns every feature on by default; `#undef` a
+flag to remove it.
 
 | Flag | Purpose | Size impact |
 |------|---------|-------------|
@@ -451,9 +671,13 @@ Edit `src/xelpcfg.h` to enable/disable features:
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN recall) | ~550 bytes |
 | `XELP_ENABLE_KEY` | Single keypress mode | ~200-500 bytes |
 | `XELP_ENABLE_THR` | Pass-through mode | ~50-125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help command | ~180-350 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv) | ~530-700 bytes + XELP_CMDBUFSZ RAM |
-| `XELP_ENABLE_FULL` | All of the above (except history) | All combined |
+| `XELP_ENABLE_HELP` | Built-in help (`XelpHelp` and the `help` command) | ~180-350 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv) | ~530-700 bytes + XELP_ARGVBUFSZ RAM |
+| `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing is always in) | small |
+| `XELP_ENABLE_FULL` | Forces CLI, KEY, THR and HELP on | All combined |
+
+Without `XELP_ENABLE_LINE_EDIT`, input is append-only: BS and DEL
+(0x7F) both erase the last character through the backspace callback.
 
 ### Buffer and register sizes
 
@@ -464,10 +688,37 @@ flag (`-DXELP_CMDBUFSZ=128`) or `xelp_ovr.h`.
 |---------|---------|---------|
 | `XELP_CMDBUFSZ` | 64 | CLI input buffer size (bytes). In `xelpcfg.h`, `#ifndef`-guarded. |
 | `XELP_ARGV_MAX` | 8 | Default max arguments for `XelpBuf2Argv`. In `xelpcfg.h`, `#ifndef`-guarded. |
-| `XELP_ARGVBUFSZ` | `XELP_CMDBUFSZ` | Scratch buffer size for XelpBuf2Argv (bytes per instance). Override for variable expansion. |
+| `XELP_ARGVBUFSZ` | `XELP_CMDBUFSZ` | Scratch buffer `mArgvBuf` for XelpBuf2Argv (bytes per instance). Override for variable expansion. |
 | `XELP_REGS_SZ` | 4 | Return registers per instance (minimum 4) |
 | `XELPREG` | `int` | Register element type |
 | `XELP_HIST_DEPTH` | 4 | History ring buffer depth |
+
+### Numbers
+
+These five are set together, or not at all; `xelp.c` checks at compile
+time that the pair has the same size.
+
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `XELPNUM` | `long` | Signed type of the number parsers and formatters |
+| `XELPUNUM` | `unsigned long` | Unsigned twin, same size |
+| `XELPNUM_MAX` | `LONG_MAX` | Largest `XELPNUM` |
+| `XELPNUM_MIN` | `LONG_MIN` | Smallest `XELPNUM` |
+| `XELPUNUM_MAX` | `ULONG_MAX` | Largest `XELPUNUM` |
+
+### Help and error output
+
+These control the built-in help and where `XelpErr` text goes.
+
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `XELP_HELP_CMD` | `"help"` | Command word answered by the built-in help. `#undef` to turn it off. |
+| `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
+| `XELP_HELP_MAXSTR` | 0 | Max bytes read from each help string; 0 = no limit |
+| `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Section header for KEY commands |
+| `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Section header for CLI commands |
+| `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message at top of help |
+| `XELP_ERR_FALLBACK` | 0 | With no error callback: 0 drops `XelpErr` text, 1 sends it to normal output |
 
 ### Key mappings
 
@@ -506,14 +757,6 @@ input (`XelpParseKey`); script parsing always uses `\n`.
 /* Then use: XELP_SET_VAL_CLI_PROMPT(cli, "mydev>"); */
 ```
 
-### Help string customization
-
-| Setting | Default | Purpose |
-|---------|---------|---------|
-| `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Section header for KEY commands |
-| `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Section header for CLI commands |
-| `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message at top of help |
-
 ### Configuration override system
 
 To customize without modifying source files:
@@ -531,7 +774,13 @@ To customize without modifying source files:
 
 #undef  XELP_HIST_DEPTH
 #define XELP_HIST_DEPTH  8  /* 8 history entries instead of 4 */
+
+#undef  XELP_HELP_CMD
+#define XELP_HELP_CMD    "?" /* built-in help answers "?" */
 ```
+
+The number types are defined after `xelp_ovr.h`, so overriding them
+needs no `#undef`.
 
 ---
 
@@ -586,10 +835,13 @@ Separate from the PSM. Assembles raw bytes into `XELPKEYCODE` values:
 
 `XelpParseXB()` loop:
 1. Call `XelpTokLineXB()` with `XELP_TOK_LINE` to get next command line
-2. Linear search through `mpCLIModeFuncs` table
+2. Linear search through `mpCLIModeFuncs`, stopping at the first null
+   function pointer and skipping entries with a null name
 3. First match (via `XelpStrEq2`) calls the handler with the full line
-4. If no match and `mpfDefCLI` is set, call the default handler
-5. Result stored in `ths->mR[0]`
+4. If no entry matched and the word is `XELP_HELP_CMD`, run `XelpHelp`
+5. If still no match, call `mpfDefCLI` if set, else the result is
+   `XELP_E_CMDNOTFOUND`
+6. Result stored in `ths->mR[0]` (always written, even with no table)
 
 ---
 
@@ -627,25 +879,19 @@ There is also a `XelpBufC` (const variant) with `const char*` members.
 
 ## String utilities
 
+These replace the libc string and number functions.
+
 | Function | Signature | Purpose |
 |----------|-----------|---------|
 | `XelpStrLen(c)` | `int (const char*)` | Length of null-terminated string |
 | `XelpStrEq(buf, len, cmd)` | `XELPRESULT (const char*, int, const char*)` | Compare buffer to null-terminated string |
 | `XelpStrEq2(buf, end, cmd)` | `XELPRESULT (const char*, const char*, const char*)` | Compare pointer-pair to null-terminated string |
-| `XelpStr2Int(s, maxlen)` | `int (const char*, int)` | Parse string to int (returns 0 on error) |
-| `XelpParseNum(s, maxlen, &n)` | `XELPRESULT (const char*, int, int*)` | Safer parse: returns result code |
+| `XelpStrToNum(s, len, &n)` | `XELPRESULT (const char*, int, XELPNUM*)` | Parse a signed number |
+| `XelpStrToUNum(s, len, &n)` | `XELPRESULT (const char*, int, XELPUNUM*)` | Parse an unsigned number |
 | `XelpBufCmp(as, ae, bs, be, type)` | `XELPRESULT (...)` | Compare two buffers with null-term options |
 | `XelpFindTok(x, t0s, t0e, type)` | `XELPRESULT (XelpBuf*, ...)` | Find matching token in buffer |
 
-### Number parsing
-
-`XelpParseNum` and `XelpStr2Int` accept:
-- Decimal: `123`, `-45`, `+67`
-- Hex prefix: `0xFF`, `0x1A`
-- Hex suffix: `FFh`, `1Ah`
-- Uppercase and lowercase hex digits
-
-Overflow detection is included (returns `XELP_E_ERR` on overflow).
+See [Numbers](#numbers) for the accepted forms and result codes.
 
 ### Buffer comparison types
 
@@ -667,15 +913,22 @@ typedef struct XELP_tag {
     char      mOutEnable;            /* 0=mute, nonzero=normal */
     char      mEchoChar;             /* '\0'=normal, '\1'=off, else mask */
     const char* mpAboutMsg;          /* help header string */
-    XELPREG   mR[XELP_REGS_SZ];     /* return registers */
+    XELPREG   mR[XELP_REGS_SZ];      /* return registers */
+
+    /* KEY mode (if XELP_ENABLE_KEY) */
+    const XELPKeyFuncMapEntry *mpKeyModeFuncs;
+    XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE);
 
     /* CLI mode (if XELP_ENABLE_CLI) */
-    XELPCLIFuncMapEntry *mpCLIModeFuncs;
+    const XELPCLIFuncMapEntry *mpCLIModeFuncs;
+    XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int);
     char      mCmdMsgBuf[XELP_CMDBUFSZ];
     XelpBuf   mCmdXB;
 
-    /* KEY mode (if XELP_ENABLE_KEY) */
-    XELPKeyFuncMapEntry *mpKeyModeFuncs;
+    /* argc/argv scratch (if XELP_ENABLE_ARGV) */
+    char      mArgvBuf[XELP_ARGVBUFSZ];
+
+    const char* mpPrompt;            /* if XELP_CLI_PROMPT is defined */
 
     /* Key accumulator */
     XELPKEYCODE mKeyAccum;
@@ -686,16 +939,18 @@ typedef struct XELP_tag {
 
     /* History (if XELP_ENABLE_HISTORY) */
     char      mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ];
-    char      mHistWrite, mHistCount, mHistBrowse;
+    int       mHistWrite, mHistCount, mHistBrowse;
     char      mHistSaved[XELP_CMDBUFSZ];
-    char      mHistSavedLen;
+    int       mHistSavedLen;
 
-    /* Platform abstraction */
-    void (*mpfOut)(char);            /* character output */
-    void (*mpfErr)(char);            /* error output */
-    void (*mpfEditModeChg)(int);     /* mode change callback */
-    void (*mpfPassThru)(char);       /* THR mode forward */
-    void (*mpfBksp)();               /* destructive backspace */
+    /* Platform abstraction: each callback receives the instance */
+    XelpOutFn  mpfOut;               /* character output */
+    XelpOutFn  mpfErr;               /* error output (ignores mute) */
+    XelpModeFn mpfEditModeChg;       /* mode change callback */
+    XelpThruFn mpfPassThru;          /* THR mode forward */
+    XelpBkspFn mpfBksp;              /* destructive backspace */
+
+    void*      mpAppPtr;             /* application context: borrowed, 0 after XelpInit */
 } XELP;
 ```
 
@@ -703,8 +958,11 @@ typedef struct XELP_tag {
 
 ## Version information
 
+The version is one 32-bit hex value in `src/xelp.h`, packed as
+`0x00MMmmpp`. For 0.4.0 it is `0x00000400UL`.
+
 ```c
-#define XELP_VERSION      (0x00000303UL)  /* 0x00MMmmpp */
+#define XELP_VERSION      (0x00000400UL)  /* 0x00MMmmpp: 0.4.0 */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -716,9 +974,15 @@ The version in `src/xelp.h` is the single source of truth.
 
 ## Common mistakes to avoid
 
-1. Forgetting `XELP *ths` as the first parameter of command functions.
-2. Using `printf` or `puts` instead of `XelpOut(ths, ...)`.
-3. Passing stack-local strings to `XELP_SET_VAL_CLI_PROMPT()`.
+Most of these compile, so check for them when writing or reviewing
+xelp code.
+
+1. Forgetting `XELP *ths` as the first parameter of command functions
+   or platform callbacks (output, backspace, pass-through, mode, error).
+2. Using `printf` or `puts` instead of `XelpOut(ths, ...)` /
+   `XelpOutNum(ths, ...)`.
+3. Passing stack-local strings to `XELP_SET_VAL_CLI_PROMPT()`, or a
+   stack-local object to `XELP_SET_APP_PTR()`.
 4. Forgetting `XELP_FUNC_ENTRY_LAST` at the end of command tables.
 5. Treating `args` as null-terminated (it is not -- use `len`).
 6. Hardcoding `&global_instance` instead of using `ths` in commands.
@@ -728,32 +992,171 @@ The version in `src/xelp.h` is the single source of truth.
 10. Assuming `int` is a specific size (varies 16-bit to 64-bit).
 11. Using `XELP_ENABLE_HISTORY` without `XELP_ENABLE_LINE_EDIT`.
 12. Forgetting the `(char*)` cast in `XELP_XB_INIT(b, (char*)args, len)`.
+13. Passing `0` to an `XELP_SET_FN_*` callback setter. It does not
+    compile; use `XELP_CLR_FN_*` (in C++, `setOutput(nullptr)` etc.).
+14. Attaching the app pointer before `XelpInit()` / `init()` /
+    `begin()`. Initialization clears it.
+15. Declaring number variables as `int`. The parsers take `XELPNUM*`.
+16. Adding a `help` table entry that only calls `XelpHelp`. Help is
+    built in.
+17. Calling `XelpParseKey` from an interrupt or a second task while
+    the owner also drives the instance. Queue the bytes instead.
+18. Using removed 0.3.x names: `XelpStr2Int`, `XelpParseNum`,
+    `XelpNextInt`, `XelpArgInt`, `XelpArgvInt`. See
+    [docs/migration-0.4.md](docs/migration-0.4.md).
 
 ---
 
-## C++ wrapper (XelpArduino.h)
+## C++ wrapper (XelpCLI.h)
 
-For Arduino and C++ projects, `src/XelpArduino.h` provides a `XelpCLI`
-wrapper class with syntactic sugar:
+`src/XelpCLI.h` provides class `XelpCLI`, a thin C++11 wrapper over the
+C API. It includes only `xelp.h` and uses no standard library, heap,
+exceptions, RTTI or function-local statics, so the same header builds
+on POSIX, Arduino, ESP-IDF, the Pico SDK and bare metal. See
+[docs/cpp-guide.md](docs/cpp-guide.md).
 
 ```cpp
-#include "XelpArduino.h"
+#include "XelpCLI.h"
+
+static void out(XELP* x, char c) { uart_write(c); }
+
+static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
+    XELPNUM n;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &n) != XELP_S_OK) {
+        c.println("usage: led <n> on|off");
+        return XELP_E_ERR;
+    }
+    led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
+    return XELP_S_OK;                    /* lands in c.r0() */
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
+    XELP_FUNC_ENTRY_LAST
+};
 
 XelpCLI cli;
 
-void setup() {
-    Serial.begin(115200);
-    cli.begin("My Device", &Serial);
-    cli.setCommands(commands);
+void start() {
+    cli.init("My Device", &out);         /* resets everything, including appPtr */
+    cli.setAppPtr(&gPort);               /* after init() */
+    cli.commands(kCmds);                 /* stores one pointer; tables can be shared */
 }
-
-void loop() {
-    cli.poll(Serial);
-}
+void on_byte(char c) { cli.parseKey(c); }
 ```
 
-Methods: `begin()`, `setCommands()`, `poll()`, `parse()`,
-`r0()`-`r3()`, `help()`.
+Handler forms that go in a `XelpCLI::Cmd` table:
+
+| Handler | Entry |
+|---|---|
+| `XELPRESULT f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (result lands in `r0()`) |
+| `void f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (reports `XELP_S_OK`) |
+| `XELPRESULT f(XELP* x, const char* line, int len)` | `&f` (C signature, raw line; `XelpCLI::from(x)` gives the console) |
+
+**Lambdas:** write plain functions. In C++20,
+`cmd<+[](XelpCLI& c, int argc, const char** argv) { ... }>` works inline
+in a const table. In C++11/14 (Arduino ESP32 2.x, AVR) a lambda in a
+table compiles, but the table moves to RAM and is filled by a static
+constructor before `main()`, so never generate one there. Capturing
+lambdas never fit a table; use `setAppPtr()`.
+
+`cmd<&fn>` splits the line with `XelpBuf2Argv` into at most
+`XELP_MAX_EASY_ARGV` arguments (default `XELP_ARGV_MAX`); more give
+`XELP_E_ERR`. It needs `XELP_ENABLE_ARGV`. Key tables use
+`XelpCLI::Key`, `XelpCLI::key<&f>` with `f(XelpCLI&, XELPKEYCODE)`, and
+`cli.keys(table)`.
+
+Main `XelpCLI` members:
+
+| Member | Purpose |
+|--------|---------|
+| `init(about, out, err = nullptr)` | Initialize or fully reset; `out`/`err` are `void(XELP*, char)` |
+| `commands(table)`, `keys(table)` | Set CLI / KEY table (pointer stored, no copy, no limit) |
+| `onUnknown(fn)` | `XELPRESULT fn(XelpCLI&, const char* line, int len)`, raw span; `nullptr` clears |
+| `setDefaultCommandHandler(fn)`, `setDefaultKeyHandler(fn)` | C-signature defaults (last registration wins) |
+| `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler`, `setPrompt` | Callbacks and prompt. Callbacks are typed (a wrong argument list does not compile); `nullptr` unbinds |
+| `setAppPtr(p)`, `appPtr()` | Application context (same slot as `XELP_SET_APP_PTR`) |
+| `static from(XELP* x)` | The `XelpCLI` behind a callback's `XELP*` |
+| `raw()` | The underlying `XELP*` |
+| `parseKey(c)`, `run(script)`, `run(script, len)` | Input; `run` returns the parser's status |
+| `discardInput()`, `help()` | `XelpDiscardInput`, `XelpHelp` |
+| `print(...)`, `println(...)` | Strings, spans `(s, len)`, chars, integers; floats rejected at compile time |
+| `printNum(v, fmt)`, `printUNum(v, fmt)` | Formatted integers (`XELP_NUM_*` flags) |
+| `echo(mode)`, `outputEnable(bool)`, `err(text)` | Echo, mute, error channel |
+| `split(line, len, &argc, argv, max)` | argv from a raw span |
+| `static argNum`, `argStr`, `argIs` | argv helpers (`argNum` takes `XELPNUM*`) |
+| `r0()` .. `r3()` | Registers (`r1`-`r3` writable) |
+
+Copies (copy constructor, assignment) use `XelpCopy`. Rebind a copy's
+output and app pointer before driving another transport.
+
+### Arduino layer (XelpArduino.h)
+
+`src/XelpArduino.h` provides class `XelpArduino`, an Arduino `Print`
+bound to a `Stream`. It wraps an `XelpCLI` and forwards the same
+members. Only Arduino code includes it.
+
+```cpp
+#include <XelpArduino.h>
+
+XelpArduino usb;
+
+static void cmd_temp(XelpArduino& c, int, const char**) {
+    c.println(readTemp(), 2);            /* Arduino Print: floats, String */
+}
+static const XelpArduino::Cmd kCmds[] = {
+    { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
+void loop()  { usb.poll(); }
+```
+
+- **`begin(about, stream)`** - resets the console and binds a `Stream`
+  for input and output. Attach `setAppPtr()` after it.
+- **`poll()`** - reads everything the stream has and feeds it in.
+- **`errOutput(stream)`** - sends `err()` / `XelpErr` text to another
+  stream.
+- **Handlers** - take `XelpArduino&` (Arduino printing) or `XelpCLI&`
+  (portable); both bind with `XelpArduino::cmd<&fn>`. A C handler
+  reaches the adapter with `XelpArduino::from(x)`.
+
+Removed in 0.4.0: `commands({...})` lambda lists, `keyCommands`,
+`XELP_MAX_CLI_CMDS`, `argInt`, `setCommands`, `output(Stream&)` and
+`poll(Serial)`. See [docs/migration-0.4.md](docs/migration-0.4.md).
+
+### C++ on a platform
+
+The quickest way to put a C++ console on a board is to copy an
+example and change only what is platform-specific.
+
+1. Start from `examples/cpp/<platform>/` (`posix`, `arduino-serial`,
+   `esp32-arduino-ble`, `esp-idf`, `pico-sdk`, `bare-metal`).
+2. Change only the lines marked `PORT:` in the platform file
+   (`platform.cpp`, or the `.ino` on Arduino): the output function,
+   the input loop, the per-port context and `led_set()`.
+3. Keep commands in `commands.cpp` / `commands.h`. These are
+   byte-identical in every example, so a command written there builds
+   on every platform. A platform that needs more commands builds its
+   own table with `XELP_EXAMPLE_COMMANDS` plus its entries.
+
+Keep the one-owner rule: on ESP32, the BLE callback queues bytes and
+`loop()` feeds them in (see `examples/cpp/esp32-arduino-ble`).
+
+### C++ rules
+
+These keep the wrapper usable from an interrupt-adjacent, heap-free
+build.
+
+- **Static allocation** - consoles, tables and contexts are static or
+  global. No `std::function`, containers, `new`, exceptions, RTTI, or
+  function-local statics with run-time initialization (they take a lock
+  on ESP32 and are unsafe in an interrupt). `make tests-cpp` checks the
+  wrapper links against nothing but xelp's C API.
+- **Lifetimes** - about text, prompt, tables and app context are stored
+  by pointer and must outlive the console.
+- **One owner** - one task or loop makes every call on a console.
 
 ---
 
@@ -762,15 +1165,22 @@ Methods: `begin()`, `setCommands()`, `poll()`, `parse()`,
 ### Test framework
 
 xelp uses **JumpBug**, a minimal C89-compatible unit test framework with
-no external dependencies. Tests are in `tests/xelp_unit_tests.c`.
-
-**51 test units, 707 test cases, 100% line coverage of xelp.c.**
+no external dependencies. Tests are in `tests/xelp_unit_tests.c`; the
+C++ wrapper tests are in `tests/xelp_cpp_tests.cpp`. `make validate`
+requires 100% line coverage of `xelp.c`.
 
 ### Running tests
 
 ```bash
-make validate     # tests + build all examples (the everyday check)
+make validate     # everyday check: lint, unit tests (+ unsigned char, profiles),
+                  # compile tests, C++ tests, symcheck, examples, cpp-examples
+make check        # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
 make tests        # unit tests + gcov coverage
+make tests-cpp    # C++ wrapper: g++ and clang++, C++11/17, freestanding, Arduino stub
+make tests-profiles # unit tests rebuilt in each tests/profiles/*/xelp_ovr.h
+make tests-sanitize # C and C++ suites (and every profile) under ASan + UBSan
+make tests-compile  # must-build and must-fail compile tests (tests/compile/)
+make symcheck     # zero undefined symbols in standalone xelp.o
 make coverage     # coverage summary
 make fuzz         # libFuzzer fuzz testing (requires clang)
 ```
@@ -778,14 +1188,18 @@ make fuzz         # libFuzzer fuzz testing (requires clang)
 ### Writing a new test
 
 ```c
+static char out_buf[256];
+static int  out_pos = 0;
+
+static void capture(XELP *ths, char c) {
+    (void)ths;
+    if (out_pos < (int)sizeof(out_buf)) out_buf[out_pos++] = c;
+}
+
 XELPRESULT test_my_feature(JumpBug *jb) {
     XELP cli;
-    char out_buf[256];
-    int out_pos = 0;
 
-    /* capture output */
-    void capture(char c) { out_buf[out_pos++] = c; }
-
+    out_pos = 0;
     XelpInit(&cli, "test");
     XELP_SET_FN_OUT(cli, &capture);
     XELP_SET_FN_CLI(cli, test_commands);
@@ -810,7 +1224,7 @@ JumpBug_RunUnit(&jb, &test_my_feature, "my feature");
 Harnesses in `tests/fuzz/`:
 - `fuzz_parse.c` -- fuzzes `XelpParse` (script buffer)
 - `fuzz_parsekey.c` -- fuzzes `XelpParseKey` (byte-by-byte input)
-- `fuzz_buf2argv.c` -- fuzzes `XelpBuf2Argv` + `XelpArgvInt`/`XelpArgvStr`
+- `fuzz_buf2argv.c` -- fuzzes `XelpBuf2Argv` + `XelpArgvNum`/`XelpArgvStr`
 
 Seed corpora in `tests/fuzz/corpus_parse/`, `tests/fuzz/corpus_buf2argv/`.
 
@@ -821,9 +1235,20 @@ Seed corpora in `tests/fuzz/corpus_parse/`, `tests/fuzz/corpus_buf2argv/`.
 ### Makefile targets
 
 ```bash
-make validate       # tests + examples + zero warnings (everyday check)
+make validate       # lint + tests + compile/C++/profile tests + symcheck + examples
+make check          # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (before pushing)
 make tests          # unit tests + coverage
-make examples       # build all examples
+make tests-cpp      # C++ wrapper tests
+make tests-profiles # unit tests in other feature profiles
+make tests-sanitize # unit suites under ASan + UBSan
+make m0-check      # Cortex-M0: symcheck --m0 and -nostdlib C/C++ links (Docker)
+make tests-compile  # positive and negative compile tests
+make symcheck       # undefined-symbol check of xelp.o
+make examples       # build the POSIX examples
+make cpp-examples   # examples/cpp: identical commands, transcript, coverage
+make arduino        # Arduino examples on the pinned matrix + arduino-lint
+make sdk-examples   # ESP-IDF, Pico SDK, bare-metal C++ examples (Docker)
+make codeql         # CodeQL with the CI config (fails on any finding)
 make example        # build and run posix ncurses demo (interactive)
 make coverage       # coverage summary
 make fuzz           # libFuzzer fuzz testing
@@ -831,7 +1256,7 @@ make funcsizes      # per-function compiled sizes
 make sizes          # feature profile sizes
 make version        # extract version as YAML
 make prerelease     # validate + Docker cross-compile + size table update
-make clean          # remove test artifacts
+make clean          # remove build artifacts (keeps pinned tool caches)
 make clean-all      # remove all artifacts including examples
 ```
 
@@ -866,7 +1291,9 @@ No user action needed.
 
 Flash-resident strings (`PROGMEM`) are not directly supported by xelp's
 string functions. For ROM strings, use standard AVR pgm_read techniques
-to copy to RAM before passing to xelp.
+to copy to RAM before passing to xelp. `XELPNUM` is `long` (32 bits);
+on a part where that costs too much, set the number types to `int` in
+`xelp_ovr.h`.
 
 ### ARM bare metal
 
@@ -877,58 +1304,66 @@ baseline is ARM Cortex-M0 Thumb with `-Os`.
 
 16-bit `int` is fine -- xelp uses `int` intentionally for portability.
 The `XELPREG` typedef can be overridden to `long` if wider registers
-are needed.
+are needed, for example to hold a parsed `XELPNUM`.
 
 ### ESP32 / ESP-IDF
 
 Install as component: `idf.py add-dependency "deftio/xelp"`. xelp
-auto-registers via `CMakeLists.txt` when placed in `components/`.
+auto-registers via `CMakeLists.txt` when placed in `components/`. BLE
+and other stack callbacks run in their own task: queue the bytes and
+feed them from the task that owns the console.
 
 ---
 
 ## File structure
 
 ```
-src/xelp.c         -- implementation (~1141 lines)
+src/xelp.c         -- implementation (~1400 lines)
 src/xelp.h         -- public API (types, macros, function declarations)
 src/xelpcfg.h      -- compile-time feature flags and settings
-src/XelpArduino.h   -- C++ wrapper class for Arduino
+src/XelpCLI.h      -- portable C++11 wrapper (optional)
+src/XelpArduino.h  -- Arduino layer over XelpCLI.h (optional)
 ```
 
-Add these files to your build. No other dependencies.
+Add the three C files to your build. No other dependencies.
 
 ### Repository layout
 
 ```
 xelp/
-  src/              xelp.c, xelp.h, xelpcfg.h, XelpArduino.h
-  tests/            unit tests (JumpBug framework), fuzz harnesses
-  examples/         13 examples across POSIX, Arduino, ESP32, Pico, bare-metal
-  docs/             API reference, tutorial, configuration, porting, testing guides
+  src/              xelp.c, xelp.h, xelpcfg.h, XelpCLI.h, XelpArduino.h
+  tests/            unit tests (JumpBug), C++ tests, profiles, compile tests, fuzz harnesses
+  examples/         C examples, and examples/cpp/ for C++ on each platform
+  docs/             API reference, tutorial, configuration, porting, testing, C++ guide, migration
   pages/            GitHub Pages website (HTML)
-  tools/            cross-build scripts, release pipeline, banner generator
+  tools/            cross-build scripts, check scripts, release pipeline
   dev/              design notes, size profiling
-  .github/          CI workflows (build, test, fuzz, PlatformIO)
+  .github/          CI workflows (build, test, fuzz, CodeQL, release)
 ```
 
 ### Examples directory
 
+There are two starting points: `examples/cpp/` for C++ on each
+platform, and the C examples.
+
 | Directory | Platform | Description |
 |-----------|----------|-------------|
-| `bare-metal/` | Any MCU | Minimal porting template |
-| `multi-instance/` | Any MCU | Two independent CLIs on separate UARTs |
+| `cpp/posix/` | Linux/macOS/WSL | C++ console on the terminal |
+| `cpp/arduino-serial/` | Arduino | `XelpArduino` on `Serial` |
+| `cpp/esp32-arduino-ble/` | ESP32 (Arduino) | Two consoles: USB serial and BLE, BLE input queued to `loop()` |
+| `cpp/esp-idf/` | ESP-IDF | C++ console on UART0 |
+| `cpp/pico-sdk/` | Raspberry Pi Pico SDK | C++ console on USB or UART stdio |
+| `cpp/bare-metal/` | Any MCU | C++ console on your UART |
+| `bare-metal/` | Any MCU | Minimal C porting template |
+| `multi-instance/` | Any MCU | Two C consoles on two UARTs, one output function, `XELP_SET_APP_PTR` |
 | `posix-simple/` | Linux/macOS | Full interactive CLI with ncurses |
-| `posix-simple-cpp/` | Linux/macOS | Same as above with C++ wrapper |
 | `scripting/` | Linux/macOS | Script execution vs interactive mode |
 | `posix-argv/` | Linux/macOS | XelpBuf2Argv argc/argv vs XelpArgs comparison |
 | `arduino/` | Arduino | Raw C API with LED control |
-| `arduino-cpp/` | Arduino | C++ `XelpCLI` wrapper |
 | `arduino-live-cli/` | Arduino | Full hardware CLI: GPIO, ADC, PWM, tone, pulse, pin scan |
 | `esp32-wifi/` | ESP32 | WiFi config, time/weather fetch |
 | `esp32c6-wifi/` | ESP32-C6 | Dual-instance Serial + BLE with WiFi commands, Web Bluetooth terminal |
-| `esp32-ble-cli/` | ESP32 (any with BLE) | Dual-instance Serial + BLE CLI, Web Bluetooth terminal, cross-instance messaging |
 | `pico-cli/` | Raspberry Pi Pico | Pure C (GPIO, ADC, PWM) |
-| `pico-cli-arduino/` | Raspberry Pi Pico | Arduino-Pico core + C++ wrapper |
 
 ---
 
@@ -951,31 +1386,36 @@ Full size tables for 20+ architectures in [README.md](README.md).
 
 | Function | Purpose |
 |----------|---------|
-| `XelpInit(ths, aboutMsg)` | Initialize instance |
+| `XelpInit(ths, aboutMsg)` | Initialize instance (clears callbacks and app ptr) |
+| `XelpCopy(dst, src)` | Copy a configured instance, rebasing its buffers |
+| `XelpDiscardInput(ths)` | Cancel a partial line or key sequence |
 | `XelpParseKey(ths, char)` | Feed one interactive character |
 | `XelpParse(ths, buf, len)` | Execute script buffer |
 | `XelpParseXB(ths, &xb)` | Execute script from XelpBuf |
 | `XelpExecKC(ths, keycode)` | Execute single-key command directly |
 | `XelpOut(ths, msg, maxlen)` | Output string |
 | `XelpPutc(ths, char)` | Output single character |
+| `XelpErr(ths, msg, maxlen)` | Output to the error channel |
+| `XelpOutNum(ths, v, fmt)` | Output a signed number |
+| `XelpOutUNum(ths, v, fmt)` | Output an unsigned number |
 | `XelpHelp(ths)` | Print help listing |
 | `XelpTokLineXB(&buf, &tok, type)` | Tokenize next token or line |
 | `XelpTokN(&buf, n, &tok)` | Get Nth token (random access) |
 | `XelpNumToks(&buf, &n)` | Count tokens |
 | `XelpArgsInit(&a, args, len)` | Init sequential iterator |
 | `XelpNextTok(&a, &tok)` | Get next token |
-| `XelpNextInt(&a, &val)` | Get next token as int |
+| `XelpNextNum(&a, &val)` | Get next token as `XELPNUM` |
 | `XelpArgCount(&a, &n)` | Count tokens (non-destructive) |
-| `XelpArgInt(args, len, n, &val)` | Get arg N as int (one-shot) |
+| `XelpArgNum(args, len, n, &val)` | Get arg N as `XELPNUM` (one-shot) |
 | `XelpArgStr(args, len, n, &s, &slen)` | Get arg N as string span |
 | `XelpBuf2Argv(ths, args, len, &argc, argv, max)` | Tokenize into argc/argv (null-terminated tokens) |
-| `XelpArgvInt(argv, argc, n, &val)` | Get argv[n] as int |
+| `XelpArgvNum(argv, argc, n, &val)` | Get argv[n] as `XELPNUM` |
 | `XelpArgvStr(argv, argc, n, &s, &slen)` | Get argv[n] as string + length |
 | `XelpStrLen(s)` | String length |
 | `XelpStrEq(buf, len, cmd)` | Compare buffer to string |
 | `XelpStrEq2(buf, end, cmd)` | Compare pointer-pair to string |
-| `XelpStr2Int(s, maxlen)` | Parse string to int |
-| `XelpParseNum(s, maxlen, &n)` | Safer parse with result code |
+| `XelpStrToNum(s, len, &n)` | Parse a signed number |
+| `XelpStrToUNum(s, len, &n)` | Parse an unsigned number |
 | `XelpBufCmp(as, ae, bs, be, type)` | Compare two buffers |
 | `XelpFindTok(&xb, t0s, t0e, type)` | Find matching token |
 

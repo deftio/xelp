@@ -1,65 +1,80 @@
 /*
- * multi-instance-example.c -- Running two xelp instances on different ports.
+ * multi-instance-example.c -- two xelp consoles on two UARTs, one set of
+ * callbacks, one command table.
  *
- * Demonstrates xelp's multi-instance capability: each XELP struct holds
- * its own state, so you can attach independent CLIs to different UARTs,
- * USB CDC endpoints, BLE characteristics, etc.
+ * Every xelp callback receives the instance that called it, and each
+ * instance carries a pointer to application data (mpAppPtr).  So one
+ * output function serves every port: it looks up the port the calling
+ * console is attached to.  The same holds for commands: they print through
+ * `ths` and the text goes to the port that typed the command.
  *
- * In this example:
- *   - cli_a listens on UART0 (the debug console)
- *   - cli_b listens on UART1 (a field service port)
+ *   - cli_a: debug console on UART0
+ *   - cli_b: field service port on UART1
  *
- * Each has its own prompt, its own command table, and its own mode state.
- * They share the same C functions but maintain separate mR[] registers.
+ * Copy this file, fill in the two PORT: functions, and add more ports by
+ * adding entries to gPorts.
  */
 
 #include "xelp.h"
 
 /* ------------------------------------------------------------------ */
-/* Platform stubs -- replace with your hardware                        */
+/* Per-port data: long-lived (static), one per UART                    */
 /* ------------------------------------------------------------------ */
 
-static void uart0_putc(char c) { (void)c; /* UART0 TX */ }
-static void uart1_putc(char c) { (void)c; /* UART1 TX */ }
+typedef struct {
+    int         uart;       /* hardware UART number                    */
+    const char *name;       /* shown by the whoami command             */
+} Port;
 
-static void uart0_bksp(void) { uart0_putc('\b'); uart0_putc(' '); uart0_putc('\b'); }
-static void uart1_bksp(void) { uart1_putc('\b'); uart1_putc(' '); uart1_putc('\b'); }
+static Port gPorts[2] = {
+    { 0, "debug (UART0)"   },
+    { 1, "service (UART1)" }
+};
+
+/* PORT: write one byte to UART n (busy-wait on TX ready, then write) */
+static void uart_write(int n, char c) { (void)n; (void)c; }
+/* PORT: return 1 and a byte in *c if UART n has received one */
+static int  uart_read(int n, char *c) { (void)n; (void)c; return 0; }
 
 /* ------------------------------------------------------------------ */
-/* Shared commands -- ths points to whichever instance called them      */
+/* One set of callbacks for every console                              */
 /* ------------------------------------------------------------------ */
 
-XELP cli_a;
-XELP cli_b;
-
-static XELPRESULT cmd_help(XELP *ths, const char *args, int len)
+static void port_putc(XELP *ths, char c)
 {
-    (void)args; (void)len;
-    return XelpHelp(ths);
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    if (p) uart_write(p->uart, c);
 }
+
+static void port_bksp(XELP *ths)
+{
+    port_putc(ths, '\b'); port_putc(ths, ' '); port_putc(ths, '\b');
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared commands -- ths is whichever console typed the command       */
+/* ------------------------------------------------------------------ */
 
 static XELPRESULT cmd_status(XELP *ths, const char *args, int len)
 {
     (void)args; (void)len;
-    /* ths points to whichever instance called this command,
-     * so output goes to the correct UART automatically. */
     XelpOut(ths, "System OK\n", 0);
     return XELP_S_OK;
 }
 
-/* ------------------------------------------------------------------ */
-/* Command tables -- can be different per instance                     */
-/* ------------------------------------------------------------------ */
+static XELPRESULT cmd_whoami(XELP *ths, const char *args, int len)
+{
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    (void)args; (void)len;
+    XelpOut(ths, p ? p->name : "?", 0);
+    XelpOut(ths, "\n", 0);
+    return XELP_S_OK;
+}
 
-XELPCLIFuncMapEntry commands_a[] = {
-    { &cmd_help,   "help",   "show help"       },
-    { &cmd_status, "status", "system status"   },
-    XELP_FUNC_ENTRY_LAST
-};
-
-XELPCLIFuncMapEntry commands_b[] = {
-    { &cmd_help,   "help",   "show help"       },
-    { &cmd_status, "status", "system status"   },
+/* help is built in; one const table serves both consoles */
+static const XELPCLIFuncMapEntry commands[] = {
+    { &cmd_status, "status", "system status"           },
+    { &cmd_whoami, "whoami", "which port am I on"      },
     XELP_FUNC_ENTRY_LAST
 };
 
@@ -67,35 +82,27 @@ XELPCLIFuncMapEntry commands_b[] = {
 /* Main                                                                */
 /* ------------------------------------------------------------------ */
 
-void main(void)
+static XELP cli[2];
+
+int main(void)
 {
-    /* Initialize two independent instances */
-    XelpInit(&cli_a, "Debug Console (UART0)");
-    XelpInit(&cli_b, "Service Port (UART1)");
+    int i;
+    char c;
+    static const char *about[2] = { "Debug Console (UART0)", "Service Port (UART1)" };
 
-    /* Each gets its own output and backspace handler */
-    XELP_SET_FN_OUT(cli_a, &uart0_putc);
-    XELP_SET_FN_BKSP(cli_a, &uart0_bksp);
-    XELP_SET_FN_CLI(cli_a, commands_a);
+    for (i = 0; i < 2; i++) {
+        XelpInit(&cli[i], about[i]);
+        XELP_SET_FN_OUT(cli[i], &port_putc);
+        XELP_SET_FN_BKSP(cli[i], &port_bksp);
+        XELP_SET_FN_CLI(cli[i], commands);
+        XELP_SET_APP_PTR(cli[i], &gPorts[i]);   /* after XelpInit, which clears it */
+        XelpParseKey(&cli[i], '\n');            /* first prompt */
+    }
 
-    XELP_SET_FN_OUT(cli_b, &uart1_putc);
-    XELP_SET_FN_BKSP(cli_b, &uart1_bksp);
-    XELP_SET_FN_CLI(cli_b, commands_b);
-
-    /* Each can have its own prompt */
-    XELP_SET_VAL_CLI_PROMPT(cli_a, "dbg>");
-    XELP_SET_VAL_CLI_PROMPT(cli_b, "svc>");
-
-    /* Show startup on both */
-    XelpOut(&cli_a, XELP_BANNER_STR, 0);
-    XelpParseKey(&cli_a, '\n');
-
-    XelpOut(&cli_b, "Service port ready.\n", 0);
-    XelpParseKey(&cli_b, '\n');
-
-    /* Main loop -- poll both UARTs */
+    /* Main loop: one task owns both consoles and polls both UARTs */
     for (;;) {
-        /* if (uart0_rx_ready()) XelpParseKey(&cli_a, uart0_getc()); */
-        /* if (uart1_rx_ready()) XelpParseKey(&cli_b, uart1_getc()); */
+        for (i = 0; i < 2; i++)
+            while (uart_read(gPorts[i].uart, &c))
+                XelpParseKey(&cli[i], c);
     }
 }

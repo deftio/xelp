@@ -22,17 +22,20 @@
 #include "xelp.h"
 #include "XelpArduino.h"
 
+/* Generic ESP32 dev boards do not define LED_BUILTIN; most wire an LED to GPIO 2. */
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2
+#endif
+
 /* ------------------------------------------------------------------ */
 /* Globals                                                             */
 /* ------------------------------------------------------------------ */
 
-XelpCLI cli;
+XelpArduino cli;      /* console bound to Serial: begin() + poll() */
 
 static char gSsid[33]  = "";
 static char gPass[65]   = "";
 static char gHttpBuf[1024];
-
-void myOutput(char c) { Serial.write(c); }
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -112,12 +115,6 @@ static bool jsonNum(const char *key, char *dest, int maxlen)
 /* CLI commands                                                        */
 /* ------------------------------------------------------------------ */
 
-XELPRESULT cmdHelp(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
-
 XELPRESULT cmdSsid(XELP *ths, const char *args, int len)
 {
     XelpBuf b, tok;
@@ -194,7 +191,7 @@ XELPRESULT cmdStatus(XELP *ths, const char *args, int len)
         XelpOut(ths, gSsid, 0);
         XelpOut(ths, "\nIP: ", 0);
         XelpOut(ths, WiFi.localIP().toString().c_str(), 0);
-        char rssi[16];
+        char rssi[32];   /* room for any int RSSI: GCC checks the worst case */
         snprintf(rssi, sizeof(rssi), "\nRSSI: %d dBm\n", WiFi.RSSI());
         XelpOut(ths, rssi, 0);
     } else {
@@ -245,8 +242,10 @@ XELPRESULT cmdWeather(XELP *ths, const char *args, int len)
     XelpBuf b, tok1, tok2;
     XELP_XB_INIT(b, (char *)args, len);
     XELP_XB_TOP(b);
-    if (XelpTokN(&b, 1, &tok1) != XELP_S_OK ||
-        (XELP_XB_TOP(b), XelpTokN(&b, 2, &tok2) != XELP_S_OK)) {
+    bool ok = (XelpTokN(&b, 1, &tok1) == XELP_S_OK);
+    XELP_XB_TOP(b);
+    ok = ok && (XelpTokN(&b, 2, &tok2) == XELP_S_OK);
+    if (!ok) {
         XelpOut(ths, "usage: weather <lat> <lon>\n", 0);
         XelpOut(ths, "  e.g. weather 37.77 -122.42\n", 0);
         return XELP_E_ERR;
@@ -294,11 +293,8 @@ XELPRESULT cmdWeather(XELP *ths, const char *args, int len)
 
 XELPRESULT cmdLed(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    int val;
-    XELP_XB_INIT(b, (char *)args, len);
-    if (XelpTokN(&b, 1, &tok) == XELP_S_OK) {
-        XelpParseNum(tok.s, (int)(tok.p - tok.s), &val);
+    XELPNUM val;
+    if (XelpArgNum(args, len, 1, &val) == XELP_S_OK) {
         digitalWrite(LED_BUILTIN, val ? HIGH : LOW);
         XelpOut(ths, val ? "LED ON\n" : "LED OFF\n", 0);
     }
@@ -308,28 +304,20 @@ XELPRESULT cmdLed(XELP *ths, const char *args, int len)
 /* Integer division: quotient -> R1, remainder -> R2 */
 XELPRESULT cmdDivmod(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    int a, d;
-    char buf[48];
-    XELP_XB_INIT(b, (char *)args, len);
-
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) goto usage;
-    a = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 2, &tok) != XELP_S_OK) goto usage;
-    d = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
+    XELPNUM a, d;
+    char buf[64];
+    if (XelpArgNum(args, len, 1, &a) != XELP_S_OK) goto usage;
+    if (XelpArgNum(args, len, 2, &d) != XELP_S_OK) goto usage;
 
     if (d == 0) {
         XelpOut(ths, "division by zero\n", 0);
         return XELP_E_ERR;
     }
 
-    ths->mR[1] = a / d;
-    ths->mR[2] = a % d;
-    snprintf(buf, sizeof(buf), "%d / %d = %d remainder %d\n",
-             a, d, ths->mR[1], ths->mR[2]);
+    ths->mR[1] = (XELPREG)(a / d);
+    ths->mR[2] = (XELPREG)(a % d);
+    snprintf(buf, sizeof(buf), "%ld / %ld = %d remainder %d\n",
+             (long)a, (long)d, ths->mR[1], ths->mR[2]);
     XelpOut(ths, buf, 0);
     return XELP_S_OK;
 
@@ -354,7 +342,6 @@ XELPRESULT cmdPrintR(XELP *ths, const char *args, int len)
 /* ------------------------------------------------------------------ */
 
 XELPCLIFuncMapEntry commands[] = {
-    { &cmdHelp,       "help",       "show help"                    },
     { &cmdSsid,       "ssid",       "ssid <name> -- set WiFi SSID" },
     { &cmdPass,       "pass",       "pass <pw> -- set WiFi password" },
     { &cmdConnect,    "connect",    "connect to WiFi"              },
@@ -379,8 +366,8 @@ void setup()
 
     pinMode(LED_BUILTIN, OUTPUT);
 
-    cli.begin("ESP32 WiFi CLI v1.0\n", &myOutput);
-    cli.setCommands(commands);
+    cli.begin("ESP32 WiFi CLI v1.0\n", Serial);
+    cli.commands(commands);
     cli.setPrompt("esp32>");
 
     cli.run("echo Type help for commands");
@@ -401,5 +388,5 @@ void setup()
 
 void loop()
 {
-    cli.poll(Serial);
+    cli.poll();
 }

@@ -50,13 +50,22 @@ dependencies.</p>
 <h2>Features</h2>
 
 <ul>
-  <li>Pure C (C89 compliant), optional C++ <code>extern "C"</code> support</li>
+  <li>Pure C (C89 compliant), with a portable C++11 wrapper (<code>XelpCLI.h</code>)
+      and an Arduino layer (<code>XelpArduino.h</code>)</li>
   <li>Compiled sizes: <strong>under 1 KB to ~5 KB</strong> on 32-bit targets (larger on 8/16-bit)</li>
   <li>No <code>malloc</code>, no globals &mdash; all state in an instance struct</li>
   <li><strong>Bring your own functions</strong> &mdash; register any C function as a CLI command
       with a one-line table entry, callable interactively or from scripts</li>
-  <li>Multiple independent instances on different serial ports, BLE, USB CDC</li>
-  <li>Char-at-a-time parsing &mdash; feed from UART, ISR, or any byte stream</li>
+  <li>Multiple independent instances on different serial ports, BLE, USB CDC.
+      Every callback receives its instance, and each instance can carry a pointer
+      to your own data (<code>XELP_SET_APP_PTR</code>), so one output function
+      serves every port</li>
+  <li>Char-at-a-time parsing &mdash; feed from a UART, a queue filled by an ISR,
+      or any byte stream</li>
+  <li><strong>Built-in help</strong> &mdash; a <code>help</code> command listing every
+      registered command (optional, <code>XELP_ENABLE_HELP</code>)</li>
+  <li><strong>Numbers without printf</strong> &mdash; <code>XelpStrToNum</code> and
+      <code>XelpOutNum</code>, decimal and hex, <code>long</code> by default</li>
   <li><strong>Command history</strong> &mdash; UP/DOWN arrow recall of previous commands
       (optional, <code>XELP_ENABLE_HISTORY</code>)</li>
   <li>Built-in tokenizer with quoted strings, escape sequences, <code>#</code> comments</li>
@@ -64,7 +73,8 @@ dependencies.</p>
       C-style argument handling with null-terminated tokens
       (optional, <code>XELP_ENABLE_ARGV</code>)</li>
   <li>Scriptable &mdash; run multi-command const strings from ROM or RAM</li>
-  <li>Zero dependencies (no stdio.h, string.h, etc.)</li>
+  <li>Zero dependencies (no stdio.h, string.h, etc.), and no undefined symbols in
+      <code>xelp.o</code></li>
 </ul>
 
 <h2>CLI in action</h2>
@@ -87,11 +97,11 @@ __  _____| |_ __
  [l] toggle LED
 
 CLI functions
- help     show help
  echo     echo args back
  led      led &lt;0|1&gt;
  divmod   divmod &lt;a&gt; &lt;b&gt; R1=a/b R2=a%b
- pr       print all registers</span>
+ pr       print all registers
+ help     list commands</span>
 
 <span class="prompt">xelp&gt;</span> <span class="cmd">echo "hello world"</span>
 <span class="output">hello world</span>
@@ -111,7 +121,7 @@ CLI functions
 <p>Every command above is a plain C function registered with a one-line table
 entry:</p>
 
-<pre><code>XELPCLIFuncMapEntry commands[] = {
+<pre><code>static const XELPCLIFuncMapEntry commands[] = {
     { &amp;cmd_echo,   "echo",   "echo args back"              },
     { &amp;cmd_led,    "led",    "led &lt;0|1&gt;"                   },
     { &amp;cmd_divmod, "divmod", "divmod &lt;a&gt; &lt;b&gt; R1=a/b R2=a%b" },
@@ -137,14 +147,16 @@ entry:</p>
 
 <pre><code>#include "xelp.h"
 
-void uart_putc(char c) { UART_TX = c; }
+void uart_putc(XELP *ths, char c) { (void)ths; UART_TX = c; }
 
 XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
     XelpOut(ths, "Hello!\n", 0);
     return XELP_S_OK;
 }
 
-XELPCLIFuncMapEntry commands[] = {
+/* help is built in */
+static const XELPCLIFuncMapEntry commands[] = {
     { &amp;cmd_hello, "hello", "say hello" },
     XELP_FUNC_ENTRY_LAST
 };
@@ -162,6 +174,40 @@ void main(void) {
     }
 }
 </code></pre>
+
+<p>For C++, start from the example for your platform in
+<a href="https://github.com/deftio/xelp/tree/master/examples/cpp"><code>examples/cpp/</code></a>
+(POSIX, Arduino, ESP32 with BLE, ESP-IDF, Pico SDK, bare metal), change the
+lines marked <code>PORT:</code>, and add commands to
+<code>commands.cpp</code>:</p>
+
+<pre><code>#include "XelpCLI.h"
+
+static void out(XELP*, char c) { uart_write(c); }       /* PORT: your output */
+
+static XELPRESULT cmd_led(XelpCLI&amp; c, int argc, const char** argv) {
+    XELPNUM n;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &amp;n) != XELP_S_OK) {
+        c.println("usage: led &lt;n&gt; on|off");
+        return XELP_E_ERR;
+    }
+    led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
+    return XELP_S_OK;
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;cmd_led&gt;, "led", "led &lt;n&gt; on|off" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+XelpCLI cli;
+
+void start()         { cli.init("My Device", &amp;out); cli.commands(kCmds); }
+void on_byte(char c) { cli.parseKey(c); }
+</code></pre>
+
+<p>Coming from 0.3.x? See
+<a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">Migrating to 0.4.0</a>.</p>
 
 <h2>Compiled sizes</h2>
 
@@ -203,8 +249,10 @@ under 12 KB.</p>
 
 <h2>Building and testing</h2>
 
-<pre><code>make validate     # tests + build all examples (the everyday check)
+<pre><code>make validate     # lint + C and C++ tests + profiles + compile tests + symcheck + examples
+make check        # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
 make tests        # unit tests + coverage only
+make tests-cpp    # C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
 make examples     # build all examples (no interactive launch)
 make example      # build and run the posix ncurses demo (interactive)
 make coverage     # tests + coverage summary
@@ -212,7 +260,7 @@ make fuzz         # fuzz testing with libFuzzer (requires clang)
 make clean-all    # remove all build artifacts
 </code></pre>
 
-<p>51 test units, 707 test cases, 100% line coverage of <code>xelp.c</code>.</p>
+<p>61 test units, 2414 test cases, 100% line coverage of <code>xelp.c</code>.</p>
 
 <h2>Documentation</h2>
 
@@ -222,6 +270,8 @@ make clean-all    # remove all build artifacts
   <li><a href="api-reference.html">API Reference</a> &mdash; all public functions and macros</li>
   <li><a href="configuration.html">Configuration Guide</a> &mdash; compile-time options in xelpcfg.h</li>
   <li><a href="porting.html">Porting Guide</a> &mdash; how to bring up xelp on a new platform</li>
+  <li><a href="https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md">C++ Guide</a> &mdash; the <code>XelpCLI</code> wrapper and <code>XelpArduino</code></li>
+  <li><a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">Migrating to 0.4.0</a> &mdash; every API change from 0.3.x</li>
   <li><a href="releases.html">Release History</a></li>
   <li><a href="https://github.com/deftio/xelp/blob/master/CONTRIBUTING.md">Contributing</a></li>
   <li><a href="https://github.com/deftio/xelp/blob/master/AGENTS.md">AGENTS.md</a> &mdash; AI coding agent reference (function signatures, parser internals, setup patterns)</li>

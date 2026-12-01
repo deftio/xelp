@@ -39,10 +39,11 @@
 /* Platform abstraction                                                */
 /* ------------------------------------------------------------------ */
 
-static void uart_putc_fn(char c) { putchar(c); }
+static void uart_putc_fn(XELP *ths, char c) { (void)ths; putchar(c); }
 
-static void uart_bksp(void)
+static void uart_bksp(XELP *ths)
 {
+    (void)ths;
     putchar('\b');
     putchar(' ');
     putchar('\b');
@@ -97,19 +98,11 @@ XELPKeyFuncMapEntry key_commands[] = {
 /* CLI mode commands                                                   */
 /* ------------------------------------------------------------------ */
 
-static XELPRESULT cmd_help(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
-
 static XELPRESULT cmd_led(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char*)args, len);
-    if (XelpTokN(&b, 1, &tok) == XELP_S_OK) {
-        int val = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-        led_set(val);
+    XELPNUM val;
+    if (XelpArgNum(args, len, 1, &val) == XELP_S_OK) {
+        led_set((int)val);
         XelpOut(ths, val ? "LED ON\n" : "LED OFF\n", 0);
     } else {
         XelpOut(ths, "usage: led <0|1>\n", 0);
@@ -122,20 +115,19 @@ static XELPRESULT cmd_pin(XELP *ths, const char *args, int len)
     XelpBuf b, tok;
     XELP_XB_INIT(b, (char*)args, len);
 
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) goto usage;
-    int pin = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
+    XELPNUM pin;
+    if (XelpArgNum(args, len, 1, &pin) != XELP_S_OK) goto usage;
 
     XELP_XB_TOP(b);
     if (XelpTokN(&b, 2, &tok) != XELP_S_OK) goto usage;
 
-    gpio_init(pin);
+    gpio_init((uint)pin);
     if (tok.s[0] == 'o') {
-        gpio_set_dir(pin, GPIO_OUT);
+        gpio_set_dir((uint)pin, GPIO_OUT);
         XelpOut(ths, "output\n", 0);
     } else {
-        gpio_set_dir(pin, GPIO_IN);
-        gpio_pull_up(pin);
+        gpio_set_dir((uint)pin, GPIO_IN);
+        gpio_pull_up((uint)pin);
         XelpOut(ths, "input (pull-up)\n", 0);
     }
     return XELP_S_OK;
@@ -147,18 +139,11 @@ usage:
 
 static XELPRESULT cmd_set(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char*)args, len);
+    XELPNUM pin, val;
+    if (XelpArgNum(args, len, 1, &pin) != XELP_S_OK) goto usage;
+    if (XelpArgNum(args, len, 2, &val) != XELP_S_OK) goto usage;
 
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) goto usage;
-    int pin = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 2, &tok) != XELP_S_OK) goto usage;
-    int val = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-
-    gpio_put(pin, val ? 1 : 0);
+    gpio_put((uint)pin, val ? 1 : 0);
     XelpOut(ths, val ? "HIGH\n" : "LOW\n", 0);
     return XELP_S_OK;
 
@@ -169,15 +154,12 @@ usage:
 
 static XELPRESULT cmd_get(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char*)args, len);
-
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) {
+    XELPNUM pin;
+    if (XelpArgNum(args, len, 1, &pin) != XELP_S_OK) {
         XelpOut(ths, "usage: get <pin>\n", 0);
         return XELP_E_ERR;
     }
-    int pin = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-    int val = gpio_get(pin);
+    int val = gpio_get((uint)pin);
     XelpOut(ths, val ? "HIGH\n" : "LOW\n", 0);
     ths->mR[1] = val;
     return XELP_S_OK;
@@ -185,23 +167,20 @@ static XELPRESULT cmd_get(XELP *ths, const char *args, int len)
 
 static XELPRESULT cmd_adc(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char*)args, len);
-
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) {
+    XELPNUM ch;
+    if (XelpArgNum(args, len, 1, &ch) != XELP_S_OK) {
         XelpOut(ths, "usage: adc <0-3>\n", 0);
         return XELP_E_ERR;
     }
-    int ch = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
     if (ch < 0 || ch > 3) {
         XelpOut(ths, "channel 0-3 only\n", 0);
         return XELP_E_ERR;
     }
 
-    adc_select_input(ch);
+    adc_select_input((uint)ch);
     uint16_t raw = adc_read();
     char buf[32];
-    snprintf(buf, sizeof(buf), "ADC%d: %u\n", ch, raw);
+    snprintf(buf, sizeof(buf), "ADC%d: %u\n", (int)ch, raw);
     XelpOut(ths, buf, 0);
     ths->mR[1] = raw;
     return XELP_S_OK;
@@ -209,23 +188,16 @@ static XELPRESULT cmd_adc(XELP *ths, const char *args, int len)
 
 static XELPRESULT cmd_pwm(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char*)args, len);
-
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 1, &tok) != XELP_S_OK) goto usage;
-    int pin = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
-
-    XELP_XB_TOP(b);
-    if (XelpTokN(&b, 2, &tok) != XELP_S_OK) goto usage;
-    int duty = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
+    XELPNUM pin, duty;
+    if (XelpArgNum(args, len, 1, &pin) != XELP_S_OK) goto usage;
+    if (XelpArgNum(args, len, 2, &duty) != XELP_S_OK) goto usage;
 
     {
-        gpio_set_function(pin, GPIO_FUNC_PWM);
-        uint slice = pwm_gpio_to_slice_num(pin);
-        uint channel = pwm_gpio_to_channel(pin);
+        gpio_set_function((uint)pin, GPIO_FUNC_PWM);
+        uint slice = pwm_gpio_to_slice_num((uint)pin);
+        uint channel = pwm_gpio_to_channel((uint)pin);
         pwm_set_wrap(slice, 255);
-        pwm_set_chan_level(slice, channel, duty & 0xFF);
+        pwm_set_chan_level(slice, channel, (uint16_t)(duty & 0xFF));
         pwm_set_enabled(slice, true);
         XelpOut(ths, "OK\n", 0);
     }
@@ -237,7 +209,6 @@ usage:
 }
 
 XELPCLIFuncMapEntry cli_commands[] = {
-    { &cmd_help, "help", "show help"                },
     { &cmd_led,  "led",  "led <0|1> -- set LED"     },
     { &cmd_pin,  "pin",  "pin <n> <in|out> -- init" },
     { &cmd_set,  "set",  "set <pin> <0|1>"          },

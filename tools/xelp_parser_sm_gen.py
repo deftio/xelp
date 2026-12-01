@@ -14,9 +14,6 @@ history:
 
 """
 import argparse
-import sys
-import re
-import pprint
 
 """
 Simple parser state machine has these params per state:

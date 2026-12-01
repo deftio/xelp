@@ -1,0 +1,5 @@
+# python queries for xelp (the tools/ scripts): GitHub's
+# security-and-quality suite, no exclusions.
+- description: xelp python security-and-quality
+- import: codeql-suites/python-security-and-quality.qls
+  from: codeql/python-queries

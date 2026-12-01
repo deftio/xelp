@@ -10,11 +10,12 @@ pico_sdk_init()
 
 add_executable(xelp_pico_cli
     main.c
-    xelp.c
+    ${CMAKE_CURRENT_LIST_DIR}/../../src/xelp.c
 )
 
 target_include_directories(xelp_pico_cli PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/../../src
 )
 
 target_link_libraries(xelp_pico_cli

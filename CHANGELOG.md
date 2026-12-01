@@ -8,6 +8,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.0] - unreleased
+
+**One release for every channel.** GitHub Releases, the Arduino Library Manager, PlatformIO and the ESP Component Registry all get 0.4.0. The Arduino Library Manager never indexed 0.3.1 to 0.3.5, so Arduino users move from 0.3.0 straight to 0.4.0. See [docs/migration-0.4.md](docs/migration-0.4.md); almost every change is a compile error that points at the line to fix.
+
+### Breaking
+- **Platform callbacks receive the instance.** The output, error, backspace, pass-through and mode-change callbacks now take `XELP*` first, the way command handlers already did: `void out(XELP*, char)`, `void bksp(XELP*)`, `void thr(XELP*, char)`, `void mode(XELP*, int)`. One function can serve any number of consoles.
+- **Setters are arity-checked.** `XELP_SET_FN_OUT`, `_ERR`, `_BKSP`, `_THR` and `_EMCHG` reject a 0.3.x callback with a hard compile error on every C89 compiler, not a warning. They no longer take `0`; use the new `XELP_CLR_FN_*` macros to unbind (XelpInit already clears every callback).
+- **Number parsing is wider and renamed.** `XelpParseNum`, `XelpNextInt`, `XelpArgInt` and `XelpArgvInt` became `XelpStrToNum`, `XelpNextNum`, `XelpArgNum` and `XelpArgvNum`, typed `XELPNUM` (default `long`). `XelpStr2Int` is removed: it returned 0 on bad input, so it could not tell `"0"` from garbage. Out-of-range input returns the new `XELP_E_OVERFLOW` (was `XELP_E_ERR`), and leading and trailing spaces and tabs are trimmed.
+- **Table pointers are `const`.** Non-const tables still assign; code that wrote through `mpCLIModeFuncs` or `mpKeyModeFuncs` does not compile.
+- **One stop rule for tables.** Every walk ends at the first null function pointer. CLI dispatch used to stop at the first null name. An entry with a function but no name is skipped.
+- **Default handler only when no name matched.** A matched handler returning `XELP_E_CMDNOTFOUND` keeps that result and the line goes no further (it used to reach the default handler too). With no table set, the default handler and help still run, and r0 is always written.
+- **Built-in `help`.** The core answers `help` (`XELP_HELP_CMD`) when the table has no entry of that name. `#undef XELP_HELP_CMD` restores the old behavior.
+- **An overlong typed line is discarded, not truncated.** A line longer than the buffer used to run as its first `XELP_CMDBUFSZ - 1` characters. It is now dropped at ENTER: R0 is `XELP_E_CMDBUFFULL`, nothing is dispatched, the line is not saved to history, and the characters that did not fit are not echoed.
+- **CTRL-P always reaches CLI.** It used to be ignored when no CLI table was set, which could leave a console with only a default handler stuck in KEY mode.
+- **C++ wrapper split and rebuilt.** The portable wrapper is `XelpCLI` in `XelpCLI.h` (pure C++11, includes only `xelp.h`). The Arduino layer is `XelpArduino` in `XelpArduino.h` (an Arduino `Print` bound to a `Stream`, with `begin()` and `poll()`). `begin(about, fn)` on the portable wrapper is now `init(about, fn)`, and it fully resets the console. `commands({...})`, `keyCommands({...})`, `XELP_MAX_CLI_CMDS`, `XELP_MAX_KEY_CMDS`, `setCommands()` and `argInt()` are removed; commands are plain functions bound with `cmd<&fn>`. `onUnknown` receives the raw line and returns `XELPRESULT`; with no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`.
+
+### Added
+- **Application context pointer.** `mpAppPtr`, with `XELP_SET_APP_PTR` / `XELP_GET_APP_PTR` in C and `setAppPtr()` / `appPtr()` in C++: a borrowed pointer to per-console application data (a port, a session, permissions).
+- **Integer output without printf.** `XelpOutNum` / `XelpOutUNum` with `XELP_NUM_HEX`, `XELP_NUM_PFX`, `XELP_NUM_ZPAD` and a field width, division-free, through the console's output (`XELP_ENABLE_NUMOUT`, on by default, in FULL). Decimal and `0x` hex output round-trip through the parsers across the full range.
+- **Unsigned parsing.** `XelpStrToUNum` for values up to `XELPUNUM_MAX`. `XELPNUM`/`XELPUNUM` can be set to `int` on parts where 32-bit arithmetic is costly.
+- **Error channel.** `XelpErr()` writes to the error callback, which ignores mute; `XELP_ERR_FALLBACK` decides where text goes when none is set. (`mpfErr` was settable before but never called.)
+- **`XelpCopy()`** copies a configured instance, mid-line or not, rebasing its internal buffer pointers, with no `memcpy`.
+- **`XelpDiscardInput()`** silently cancels a partial line or key sequence, for transports that drop bytes or reconnect.
+- **`XELP_HELP_CMD`, `XELP_HELP_CMD_STR`, `XELP_HELP_MAXSTR`** settings.
+- **C++:** `cmd<&fn>` / `key<&fn>` (one compile-time trampoline per function, nothing stored per entry, tables stay `const`), `from()`, `commands()`, `keys()`, `split`/`argNum`/`argStr`/`argIs`, `print`/`println` for text, spans, characters and integers, `printNum`/`printUNum`, `echo()`, `outputEnable()`, `err()`, `discardInput()`, copy/assignment/move. Floats are rejected by name in the portable wrapper. `XelpArduino` gives full Arduino `Print` per console.
+- **`examples/cpp/`**: copy-ready C++ consoles for POSIX, Arduino serial, ESP32 USB-plus-BLE, ESP-IDF, the Pico SDK and bare metal, sharing byte-identical `commands.cpp`, with one platform file marked `PORT:`. Tested on the host (transcript and 100% line coverage of the shared commands) and built on the real toolchains.
+- **`docs/migration-0.4.md`** and **`docs/cpp-guide.md`**.
+- **Gates:** `make check` (validate, the pinned Arduino matrix with strict arduino-lint, the ESP-IDF/Pico SDK/bare-metal examples in pinned Docker images, `m0-check`, and CodeQL), `make tests-cpp` (g++ and clang++, C++11 and C++17, freestanding), `make tests-profiles`, `make tests-sanitize` (the C suite in every profile and the C++ suite under ASan and UBSan, every report fatal), `make tests-compile` (including the must-not-compile cases), `make symcheck` (`xelp.o` has zero undefined symbols in every profile at every optimization level, with GCC, Clang and Cortex-M0), `make m0-check` (C and C++ apps linked on Cortex-M0 with `-nostdlib` and no libgcc), and `make tests-release`. `make lint` adds ShellCheck on every script and actionlint on the workflows. `make gh-settings` (first in `make check`, and in the release preflight) reads the GitHub settings CI depends on, so a mismatch fails locally before a push. CodeQL (C/C++, Actions and Python, as an advanced setup), the Arduino build and the SDK examples run in CI.
+
+### Fixed
+- **#21** - the C++ wrapper did not compile under C++11 (inline static members), which broke Arduino ESP32 2.x (gnu++11). It also never built on AVR (it needed `<initializer_list>`).
+- **#22** - `help` had to be written by every application; it is built in.
+- **#23** - the 16-command and 8-key caps came from the wrapper copying tables; there is no copy and no cap.
+- **#24** - the wrapper's output stream and unknown-command hook were static, so they were shared by every instance; everything is per instance.
+- **#25** - the ESP32 BLE examples called xelp from the NimBLE task while `loop()` drove the same console. The new `examples/cpp/esp32-arduino-ble` hands BLE input to the one owner task through a bounded ring that drops a damaged command cleanly on overflow or disconnect; `esp32c6-wifi` uses the same handoff. The BLE connection state moved into the same handoff, under its lock, so no flag is shared between the NimBLE task and `loop()`, and a quick reconnect is seen as a reset followed by the new session.
+- **Arduino Library Manager stuck at 0.3.0.** Every release since 0.3.1 was rejected for symlinks under `examples/`. They are gone, and `make validate` fails on any tracked symlink.
+- **Null-function table entries.** A named entry with a null function made dispatch call a null pointer; help and dispatch also stopped at different places.
+- **Help truncated every string at 255 characters.**
+- **Backspace ran while muted** in append-only builds, and **DEL (0x7F)**, which most terminals send for Backspace, was inserted as a character there.
+- **Copying an instance** left the copy's line-buffer pointers inside the original.
+- **Runtime division in the core.** The number parser and the history ring used `/` and `%`, which pull library divide helpers into Cortex-M0, AVR and MSP430 builds. Both are now division-free.
+- **`-O3` build warning on ARM and AVR** ("may be used uninitialized" in dispatch).
+- **The release workflow ran a third-party action with write access** from a movable tag; it now uses the preinstalled `gh` CLI, every action is pinned by commit SHA, and token permissions are minimal.
+- **Stale coverage counters** could make `make tests` report a bogus percentage after `xelp.o` was rebuilt.
+- **Gates that could pass falsely.** `make lint` ignored cppcheck's exit status, and cppcheck never analyzed `xelp.c` (its preprocessor mis-evaluated a number-width `#error`; that check is now a type-level check except on cc65). `tests-profiles` could lose a failing test's exit status in a pipe. The coverage gate passed when `bc` was missing or gcov printed no figure. The makefile's `CC=gcc` overrode `CC` from the environment, so CI's clang leg built with gcc; `CC` is now honored and coverage uses the matching gcov (`llvm-cov gcov` for clang).
+- **Test fixtures with undefined behavior**, found by the new sanitizer gate: C tests wrote through an uninitialized capture index, and a C++ test read past the end of a string.
+- **CodeQL default setup conflicted with `codeql.yml`.** GitHub rejects an advanced setup's results while default setup is on. Default setup is now turned off and `make gh-settings` checks it; Python, which only default setup scanned, moved into `codeql.yml` and `make codeql`.
+- **`posix-simple` example:** `^` computed AND, division by zero crashed, and two statements ended in commas.
+
+### Removed
+- `XelpStr2Int`, `XelpParseNum`, `XelpNextInt`, `XelpArgInt`, `XelpArgvInt` (renamed or replaced, see Breaking).
+- C++: `commands({...})`, `keyCommands({...})`, `setCommands()`, `setKeyCommands()`, `argInt()`, `output(Stream&)`, `poll(Stream&)` on the portable wrapper, `XELP_MAX_CLI_CMDS`, `XELP_MAX_KEY_CMDS`.
+- Examples `arduino-cpp`, `pico-cli-arduino`, `posix-simple-cpp` and `esp32-ble-cli`, replaced by `examples/cpp/`.
+
+### Size notes
+Measured against 0.3.5 on every cross-build target (`.text` bytes, `-Os`); the published tables are regenerated at release. KEY and CLI exclude the number formatter, FULL includes it.
+
+| Target | KEY | CLI | FULL |
+|---|---|---|---|
+| ARM Thumb (Cortex-M0) | 600 -> 460 | 2630 -> 3181 | 3587 -> 4570 |
+| AVR (ATmega328P) | 998 -> 738 | 4402 -> 5439 | 5859 -> 7673 |
+| MSP430 | 782 -> 582 | 3532 -> 4522 | 4700 -> 6264 |
+| Xtensa LX7 (ESP32-S3) | 620 -> 440 | 2652 -> 3183 | 3645 -> 4558 |
+| RISC-V rv32 | 746 -> 576 | 3140 -> 3706 | 4250 -> 5326 |
+
+- **KEY-only builds are smaller** on every target: the number parsers now belong to CLI builds only.
+- **CLI builds grow** by the wider signed and unsigned parsers (with overflow checks and no division), built-in help, the error channel, `XelpCopy`, `XelpDiscardInput` and overlong-line handling. FULL also adds the number formatter. Size was measured at every step but was not a design veto.
+- **Linked size** (Cortex-M0, two consoles, linked with `-nostdlib` and no libgcc): the C app is 3428 bytes of flash on 0.4.0. The same app on 0.3.5 does not link without libgcc (`__aeabi_idiv`), and is 3540 bytes with it. The C++ two-console app is 4269 bytes on 0.4.0; on 0.3.5 the C++ wrapper could not be built freestanding at all.
+- **New rows:** the size tables now include MCS-51 (8051, SDCC) and 6502 (cc65).
+
+### Credits
+- The review, design and implementation of this release were done with substantial help from AI assistants: Anthropic's Claude (Claude Code) and OpenAI's Codex reviewed the issues and the plan, and Claude wrote most of the code, tests, tooling and documentation under the maintainer's direction and review.
+
 ## [0.3.5] - 2026-08-01
 
 **No library code changes.** `src/xelp.c` and `src/xelp.h` are byte-identical to

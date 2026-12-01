@@ -1,0 +1,37 @@
+
+xelp>info
+xelp @VERSION@
+xelp>led 3 on
+led 3 on
+xelp>led 3 off
+led 3 off
+xelp>led 99 on
+usage: led <0-31> on|off
+xelp>led 1 dim
+usage: led <0-31> on|off
+xelp>num -255
+-255  -0xff
+xelp>num 0x7f
+127  0x7f
+xelp>num 12h
+18  0x12
+xelp>num
+usage: num <n>   (decimal, 0x hex or h-suffix hex)
+xelp>num nope
+usage: num <n>   (decimal, 0x hex or h-suffix hex)
+xelp>echo a "b c" d
+a b c d
+xelp>echo
+
+xelp>bogus arg
+unknown command: bogus
+xelp>help
+xelp example -- type help
+
+CLI functions
+info	library version
+led	led <n> on|off
+num	num <n> -- decimal and hex
+echo	echo <args...>
+help	list commands
+xelp>
