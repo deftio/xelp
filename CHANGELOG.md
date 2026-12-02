@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
-## [0.4.0] - unreleased
+## [0.4.0] - 2026-12-02
 
 **One release for every channel.** GitHub Releases, the Arduino Library Manager, PlatformIO and the ESP Component Registry all get 0.4.0. The Arduino Library Manager never indexed 0.3.1 to 0.3.5, so Arduino users move from 0.3.0 straight to 0.4.0. See [docs/migration-0.4.md](docs/migration-0.4.md); almost every change is a compile error that points at the line to fix.
 
