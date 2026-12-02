@@ -45,9 +45,11 @@ PIO_URL="https://api.registry.platformio.org/v3/packages/deftio/library/xelp"
 IDF_URL="https://components.espressif.com/api/components/deftio/xelp"
 ARDUINO_URL="https://downloads.arduino.cc/libraries/library_index.json.gz"
 
-# Files the pipeline itself may modify (version sync, badges, size
-# tables).  Anything else dirty blocks the release.
+# Generated files eligible for automatic conflict resolution. Release dates
+# are also committed by the tool, but conflicts in their files need review.
 PIPELINE_FILES="README.md pages/index.html library.json library.properties idf_component.yml"
+RELEASE_METADATA_FILES=(CHANGELOG.md pages/releases.html)
+RELEASE_METADATA_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release_metadata.py"
 
 STEP=0
 MODE="full"
@@ -79,6 +81,18 @@ step_header() {
 
 # Explicit confirmation: only "y"/"yes" continues.  Enter, EOF or anything
 # else aborts, so a non-interactive run can never authorize an outward step.
+# ask_yn PROMPT: 0 on an explicit y, 1 on anything else; EOF aborts.
+ask_yn() {
+    local answer=""
+    echo ""
+    if ! read -r -p "  $1 [y/N] " answer; then
+        echo ""
+        echo "  No answer (EOF). Aborted."
+        exit 1
+    fi
+    case "$answer" in [Yy]|[Yy][Ee][Ss]) return 0 ;; *) return 1 ;; esac
+}
+
 confirm() {
     local prompt="${1:-Continue?}" answer=""
     echo ""
@@ -229,38 +243,8 @@ check_identity() {
     return 0
 }
 
-# check_changelog_heading FILE VER
-check_changelog_heading() {
-    local file="$1" ver="$2" line esc
-    esc=${ver//./\\.}
-    line=$(grep -E "^## \[$esc\]" "$file" 2>/dev/null | head -1 || true)
-    if [ -z "$line" ]; then
-        echo "  $file has no '## [$ver]' heading."
-        echo "  Move the [Unreleased] items under '## [$ver] - YYYY-MM-DD'."
-        return 1
-    fi
-    if echo "$line" | grep -qi 'unreleased'; then
-        echo "  $file heading is '$line'; give it the release date: '## [$ver] - YYYY-MM-DD'."
-        return 1
-    fi
-    echo "  CHANGELOG: $line"
-    return 0
-}
-
-# check_releases_page CHANGELOG PAGE VER: the release-history page has an
-# entry for VER with the CHANGELOG's release date.
-check_releases_page() {
-    local cl="$1" page="$2" ver="$3" esc date
-    esc=${ver//./\\.}
-    date=$(grep -E "^## \[$esc\] - [0-9]{4}-[0-9]{2}-[0-9]{2}" "$cl" 2>/dev/null | head -1 \
-        | sed -E 's/.* - ([0-9-]{10}).*/\1/' || true)
-    [ -n "$date" ] || { echo "  $cl has no dated '## [$ver]' heading."; return 1; }
-    if ! grep -q "<h2>v$esc ($date)</h2>" "$page" 2>/dev/null; then
-        echo "  $page has no '<h2>v$ver ($date)</h2>' entry (it must match the CHANGELOG date)."
-        return 1
-    fi
-    echo "  Release page: v$ver ($date)"
-    return 0
+release_metadata() {
+    python3 "$RELEASE_METADATA_TOOL" "$@"
 }
 
 check_claude_files() {
@@ -488,7 +472,7 @@ do_extract_version() {
     echo "  Tag:     $VER_TAG"
 }
 
-# verify_tree_version DIR VER -> checks xelp.h, manifests and changelog in DIR
+# verify_tree_version DIR VER -> checks xelp.h, manifests and release metadata in DIR
 verify_tree_version() {
     local dir="$1" ver="$2" bin got lj lp idf ok=0
     bin="$dir/build/release-extract_version"
@@ -505,7 +489,7 @@ verify_tree_version() {
     [ "$lp" = "$ver" ] || { echo "  library.properties is '$lp', expected $ver"; ok=1; }
     idf=$(sed -n 's/^version: "\(.*\)"/\1/p' "$dir/idf_component.yml" 2>/dev/null || true)
     [ "$idf" = "$ver" ] || { echo "  idf_component.yml is '$idf', expected $ver"; ok=1; }
-    check_changelog_heading "$dir/CHANGELOG.md" "$ver" || ok=1
+    release_metadata check "$dir" "$ver" || ok=1
     return $ok
 }
 
@@ -514,7 +498,7 @@ verify_tree_version() {
 # -----------------------------------------------------------------------
 
 do_preflight() {
-    step_header "Preflight: identity, GitHub settings, changelog, .claude/, tags, published versions"
+    step_header "Preflight: identity, GitHub settings, .claude/, tags, published versions"
 
     check_identity || fail "Identity check failed."
     pass "gh account, git identity and origin owner are $RELEASE_OWNER."
@@ -523,8 +507,6 @@ do_preflight() {
         || fail "GitHub settings would make CI fail or block the merge (see above)."
     pass "CodeQL default setup is off; branch protection requires the release's CI jobs."
 
-    check_changelog_heading CHANGELOG.md "$VER_STRING" || fail "CHANGELOG.md is not ready."
-    check_releases_page CHANGELOG.md pages/releases.html "$VER_STRING" || fail "pages/releases.html is not ready."
     check_claude_files || fail ".claude/ check failed."
     pass "No tracked or staged .claude/ files."
 
@@ -665,18 +647,29 @@ do_local_gates() {
 # Step: commit pipeline changes
 # -----------------------------------------------------------------------
 
+plan_release_metadata() {
+    local proposed status
+    status=$(git status --porcelain -- "${RELEASE_METADATA_FILES[@]}") || return 1
+    [ -z "$status" ] || fail "Commit the release notes and release page before preparing the date."
+    proposed=$(release_metadata plan . "$VER_STRING") || fail "Release metadata is not ready."
+    if [ -n "$proposed" ] && $ON_MASTER; then
+        fail "Start from a release branch to date the release notes in a PR."
+    fi
+    printf '%s' "$proposed"
+}
+
 do_commit_pipeline_changes() {
     step_header "Commit pipeline-generated changes"
 
-    local status
+    local release_date="${1:-}" status
     status=$(git status --porcelain)
-    if [ -z "$status" ]; then
+    if [ -z "$status" ] && [ -z "$release_date" ]; then
         pass "Working tree is clean -- nothing to commit."
         return 0
     fi
 
     local unexpected="" to_commit="" line file known found
-    while IFS= read -r line; do
+    while IFS= read -r line && [ -n "$line" ]; do
         file="${line:3}"
         found=false
         for known in $PIPELINE_FILES; do
@@ -697,14 +690,26 @@ do_commit_pipeline_changes() {
   Only pipeline-generated files ($PIPELINE_FILES) are auto-committed."
     fi
 
-    echo "  Modified by pipeline:"
-    for f in $to_commit; do echo "    $f"; done
+    if [ -n "$to_commit" ]; then
+        echo "  Modified by pipeline:"
+        for f in $to_commit; do echo "    $f"; done
+    fi
+    if [ -n "$release_date" ]; then
+        echo "  Set the $VER_STRING release date to $release_date in ${RELEASE_METADATA_FILES[*]}."
+    fi
 
     confirm "Commit these files?"
-    # shellcheck disable=SC2086
-    run_cmd git add $to_commit
+    if [ -n "$release_date" ]; then
+        release_metadata stamp . "$VER_STRING" --date "$release_date" \
+            || fail "Could not set the release date."
+        run_cmd git add -- "${RELEASE_METADATA_FILES[@]}"
+    fi
+    if [ -n "$to_commit" ]; then
+        # shellcheck disable=SC2086
+        run_cmd git add -- $to_commit
+    fi
     check_claude_files || fail ".claude/ files are staged."
-    run_cmd git commit -m "sync manifests, badges, and sizes for $VER_STRING"
+    run_cmd git commit -m "prepare release metadata for $VER_STRING"
     if has_ai_attribution HEAD; then
         fail "The pipeline commit carries a co-author or 'Generated with' line
   (a commit hook added it).  Release commits carry the maintainer alone.
@@ -768,13 +773,15 @@ do_push_branch() {
                     run_cmd git commit --no-edit
                     pass "Auto-resolved pipeline file conflicts."
                 else
-                    fail "Merge conflict in non-pipeline files. Resolve manually and re-run."
+                    fail "Merge conflict in files that require review. Resolve manually and re-run."
                 fi
             else
                 pass "Merged origin/master into $BRANCH."
             fi
         fi
     fi
+
+    release_metadata check . "$VER_STRING" || fail "Release metadata is invalid after syncing with origin/master."
 
     if git rev-parse --verify "origin/$BRANCH" >/dev/null 2>&1; then
         local ahead
@@ -822,6 +829,8 @@ do_open_pr() {
 # "name<TAB>pass|skip|pending|fail", and ci_verdict judges those lines
 # against tools/release-required-checks.txt.
 # -----------------------------------------------------------------------
+# Fuzz budget (seconds per harness) that credits the release gate.
+RELEASE_FUZZ_MIN=1800
 REQUIRED_CHECKS_FILE="${RELEASE_REQUIRED_CHECKS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-required-checks.txt}"
 # CodeQL default setup and branch protection (read-only check; same list).
 GH_SETTINGS_CHECK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh-settings-check.sh"
@@ -1020,12 +1029,12 @@ do_candidate_checkout() {
     done
 
     verify_tree_version "$WT" "$VER_STRING" \
-        || fail "The pinned commit's version, manifests or changelog do not match $VER_STRING."
+        || fail "The pinned commit's version, manifests or release metadata do not match $VER_STRING."
     if has_ai_attribution "$PINNED_SHA"; then
         fail "Pinned commit $PINNED_SHA carries a co-author or 'Generated with' line.
   Release commits carry the maintainer alone; it cannot be tagged."
     fi
-    pass "Pinned commit $PINNED_SHA: xelp.h, manifests and CHANGELOG are $VER_STRING."
+    pass "Pinned commit $PINNED_SHA: xelp.h, manifests and release metadata are $VER_STRING."
 }
 
 # CI on the pinned commit (master push).  Required: a timeout fails.
@@ -1062,8 +1071,10 @@ do_verify_candidate() {
     fi
 
     require_docker
-    local rec t0 fuzz_cc
+    local rec t0 fuzz_cc fuzz_time
     rec="$STATE_DIR/candidate-$VER_STRING.txt"
+    fuzz_time="${FUZZ_RELEASE_TIME:-$RELEASE_FUZZ_MIN}"
+    case "$fuzz_time" in ''|*[!0-9]*) fail "FUZZ_RELEASE_TIME must be a whole number of seconds (got '$fuzz_time')." ;; esac
     fuzz_cc="${FUZZ_CC:-/usr/local/opt/llvm/bin/clang}"
     {
         echo "xelp $VER_STRING release candidate"
@@ -1095,15 +1106,23 @@ do_verify_candidate() {
     echo "crossbuild: pass $((SECONDS - t0))s (sizes-$VER_STRING.csv)" >> "$rec"
 
     t0=$SECONDS
-    ( cd "$WT" && run_cmd make fuzz-release FUZZ_CC="$fuzz_cc" ) \
+    ( cd "$WT" && run_cmd make fuzz-release FUZZ_CC="$fuzz_cc" FUZZ_RELEASE_TIME="$fuzz_time" ) \
         || fail "make fuzz-release failed on the pinned commit (logs: $WT/build/fuzz/).
   Resolve the crash, add a regression, and release a new candidate."
-    echo "fuzz_release: pass $((SECONDS - t0))s FUZZ_RELEASE_TIME=${FUZZ_RELEASE_TIME:-1800} per harness" >> "$rec"
+    echo "fuzz_release: pass $((SECONDS - t0))s FUZZ_RELEASE_TIME=$fuzz_time per harness" >> "$rec"
 
     if [ -n "$(git -C "$WT" status --porcelain)" ]; then
         git -C "$WT" status --short
         fail "The gates modified tracked files in the pinned checkout."
     fi
+    # A shorter fuzz run is fine for development, but never credits the
+    # release gate: verified_sha is recorded only with the full budget.
+    if [ "$fuzz_time" -lt "$RELEASE_FUZZ_MIN" ]; then
+        echo "release_gate: NOT CREDITED (fuzz ${fuzz_time}s per harness < ${RELEASE_FUZZ_MIN}s)" >> "$rec"
+        fail "Gates passed, but fuzz ran ${fuzz_time}s per harness; the release needs ${RELEASE_FUZZ_MIN}s.
+  Not recorded as verified. Re-run without FUZZ_RELEASE_TIME to credit the release gate."
+    fi
+    echo "release_gate: credited" >> "$rec"
     state_set verified_sha "$PINNED_SHA"
     pass "Candidate gates passed. Record: $rec"
 }
@@ -1114,11 +1133,21 @@ do_hardware_confirm() {
         pass "Hardware checks already recorded for $PINNED_SHA."
         return 0
     fi
+    local rec="$STATE_DIR/candidate-$VER_STRING.txt"
     echo "  Candidate: $PINNED_SHA"
     echo "  README transcripts; ESP32-S3 interleaved USB + BLE, overflow recovery,"
     echo "  reconnect, 'stream on'; ESP-IDF example; Arduino serial on AVR and"
     echo "  RP2040; Pico SDK example on a Pico."
-    confirm "Hardware checks done and recorded against $PINNED_SHA?"
+    # The answer is written to the candidate record either way, so the
+    # release says plainly whether hardware ran; nothing is credited silently.
+    if ask_yn "Hardware checks done against $PINNED_SHA?"; then
+        echo "hardware: done (maintainer confirmed) $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$rec"
+    elif ask_yn "Release $PINNED_SHA without hardware checks (recorded as waived)?"; then
+        echo "hardware: WAIVED by maintainer $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$rec"
+    else
+        echo "  Aborted by user. Re-run to continue from this step."
+        exit 1
+    fi
     state_set hardware_sha "$PINNED_SHA"
 }
 
@@ -1202,13 +1231,9 @@ offer_rerun_failed() {
 }
 
 release_notes_file() {
-    local out="build/release/notes-$VER_STRING.md" src="${WT:-.}/CHANGELOG.md"
+    local out="build/release/notes-$VER_STRING.md"
     mkdir -p build/release
-    awk -v ver="$VER_STRING" \
-        'index($0, "## [" ver "]") == 1 { found=1; next }
-         found && /^## \[/ { exit }
-         found { print }' "$src" > "$out"
-    [ -n "$(tr -d '[:space:]' < "$out")" ] || return 1
+    release_metadata notes "${WT:-.}" "$VER_STRING" > "$out" || return 1
     echo "$out"
 }
 
@@ -1476,14 +1501,15 @@ if [ -z "$PINNED_SHA" ]; then
         echo "  PR #$PR_NUM is already merged; pinning its merge commit."
         ON_MASTER=false
     else
+        release_date=$(plan_release_metadata) || exit 1
         do_sync_manifests
         do_update_badges
-        if [ "$(state_get gated_head)" = "$(git rev-parse HEAD)" ] && [ -z "$(git status --porcelain)" ]; then
+        if [ -z "$release_date" ] && [ "$(state_get gated_head)" = "$(git rev-parse HEAD)" ] && [ -z "$(git status --porcelain)" ]; then
             step_header "Local gates"
             pass "Local gates already passed for HEAD $(git rev-parse --short HEAD) (recorded); not repeating."
         else
             do_local_gates
-            do_commit_pipeline_changes
+            do_commit_pipeline_changes "$release_date"
             state_set gated_head "$(git rev-parse HEAD)"
         fi
         do_check_git
@@ -1499,17 +1525,11 @@ fi
 do_candidate_checkout
 do_wait_commit_ci
 
-read -r TAG_ST _ _ <<EOF
-$(tag_state "$VER_TAG" "$PINNED_SHA")
-EOF
-if [ "$TAG_ST" = "remote" ]; then
-    echo ""
-    echo "  Tag $VER_TAG is already on origin at the pinned commit: candidate gates"
-    echo "  ran before it was pushed; continuing with the release."
-else
-    do_verify_candidate
-    do_hardware_confirm
-fi
+# Always, even when the tag is already on origin: each step skips only on
+# its own record for this SHA, so a tag pushed without the gates (by hand,
+# or after lost state) still has to earn them before the release continues.
+do_verify_candidate
+do_hardware_confirm
 do_tag
 do_wait_release
 REG_RC=0

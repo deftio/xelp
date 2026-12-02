@@ -28,9 +28,9 @@ ENTER, no prompt, no line buffer. Good for:
 #define XELP_ENABLE_KEY   1
 ```
 
-Representative size: **~550 bytes** on ARM Thumb, **~900 bytes** on AVR.
+Representative size: **~420 bytes** on ARM Thumb, **~810 bytes** on AVR.
 
-### CLI (~3-5 KB)
+### CLI (~3-5.5 KB)
 
 Line-buffered command prompt with line editing, cursor movement, multi-byte
 ANSI key recognition, command dispatch, tokenizer, scripting, and help.
@@ -44,9 +44,9 @@ This is the typical interactive configuration.
 #define XELP_ENABLE_HELP       1
 ```
 
-Representative size: **~2600 bytes** on ARM Thumb, **~4200 bytes** on AVR.
+Representative size: **~3050 bytes** on ARM Thumb, **~5450 bytes** on AVR.
 
-### Full (~3-5 KB)
+### Full (~3-8 KB)
 
 Everything in CLI plus THR (pass-through) mode, which forwards all
 keystrokes to another peripheral -- a modem, radio module, or debug port.
@@ -59,7 +59,9 @@ Adds ~50-125 bytes over CLI.
 
 Or equivalently, add `XELP_ENABLE_THR` to the CLI profile.
 
-Representative size: **~2650 bytes** on ARM Thumb, **~4250 bytes** on AVR.
+Representative size: **~3100 bytes** on ARM Thumb, **~5550 bytes** on AVR.
+With every option on (argv, number output and history, the published
+FULL column) it is **~4400 bytes** on ARM Thumb and **~7700 bytes** on AVR.
 
 Every flag is independent -- mix and match. For example, you can enable CLI
 without KEY, or KEY without HELP.

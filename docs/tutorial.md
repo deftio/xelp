@@ -214,9 +214,9 @@ Register with `XELP_SET_FN_KEY(cli, key_commands)`.
 The default mode keys are below. They are configurable in `xelpcfg.h` or
 `xelp_ovr.h`.
 
-- **ESC** switches to KEY mode
-- **CTRL-P** switches to CLI mode
-- **CTRL-T** switches to THR (pass-through) mode
+- **ESC** switches to KEY mode (needs a key table or a default key handler)
+- **CTRL-P** switches to CLI mode (always, even with no command table)
+- **CTRL-T** switches to THR (pass-through) mode (needs a pass-through function)
 
 ## 5. Scripting
 

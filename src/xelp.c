@@ -1115,7 +1115,9 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 #endif
 #ifdef XELP_ENABLE_KEY
 				case XELPKEY_KEY:
-					ths->mCurMode = (ths->mpKeyModeFuncs) ? XELP_MODE_KEY : i;
+					/* a key table or a default key handler enables KEY
+					   mode, matching what XelpExecKC dispatches to */
+					ths->mCurMode = (ths->mpKeyModeFuncs || ths->mpfDefKey) ? XELP_MODE_KEY : i;
 					break;
 #endif
 #ifdef XELP_ENABLE_THR

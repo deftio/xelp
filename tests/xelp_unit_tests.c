@@ -6326,6 +6326,25 @@ XELPRESULT test_CtrlPWithoutTable(void) {
 }
 #endif
 
+#ifdef XELP_ENABLE_KEY
+/* ESC enters KEY mode with a key table or with only a default key handler
+   (what XelpExecKC dispatches to), and is ignored with neither. */
+XELPRESULT test_KeyModeDefaultOnly(void) {
+    XELP x;
+    XelpInit(&x, "key-default");
+    XELP_SET_FN_OUT(x, dummyOut);
+    XelpParseKey(&x, XELPKEY_KEY);
+    T_EXPECT(x.mCurMode == XELP_MODE_CLI, "ESC ignored with no key table and no default handler");
+    XELP_SET_FN_DEF_KEY(x, defKeyHandler);
+    XelpParseKey(&x, XELPKEY_KEY);
+    T_EXPECT(x.mCurMode == XELP_MODE_KEY, "ESC enters KEY mode with only a default key handler");
+    gDefKeyVal = 0;
+    XelpParseKey(&x, 'q');
+    T_EXPECT(gDefKeyVal == 'q' && XELP_R0(x) == XELP_W_WARN, "the default key handler gets the key");
+    return XELP_S_OK;
+}
+#endif
+
 XELPRESULT test_DiscardInput(void) {
     XELP x;
     TPort out;
@@ -6665,6 +6684,9 @@ int run_tests() {
     JumpBug_RunUnit(test_OverlongLine,"OverlongLine");
 #ifdef XELP_ENABLE_KEY
     JumpBug_RunUnit(test_CtrlPWithoutTable,"CtrlPWithoutTable");
+#endif
+#ifdef XELP_ENABLE_KEY
+    JumpBug_RunUnit(test_KeyModeDefaultOnly,"KeyModeDefaultOnly");
 #endif
 #if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
     JumpBug_RunUnit(test_HistoryWrapAnyDepth,"HistoryWrapAnyDepth");

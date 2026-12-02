@@ -9,8 +9,11 @@
  * glued to part of another.
  *
  * Producer side (BLE task), every call under the lock:
- *   onConnect()       - marks the link connected.
- *   onData(bytes, n)  - a whole receive chunk fits, or it is dropped whole.
+ *   onConnect()       - marks the link connected; the session starts on a
+ *                       clean line.
+ *   onData(bytes, n)  - while disconnected, the chunk is ignored: input that
+ *                       arrives outside a session never reaches xelp.
+ *                       Otherwise a whole chunk fits, or it is dropped whole.
  *                       A drop marks input lost and clears what is queued.
  *   onDisconnect()    - marks the link disconnected, drops queued bytes and
  *                       marks a session reset.
@@ -50,12 +53,15 @@ public:
     {
         Lock::lock();
         m_conn = true;
+        m_skip = false;
+        m_skipCR = false;
         Lock::unlock();
     }
 
     void onData(const uint8_t* d, int n)
     {
         Lock::lock();
+        if (!m_conn) { Lock::unlock(); return; }   /* no session: never dispatched */
         int i = 0;
         /* still skipping the rest of a damaged command: drop through its line end */
         while (m_skip && i < n) {

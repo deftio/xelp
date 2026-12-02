@@ -4,6 +4,11 @@
 # Runs inside the xelp-crossbuild docker image to get ARM Cortex-M0
 # (Thumb) sizes. Falls back to host gcc (x86-64) if docker is unavailable.
 #
+# Every XELP_ENABLE_* flag is #undef'd first and only the listed ones are
+# turned back on, so a row measures exactly the features it names.  These
+# are Cortex-M0 (-mcpu=cortex-m0) figures; the published tables come from
+# tools/crossbuild.sh (plain -mthumb) and differ by a few percent.
+#
 # Usage:
 #   ./dev/size_profiles.sh          (from repo root)
 #   make sizes                      (if wired into Makefile)
@@ -28,8 +33,11 @@ fi
 # Args: label flag [flag ...]
 build() {
     local label="$1"; shift
-    local ovrdir="/tmp/xelp_sizes_$$"
-    mkdir -p "$ovrdir"
+    # A fresh directory per row: Docker Desktop's file sharing can serve a
+    # cached copy of a header rewritten at the same path, which made rows
+    # repeat the previous row's ARM size.
+    local ovrdir
+    ovrdir=$(mktemp -d "${TMPDIR:-/tmp}/xelp_sizes.XXXXXX")
     local ovr="$ovrdir/$OVR_NAME"
 
     # Undef all feature flags so #ifndef guards in xelpcfg.h don't shadow
@@ -42,6 +50,7 @@ build() {
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_HELP
 #undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_NUMOUT
 HEADER
 
     for flag in "$@"; do
@@ -49,7 +58,7 @@ HEADER
     done
 
     local sz_arm="" sz_host=""
-    local obj="/tmp/xelp_size_$$.o"
+    local obj="$ovrdir/xelp.o"
 
     if [ $USE_DOCKER -eq 1 ]; then
         sz_arm=$(docker run --rm --platform linux/amd64 \
@@ -60,14 +69,16 @@ HEADER
                     -I/work/src -I/ovr -DXELP_CONFIG_OVERRIDE \
                     /work/src/xelp.c -o /tmp/out.o 2>/dev/null && \
                 arm-none-eabi-size /tmp/out.o | awk 'NR==2{print \$1}'
-            " 2>/dev/null)
+            " 2>/dev/null) || sz_arm=""
+        [ -n "$sz_arm" ] || sz_arm="FAIL"
     fi
 
     # Host gcc (always available, provides x86-64 or aarch64 baseline)
-    gcc -Os -c -I"$REPO_ROOT/src" -I"$ovrdir" -DXELP_CONFIG_OVERRIDE \
-        "$REPO_ROOT/src/xelp.c" -o "$obj" 2>/dev/null
-    sz_host=$(size "$obj" 2>/dev/null | awk 'NR==2{print $1}')
-    rm -f "$obj"
+    if gcc -Os -c -I"$REPO_ROOT/src" -I"$ovrdir" -DXELP_CONFIG_OVERRIDE \
+            "$REPO_ROOT/src/xelp.c" -o "$obj" 2>/dev/null; then
+        sz_host=$(size "$obj" 2>/dev/null | awk 'NR==2{print $1}')
+    fi
+    [ -n "$sz_host" ] || sz_host="FAIL"
 
     if [ $USE_DOCKER -eq 1 ]; then
         printf "%6s  %6s  %s\n" "${sz_arm:---}" "${sz_host:---}" "$label"
@@ -94,18 +105,21 @@ else
     printf "%6s  %s\n" "------" "-------"
 fi
 
-build "1.  KEY only"                  XELP_ENABLE_KEY
-build "2.  CLI only"                  XELP_ENABLE_CLI
-build "3.  CLI + help"                XELP_ENABLE_CLI XELP_ENABLE_HELP
-build "4.  CLI + key"                 XELP_ENABLE_CLI XELP_ENABLE_KEY
-build "5.  CLI + help + key"          XELP_ENABLE_CLI XELP_ENABLE_HELP XELP_ENABLE_KEY
-build "6.  CLI + help + key + thru"   XELP_ENABLE_CLI XELP_ENABLE_HELP XELP_ENABLE_KEY XELP_ENABLE_THR
-build "7.  CLI + line edit"           XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT
-build "8.  CLI + LE + help"           XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP
-build "9.  CLI + LE + help + key"     XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP XELP_ENABLE_KEY
-build "10. Full"                      XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP XELP_ENABLE_KEY XELP_ENABLE_THR
-build "11. Full + argv"               XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP XELP_ENABLE_KEY XELP_ENABLE_THR XELP_ENABLE_ARGV
-build "12. Full + history"            XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP XELP_ENABLE_KEY XELP_ENABLE_THR XELP_ENABLE_HISTORY
-build "13. Full + argv + history"     XELP_ENABLE_CLI XELP_ENABLE_LINE_EDIT XELP_ENABLE_HELP XELP_ENABLE_KEY XELP_ENABLE_THR XELP_ENABLE_ARGV XELP_ENABLE_HISTORY
+C=XELP_ENABLE_CLI; LE=XELP_ENABLE_LINE_EDIT; H=XELP_ENABLE_HELP
+K=XELP_ENABLE_KEY; T=XELP_ENABLE_THR; A=XELP_ENABLE_ARGV
+N=XELP_ENABLE_NUMOUT; HI=XELP_ENABLE_HISTORY
 
+build "1.  KEY only"                  $K
+build "2.  CLI only"                  $C
+build "3.  CLI + help"                $C $H
+build "4.  CLI + key"                 $C $K
+build "5.  CLI + help + key"          $C $H $K
+build "6.  CLI + help + key + thru"   $C $H $K $T
+build "7.  CLI + line edit"           $C $LE
+build "8.  CLI + LE + help"           $C $LE $H
+build "9.  CLI + LE + help + key"     $C $LE $H $K
+build "10. + thru"                    $C $LE $H $K $T
+build "11. + argv"                    $C $LE $H $K $T $A
+build "12. + number output"           $C $LE $H $K $T $A $N
+build "13. + history (everything)"    $C $LE $H $K $T $A $N $HI
 echo ""

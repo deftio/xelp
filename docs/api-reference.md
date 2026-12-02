@@ -197,7 +197,8 @@ both BS (0x08) and DEL (0x7F) erase the last character.
 
 A typed line longer than the buffer (`XELP_CMDBUFSZ - 1` characters) is discarded at ENTER, never run as its truncated prefix: R0 is set to `XELP_E_CMDBUFFULL` and the line is not saved to history. Characters that do not fit are not echoed. CTRL-P
 always returns to CLI mode when CLI is compiled in, with or without a
-command table.
+command table. ESC enters KEY mode when a key table or a default key handler is
+set, and CTRL-T enters THR mode when a pass-through function is set.
 
 All calls on one instance must come from one owner (a task or a main
 loop). Bytes received in an interrupt or another task are handed to the

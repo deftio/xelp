@@ -220,26 +220,28 @@ under 12 KB.</p>
 <table>
 <thead><tr><th>CPU</th><th style="text-align:right">Width</th><th>Compiler</th><th style="text-align:right">KEY (bytes)</th><th style="text-align:right">CLI (bytes)</th><th style="text-align:right">FULL (bytes)</th></tr></thead>
 <tbody>
-<tr><td>AVR (ATtiny85)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">990</td><td style="text-align:right">4302</td><td style="text-align:right">5731</td></tr>
-<tr><td>AVR (ATmega328P)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">998</td><td style="text-align:right">4402</td><td style="text-align:right">5859</td></tr>
-<tr><td>Z80</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1969</td><td style="text-align:right">7378</td><td style="text-align:right">9657</td></tr>
-<tr><td>6800 (HC08)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">2095</td><td style="text-align:right">8648</td><td style="text-align:right">11535</td></tr>
-<tr><td>MSP430</td><td style="text-align:right">16</td><td>msp430-gcc</td><td style="text-align:right">782</td><td style="text-align:right">3532</td><td style="text-align:right">4700</td></tr>
-<tr><td>68HC11</td><td style="text-align:right">16</td><td>m68hc11-gcc</td><td style="text-align:right">2169</td><td style="text-align:right">6918</td><td style="text-align:right">10267</td></tr>
-<tr><td>ARM Thumb</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">600</td><td style="text-align:right">2630</td><td style="text-align:right">3587</td></tr>
-<tr><td>Xtensa LX7 (ESP32-S3)</td><td style="text-align:right">32</td><td>xtensa-esp-elf-gcc</td><td style="text-align:right">620</td><td style="text-align:right">2652</td><td style="text-align:right">3645</td></tr>
-<tr><td>m68k</td><td style="text-align:right">32</td><td>m68k-linux-gnu-gcc</td><td style="text-align:right">746</td><td style="text-align:right">3372</td><td style="text-align:right">4523</td></tr>
-<tr><td>RISC-V (rv32)</td><td style="text-align:right">32</td><td>riscv64-unknown-elf-gcc</td><td style="text-align:right">746</td><td style="text-align:right">3140</td><td style="text-align:right">4250</td></tr>
-<tr><td>Xtensa LX106 (ESP8266)</td><td style="text-align:right">32</td><td>xtensa-lx106-elf-gcc</td><td style="text-align:right">747</td><td style="text-align:right">3003</td><td style="text-align:right">4060</td></tr>
-<tr><td>ARM32</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">1008</td><td style="text-align:right">4006</td><td style="text-align:right">5427</td></tr>
-<tr><td>x86-32</td><td style="text-align:right">32</td><td>GCC</td><td style="text-align:right">1099</td><td style="text-align:right">4985</td><td style="text-align:right">6341</td></tr>
-<tr><td>MIPS32</td><td style="text-align:right">32</td><td>mipsel-linux-gnu-gcc</td><td style="text-align:right">1312</td><td style="text-align:right">5288</td><td style="text-align:right">6816</td></tr>
-<tr><td>PowerPC</td><td style="text-align:right">32</td><td>powerpc-linux-gnu-gcc</td><td style="text-align:right">1536</td><td style="text-align:right">6146</td><td style="text-align:right">7927</td></tr>
-<tr><td>RISC-V (rv64)</td><td style="text-align:right">64</td><td>riscv64-linux-gnu-gcc</td><td style="text-align:right">780</td><td style="text-align:right">3594</td><td style="text-align:right">4752</td></tr>
-<tr><td>x86-64</td><td style="text-align:right">64</td><td>Clang</td><td style="text-align:right">1069</td><td style="text-align:right">5355</td><td style="text-align:right">7201</td></tr>
-<tr><td>x86-64</td><td style="text-align:right">64</td><td>GCC</td><td style="text-align:right">1084</td><td style="text-align:right">5183</td><td style="text-align:right">6537</td></tr>
-<tr><td>AArch64 (ARM64)</td><td style="text-align:right">64</td><td>aarch64-linux-gnu-gcc</td><td style="text-align:right">1336</td><td style="text-align:right">5626</td><td style="text-align:right">7099</td></tr>
-<tr><td>MIPS64</td><td style="text-align:right">64</td><td>mips64el-linux-gnuabi64-gcc</td><td style="text-align:right">1376</td><td style="text-align:right">5928</td><td style="text-align:right">7744</td></tr>
+<tr><td>AVR (ATtiny85)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">812</td><td style="text-align:right">5289</td><td style="text-align:right">7485</td></tr>
+<tr><td>AVR (ATmega328P)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">814</td><td style="text-align:right">5447</td><td style="text-align:right">7681</td></tr>
+<tr><td>Z80</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1516</td><td style="text-align:right">9080</td><td style="text-align:right">12855</td></tr>
+<tr><td>6502</td><td style="text-align:right">8</td><td>cc65</td><td style="text-align:right">1613</td><td style="text-align:right">8626</td><td style="text-align:right">12644</td></tr>
+<tr><td>6800 (HC08)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1726</td><td style="text-align:right">10774</td><td style="text-align:right">14842</td></tr>
+<tr><td>MCS-51 (8051)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">2050</td><td style="text-align:right">12401</td><td style="text-align:right">17296</td></tr>
+<tr><td>MSP430</td><td style="text-align:right">16</td><td>msp430-gcc</td><td style="text-align:right">588</td><td style="text-align:right">4534</td><td style="text-align:right">6278</td></tr>
+<tr><td>68HC11</td><td style="text-align:right">16</td><td>m68hc11-gcc</td><td style="text-align:right">1612</td><td style="text-align:right">8284</td><td style="text-align:right">12605</td></tr>
+<tr><td>Xtensa LX7 (ESP32-S3)</td><td style="text-align:right">32</td><td>xtensa-esp-elf-gcc</td><td style="text-align:right">444</td><td style="text-align:right">3187</td><td style="text-align:right">4562</td></tr>
+<tr><td>ARM Thumb</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">466</td><td style="text-align:right">3189</td><td style="text-align:right">4578</td></tr>
+<tr><td>Xtensa LX106 (ESP8266)</td><td style="text-align:right">32</td><td>xtensa-lx106-elf-gcc</td><td style="text-align:right">533</td><td style="text-align:right">3576</td><td style="text-align:right">5075</td></tr>
+<tr><td>m68k</td><td style="text-align:right">32</td><td>m68k-linux-gnu-gcc</td><td style="text-align:right">566</td><td style="text-align:right">4043</td><td style="text-align:right">5654</td></tr>
+<tr><td>RISC-V (rv32)</td><td style="text-align:right">32</td><td>riscv64-unknown-elf-gcc</td><td style="text-align:right">580</td><td style="text-align:right">3710</td><td style="text-align:right">5330</td></tr>
+<tr><td>ARM32</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">840</td><td style="text-align:right">4817</td><td style="text-align:right">6746</td></tr>
+<tr><td>x86-32</td><td style="text-align:right">32</td><td>GCC</td><td style="text-align:right">903</td><td style="text-align:right">5878</td><td style="text-align:right">7895</td></tr>
+<tr><td>MIPS32</td><td style="text-align:right">32</td><td>mipsel-linux-gnu-gcc</td><td style="text-align:right">1056</td><td style="text-align:right">6208</td><td style="text-align:right">8408</td></tr>
+<tr><td>PowerPC</td><td style="text-align:right">32</td><td>powerpc-linux-gnu-gcc</td><td style="text-align:right">1284</td><td style="text-align:right">7261</td><td style="text-align:right">9746</td></tr>
+<tr><td>RISC-V (rv64)</td><td style="text-align:right">64</td><td>riscv64-linux-gnu-gcc</td><td style="text-align:right">574</td><td style="text-align:right">4224</td><td style="text-align:right">5992</td></tr>
+<tr><td>x86-64</td><td style="text-align:right">64</td><td>GCC</td><td style="text-align:right">890</td><td style="text-align:right">6150</td><td style="text-align:right">8360</td></tr>
+<tr><td>x86-64</td><td style="text-align:right">64</td><td>Clang</td><td style="text-align:right">899</td><td style="text-align:right">6671</td><td style="text-align:right">9419</td></tr>
+<tr><td>MIPS64</td><td style="text-align:right">64</td><td>mips64el-linux-gnuabi64-gcc</td><td style="text-align:right">1120</td><td style="text-align:right">7088</td><td style="text-align:right">9784</td></tr>
+<tr><td>AArch64 (ARM64)</td><td style="text-align:right">64</td><td>aarch64-linux-gnu-gcc</td><td style="text-align:right">1132</td><td style="text-align:right">6593</td><td style="text-align:right">8910</td></tr>
 </tbody>
 </table>
 <!-- Build Size Table -->
@@ -260,7 +262,7 @@ make fuzz         # fuzz testing with libFuzzer (requires clang)
 make clean-all    # remove all build artifacts
 </code></pre>
 
-<p>61 test units, 2414 test cases, 100% line coverage of <code>xelp.c</code>.</p>
+<p>64 test units, 2428 test cases, 100% line coverage of <code>xelp.c</code>.</p>
 
 <h2>Documentation</h2>
 

@@ -42,38 +42,43 @@ bash tools/make_release.sh --release-local
 
 1. Bump `XELP_VERSION` in `src/xelp.h` (single source of truth).
 2. In `CHANGELOG.md`, move the `[Unreleased]` items under
-   `## [X.Y.Z] - YYYY-MM-DD`. The heading is required and must carry a date.
-3. Give the `pages/releases.html` entry the same date: `<h2>vX.Y.Z (YYYY-MM-DD)</h2>`.
+   `## [X.Y.Z] - unreleased` and finish the notes for that version.
+3. Add `<h2>vX.Y.Z (unreleased)</h2>` with the release summary to `pages/releases.html`.
 4. Check the GitHub settings CI depends on: `make gh-settings`.
 5. Commit those changes on your working branch.
 
 The script syncs `library.json`, `library.properties`, `idf_component.yml`,
-the badges and the size tables itself.
+the badges and the size tables. It proposes today's UTC date for the two
+release headings and sets it when you approve the preparation commit. If a
+heading already has a date, the script preserves it and fills in the other
+heading. Two existing dates must agree. Resolve any merge conflict in either
+release file before resuming.
 
 ## What the script does
 
 | Stage | What happens | Confirmation |
 |-------|--------------|--------------|
 | Extract version | `extract_version.c` reads `XELP_VERSION` via the preprocessor | No |
-| Preflight | gh account, `git user.name` and origin owner are all `deftio`; GitHub settings (`tools/gh-settings-check.sh`: CodeQL default setup off, branch protection requires exactly the jobs in `tools/release-required-checks.txt`); `## [X.Y.Z] - YYYY-MM-DD` changelog heading and a matching `<h2>vX.Y.Z (YYYY-MM-DD)</h2>` entry in `pages/releases.html`; no tracked or staged `.claude/` files and `.claude/` ignored; tag state; published versions (below) | No |
+| Preflight | gh account, `git user.name` and origin owner are all `deftio`. Check GitHub settings, `.claude/`, tag state and published versions. For a new candidate, check for committed version headings and nonempty changelog notes before the local gates. | No |
 | Sync + badges | Manifests and README/pages badges set to X.Y.Z | No |
 | Local gates | `make check` (gh-settings, validate, arduino, sdk-examples, m0-check, codeql), then `bash tools/crossbuild.sh` and `update_sizes.sh`. No skip path. | No |
-| Pipeline commit | Commits only the pipeline files; stops if the commit carries a co-author or "Generated with" line (e.g. from a hook) | Yes |
+| Pipeline commit | Sets the same release date in the changelog and release page, and commits the generated changes. Stops if a hook adds a co-author or "Generated with" line. | Yes |
 | Push, PR | Pushes the branch, opens "Release X.Y.Z" | Yes |
 | PR CI | Polls `gh pr checks`. Required: a failure or timeout stops the script. | No |
 | Squash-merge | `gh pr merge --squash` with an explicit subject and body, so no branch-commit trailers are collected | Yes |
 | Pin | Records the PR's merge commit as the **pinned release commit** | No |
-| Candidate checkout | `git worktree` of exactly the pinned SHA in `build/release/wt-X.Y.Z`; verifies `xelp.h`, manifests, changelog, that it is on `origin/master`, and that its message has no attribution lines | No |
+| Candidate checkout | `git worktree` of exactly the pinned SHA in `build/release/wt-X.Y.Z`. Checks `xelp.h`, manifests, matching dated release headings, nonempty changelog notes, ancestry on `origin/master`, and commit attribution. The tag workflow uses the same date and notes check. | No |
 | Commit CI | Check runs on the pinned SHA must all pass. Timeout fails. | No |
-| Candidate gates | In the clean checkout: `make check`, cross-build, `make fuzz-release` (30 min per harness). Recorded in `candidate-X.Y.Z.txt`. | No |
-| Hardware | You confirm the hardware checks were run on the pinned SHA | Yes |
+| Candidate gates | In the clean checkout: `make check`, cross-build, `make fuzz-release` (30 min per harness). Recorded in `candidate-X.Y.Z.txt`. A shorter `FUZZ_RELEASE_TIME` runs the gates for development but is never credited: `verified_sha` is recorded only with the full 1800 s. Runs even when the tag is already on origin, unless this SHA is already recorded. | No |
+| Hardware | You answer whether the hardware checks ran on the pinned SHA. If not, you can waive them explicitly; either answer is written to `candidate-X.Y.Z.txt` (`hardware: done` or `hardware: WAIVED`). | Yes |
 | Tag | `vX.Y.Z` on the pinned SHA, pushed. **Point of no return:** Arduino Library Manager reads tags directly. | Yes |
 | GitHub Release | Waits for `release.yml`. On failure prints the failed log and offers `gh run rerun --failed`. | Yes, for rerun |
 | Registries | PlatformIO, ESP-IDF and Arduino Library Manager, each checked separately | Yes, for rerun/publish |
 | Done | Runs `check_published_versions.sh` and reports every registry | No |
 
-If you start on `master` with no release PR, the PR stages are skipped and
-the script pins `origin/master` after you confirm.
+If you start on `master` with no release PR, both headings must already be
+dated. The PR stages are skipped and the script pins `origin/master` after you
+confirm.
 
 ## Resume state
 

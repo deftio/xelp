@@ -22,6 +22,7 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 - **Built-in `help`.** The core answers `help` (`XELP_HELP_CMD`) when the table has no entry of that name. `#undef XELP_HELP_CMD` restores the old behavior.
 - **An overlong typed line is discarded, not truncated.** A line longer than the buffer used to run as its first `XELP_CMDBUFSZ - 1` characters. It is now dropped at ENTER: R0 is `XELP_E_CMDBUFFULL`, nothing is dispatched, the line is not saved to history, and the characters that did not fit are not echoed.
 - **CTRL-P always reaches CLI.** It used to be ignored when no CLI table was set, which could leave a console with only a default handler stuck in KEY mode.
+- **ESC enters KEY mode with only a default key handler.** It used to need a key table, although `XelpExecKC` already dispatched to a default key handler without one.
 - **C++ wrapper split and rebuilt.** The portable wrapper is `XelpCLI` in `XelpCLI.h` (pure C++11, includes only `xelp.h`). The Arduino layer is `XelpArduino` in `XelpArduino.h` (an Arduino `Print` bound to a `Stream`, with `begin()` and `poll()`). `begin(about, fn)` on the portable wrapper is now `init(about, fn)`, and it fully resets the console. `commands({...})`, `keyCommands({...})`, `XELP_MAX_CLI_CMDS`, `XELP_MAX_KEY_CMDS`, `setCommands()` and `argInt()` are removed; commands are plain functions bound with `cmd<&fn>`. `onUnknown` receives the raw line and returns `XELPRESULT`; with no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`.
 
 ### Added
@@ -42,7 +43,7 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 - **#22** - `help` had to be written by every application; it is built in.
 - **#23** - the 16-command and 8-key caps came from the wrapper copying tables; there is no copy and no cap.
 - **#24** - the wrapper's output stream and unknown-command hook were static, so they were shared by every instance; everything is per instance.
-- **#25** - the ESP32 BLE examples called xelp from the NimBLE task while `loop()` drove the same console. The new `examples/cpp/esp32-arduino-ble` hands BLE input to the one owner task through a bounded ring that drops a damaged command cleanly on overflow or disconnect; `esp32c6-wifi` uses the same handoff. The BLE connection state moved into the same handoff, under its lock, so no flag is shared between the NimBLE task and `loop()`, and a quick reconnect is seen as a reset followed by the new session.
+- **#25** - the ESP32 BLE examples called xelp from the NimBLE task while `loop()` drove the same console. The new `examples/cpp/esp32-arduino-ble` hands BLE input to the one owner task through a bounded ring that drops a damaged command cleanly on overflow or disconnect; `esp32c6-wifi` uses the same handoff. The BLE connection state moved into the same handoff, under its lock, so no flag is shared between the NimBLE task and `loop()`, and a quick reconnect is seen as a reset followed by the new session. Input that arrives while disconnected is ignored under the same lock, so it never reaches a command.
 - **Arduino Library Manager stuck at 0.3.0.** Every release since 0.3.1 was rejected for symlinks under `examples/`. They are gone, and `make validate` fails on any tracked symlink.
 - **Null-function table entries.** A named entry with a null function made dispatch call a null pointer; help and dispatch also stopped at different places.
 - **Help truncated every string at 255 characters.**
@@ -52,8 +53,10 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 - **`-O3` build warning on ARM and AVR** ("may be used uninitialized" in dispatch).
 - **The release workflow ran a third-party action with write access** from a movable tag; it now uses the preinstalled `gh` CLI, every action is pinned by commit SHA, and token permissions are minimal.
 - **Stale coverage counters** could make `make tests` report a bogus percentage after `xelp.o` was rebuilt.
+- **`make sizes` (`dev/size_profiles.sh`) misreported profiles.** It never turned off the number formatter, and it rewrote one override header at a fixed path, which Docker Desktop could serve from cache, so some Cortex-M0 rows repeated the previous row. Each row now gets its own header with every feature off except those it names, and a failed compile prints `FAIL`.
 - **Gates that could pass falsely.** `make lint` ignored cppcheck's exit status, and cppcheck never analyzed `xelp.c` (its preprocessor mis-evaluated a number-width `#error`; that check is now a type-level check except on cc65). `tests-profiles` could lose a failing test's exit status in a pipe. The coverage gate passed when `bc` was missing or gcov printed no figure. The makefile's `CC=gcc` overrode `CC` from the environment, so CI's clang leg built with gcc; `CC` is now honored and coverage uses the matching gcov (`llvm-cov gcov` for clang).
 - **Test fixtures with undefined behavior**, found by the new sanitizer gate: C tests wrote through an uninitialized capture index, and a C++ test read past the end of a string.
+- **Release evidence could be credited without the gates.** A tag already on origin skipped the candidate and hardware steps, and a shortened `FUZZ_RELEASE_TIME` still recorded the candidate as verified. Both steps now run unless this SHA has its own record, a short fuzz run is never credited, and the hardware answer (done, or an explicit waiver) is written to the candidate record.
 - **CodeQL default setup conflicted with `codeql.yml`.** GitHub rejects an advanced setup's results while default setup is on. Default setup is now turned off and `make gh-settings` checks it; Python, which only default setup scanned, moved into `codeql.yml` and `make codeql`.
 - **`posix-simple` example:** `^` computed AND, division by zero crashed, and two statements ended in commas.
 
@@ -67,15 +70,15 @@ Measured against 0.3.5 on every cross-build target (`.text` bytes, `-Os`); the p
 
 | Target | KEY | CLI | FULL |
 |---|---|---|---|
-| ARM Thumb (Cortex-M0) | 600 -> 460 | 2630 -> 3181 | 3587 -> 4570 |
-| AVR (ATmega328P) | 998 -> 738 | 4402 -> 5439 | 5859 -> 7673 |
-| MSP430 | 782 -> 582 | 3532 -> 4522 | 4700 -> 6264 |
-| Xtensa LX7 (ESP32-S3) | 620 -> 440 | 2652 -> 3183 | 3645 -> 4558 |
-| RISC-V rv32 | 746 -> 576 | 3140 -> 3706 | 4250 -> 5326 |
+| ARM Thumb | 600 -> 466 | 2630 -> 3189 | 3587 -> 4578 |
+| AVR (ATmega328P) | 998 -> 814 | 4402 -> 5447 | 5859 -> 7681 |
+| MSP430 | 782 -> 588 | 3532 -> 4534 | 4700 -> 6278 |
+| Xtensa LX7 (ESP32-S3) | 620 -> 444 | 2652 -> 3187 | 3645 -> 4562 |
+| RISC-V rv32 | 746 -> 580 | 3140 -> 3710 | 4250 -> 5330 |
 
 - **KEY-only builds are smaller** on every target: the number parsers now belong to CLI builds only.
 - **CLI builds grow** by the wider signed and unsigned parsers (with overflow checks and no division), built-in help, the error channel, `XelpCopy`, `XelpDiscardInput` and overlong-line handling. FULL also adds the number formatter. Size was measured at every step but was not a design veto.
-- **Linked size** (Cortex-M0, two consoles, linked with `-nostdlib` and no libgcc): the C app is 3428 bytes of flash on 0.4.0. The same app on 0.3.5 does not link without libgcc (`__aeabi_idiv`), and is 3540 bytes with it. The C++ two-console app is 4269 bytes on 0.4.0; on 0.3.5 the C++ wrapper could not be built freestanding at all.
+- **Linked size** (Cortex-M0, two consoles, linked with `-nostdlib` and no libgcc): the C app is 3432 bytes of flash on 0.4.0. The same app on 0.3.5 does not link without libgcc (`__aeabi_idiv`), and is 3540 bytes with it. The C++ two-console app is 4273 bytes on 0.4.0; on 0.3.5 the C++ wrapper could not be built freestanding at all.
 - **New rows:** the size tables now include MCS-51 (8051, SDCC) and 6502 (cc65).
 
 ### Credits

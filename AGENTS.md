@@ -107,8 +107,9 @@ Default mode switch keys: **ESC** -> KEY, **CTRL-P** -> CLI,
 **CTRL-T** -> THR. Configurable in `xelpcfg.h`. CTRL-P always reaches
 CLI when it is compiled in, even with no command table (built-in help
 and the default handler still run), so KEY mode is never a trap. The
-KEY and THR keys are ignored when that mode is not compiled in or its
-table or pass-through function is not set.
+KEY key needs a key table or a default key handler, and the THR key a
+pass-through function; each is ignored when its mode is not compiled in
+or has none of those.
 
 A typed line longer than the buffer (`XELP_CMDBUFSZ - 1` characters) is discarded at ENTER, never run as its truncated prefix: R0 is set to `XELP_E_CMDBUFFULL` and the line is not saved to history.
 
@@ -666,7 +667,7 @@ flag to remove it.
 
 | Flag | Purpose | Size impact |
 |------|---------|-------------|
-| `XELP_ENABLE_CLI` | CLI mode + scripting | Core (~1.5-2.6 KB) |
+| `XELP_ENABLE_CLI` | CLI mode + scripting | Core (~2-4 KB) |
 | `XELP_ENABLE_LINE_EDIT` | Cursor movement, insert, delete | ~800-1000 bytes |
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN recall) | ~550 bytes |
 | `XELP_ENABLE_KEY` | Single keypress mode | ~200-500 bytes |
@@ -1367,16 +1368,17 @@ platform, and the C examples.
 
 ---
 
-## Compiled sizes (ARM Thumb -Os, representative)
+## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.0)
 
 | Configuration | .text (bytes) |
 |--------------|-------------:|
-| KEY only | ~580 |
-| CLI only | ~1508 |
-| CLI + line edit | ~1952 |
-| CLI + line edit + help + key | ~2466 |
-| Full (all features) | ~2506 |
-| Full + history | ~2922 |
+| KEY only | 424 |
+| CLI only | 1928 |
+| CLI + line edit | 2368 |
+| CLI + line edit + help + key | 3045 |
+| + THR | 3085 |
+| + argv + number output | 3818 |
+| + history (everything on) | 4390 |
 
 Full size tables for 20+ architectures in [README.md](README.md).
 

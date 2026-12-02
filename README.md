@@ -53,7 +53,7 @@ ENTER needed. Ideal for debug menus and hardware test jigs.
 #define XELP_ENABLE_KEY  1
 ```
 
-### CLI Lean (~1.4 KB)
+### CLI Lean (~2-4 KB)
 
 Append-only command line with tokenizer, scripting, and command dispatch.
 No line editing, no cursor movement, no help listing. Ideal for the
@@ -63,7 +63,7 @@ most size-constrained targets that still need a CLI.
 #define XELP_ENABLE_CLI  1
 ```
 
-### CLI (~3-5 KB)
+### CLI (~3-5.5 KB)
 
 Line-buffered command prompt with cursor movement, line editing, multi-byte
 ANSI key recognition, tokenizer, scripting, and help. This is the typical
@@ -242,7 +242,7 @@ CLI mode -------> KEY mode -----> THR mode
 - **KEY**: Each keypress triggers a command immediately. For menus.
 - **THR**: All keys pass through to another peripheral. For debugging modems, serial devices.
 
-Mode switch keys are configurable in `xelpcfg.h`.  If any mode is not enabled then the mode switch skips that mode
+Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set; otherwise, or when the mode is not compiled in, the key is ignored.
 
 ## Building and Testing
 
@@ -266,7 +266,7 @@ make clean          # remove test build artifacts
 make clean-all      # clean tests + all examples
 ```
 
-61 test units, 2414 test cases, 100% line coverage of `xelp.c`. See the
+64 test units, 2428 test cases, 100% line coverage of `xelp.c`. See the
 [Testing Guide](docs/testing.md) for every test target.
 
 Feature profile sizes: `dev/size_profiles.sh` (uses Docker for ARM Cortex-M0, falls back to host GCC).
@@ -304,26 +304,28 @@ is under 12 KB.
 <!-- Build Size Table -->
 | CPU | Width | Compiler | KEY (bytes) | CLI (bytes) | FULL (bytes) |
 |-----|------:|----------|------------:|------------:|-------------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 990 | 4302 | 5731 |
-| AVR (ATmega328P) | 8 | avr-gcc | 998 | 4402 | 5859 |
-| Z80 | 8 | SDCC | 1969 | 7378 | 9657 |
-| 6800 (HC08) | 8 | SDCC | 2095 | 8648 | 11535 |
-| MSP430 | 16 | msp430-gcc | 782 | 3532 | 4700 |
-| 68HC11 | 16 | m68hc11-gcc | 2169 | 6918 | 10267 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 600 | 2630 | 3587 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 620 | 2652 | 3645 |
-| m68k | 32 | m68k-linux-gnu-gcc | 746 | 3372 | 4523 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 746 | 3140 | 4250 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 747 | 3003 | 4060 |
-| ARM32 | 32 | arm-none-eabi-gcc | 1008 | 4006 | 5427 |
-| x86-32 | 32 | GCC | 1099 | 4985 | 6341 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1312 | 5288 | 6816 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1536 | 6146 | 7927 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 780 | 3594 | 4752 |
-| x86-64 | 64 | Clang | 1069 | 5355 | 7201 |
-| x86-64 | 64 | GCC | 1084 | 5183 | 6537 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1336 | 5626 | 7099 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1376 | 5928 | 7744 |
+| AVR (ATtiny85) | 8 | avr-gcc | 812 | 5289 | 7485 |
+| AVR (ATmega328P) | 8 | avr-gcc | 814 | 5447 | 7681 |
+| Z80 | 8 | SDCC | 1516 | 9080 | 12855 |
+| 6502 | 8 | cc65 | 1613 | 8626 | 12644 |
+| 6800 (HC08) | 8 | SDCC | 1726 | 10774 | 14842 |
+| MCS-51 (8051) | 8 | SDCC | 2050 | 12401 | 17296 |
+| MSP430 | 16 | msp430-gcc | 588 | 4534 | 6278 |
+| 68HC11 | 16 | m68hc11-gcc | 1612 | 8284 | 12605 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 444 | 3187 | 4562 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 466 | 3189 | 4578 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 533 | 3576 | 5075 |
+| m68k | 32 | m68k-linux-gnu-gcc | 566 | 4043 | 5654 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 580 | 3710 | 5330 |
+| ARM32 | 32 | arm-none-eabi-gcc | 840 | 4817 | 6746 |
+| x86-32 | 32 | GCC | 903 | 5878 | 7895 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1056 | 6208 | 8408 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1284 | 7261 | 9746 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 574 | 4224 | 5992 |
+| x86-64 | 64 | GCC | 890 | 6150 | 8360 |
+| x86-64 | 64 | Clang | 899 | 6671 | 9419 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1120 | 7088 | 9784 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1132 | 6593 | 8910 |
 <!-- Build Size Table -->
 
 x86-64 GCC row is measured directly; others from cross-compilation via

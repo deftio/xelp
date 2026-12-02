@@ -40,6 +40,11 @@ jobs:
             exit 1
           fi
 
+      - name: Verify release date and notes
+        env:
+          VERSION: ${{ steps.version.outputs.src_version }}
+        run: python3 tools/release_metadata.py check . "$VERSION"
+
       - name: Lint (cppcheck static analysis)
         run: make lint
 
@@ -71,24 +76,9 @@ jobs:
           echo "version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
 
       - name: Extract changelog for this version
-        id: changelog
-        run: |
-          VER="${{ steps.version.outputs.version }}"
-          # Anchor on the "## [X.Y.Z]" heading for THIS version rather than
-          # taking whatever follows the first "## [" heading.  An empty
-          # "## [Unreleased]" sitting above the version heading previously
-          # yielded empty notes, and the boilerplate fallback made that silent.
-          NOTES=$(awk -v ver="$VER" \
-            'index($0, "## [" ver "]") == 1 { found=1; next }
-             found && /^## \[/ { exit }
-             found { print }' CHANGELOG.md)
-          if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
-            echo "ERROR: no CHANGELOG entry found for version $VER."
-            echo "Expected a '## [$VER] - YYYY-MM-DD' heading with content in CHANGELOG.md."
-            echo "Failing rather than publishing a release with placeholder notes."
-            exit 1
-          fi
-          echo "$NOTES" > /tmp/release_notes.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 tools/release_metadata.py notes . "$VERSION" > /tmp/release_notes.md
 
       # gh is preinstalled on GitHub-hosted runners, so this job runs no
       # third-party action while it holds contents: write.

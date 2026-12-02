@@ -200,7 +200,7 @@ t_syntax_bash32() {
 t_no_skip_paths() {
     local pat
     for pat in "Continue without CI" "tag -d" "push origin :refs" "--delete \"\$VER_TAG\"" \
-               "Skipping." "skipping cross" "Nothing to do"; do
+               "Skipping." "skipping cross" "Nothing to do" "ran before it was pushed"; do
         if grep -qF -- "$pat" "$SCRIPT"; then die_case "script still contains '$pat'"; fi
     done
     if grep -nE 'git (commit|tag)[^#]*(Co-Authored|Generated with)' "$SCRIPT"; then
@@ -218,21 +218,68 @@ t_version_compare() {
     if is_semver 0.4; then die_case "0.4 is not X.Y.Z"; fi
 }
 
-t_changelog_heading() {
+t_release_metadata() {
     load_script
-    check_changelog_heading CHANGELOG.md 0.4.0 || die_case "dated heading accepted"
-    if check_changelog_heading CHANGELOG.md 0.5.0; then die_case "missing heading must fail"; fi
-    printf '## [0.5.0] - unreleased\n' > "$SANDBOX/cl.md"
-    if check_changelog_heading "$SANDBOX/cl.md" 0.5.0; then die_case "'unreleased' heading must fail"; fi
-    printf '## [0.5.0] - 2026-12-01\n' > "$SANDBOX/cl.md"
-    printf '<h2>v0.5.0 (2026-12-01)</h2>\n' > "$SANDBOX/rel.html"
-    check_releases_page "$SANDBOX/cl.md" "$SANDBOX/rel.html" 0.5.0 > /dev/null || die_case "matching release page accepted"
-    printf '<h2>v0.5.0 (unreleased)</h2>\n' > "$SANDBOX/rel.html"
-    if check_releases_page "$SANDBOX/cl.md" "$SANDBOX/rel.html" 0.5.0 > /dev/null; then die_case "undated release page must fail"; fi
-    printf '<h2>v0.5.0 (2026-11-30)</h2>\n' > "$SANDBOX/rel.html"
-    if check_releases_page "$SANDBOX/cl.md" "$SANDBOX/rel.html" 0.5.0 > /dev/null; then die_case "date mismatch must fail"; fi
-    printf '## [0.5.0] - unreleased\n' > "$SANDBOX/cl.md"
-    if check_releases_page "$SANDBOX/cl.md" "$SANDBOX/rel.html" 0.5.0 > /dev/null; then die_case "undated CHANGELOG must fail"; fi
+    release_metadata check . 0.4.0 || die_case "dated headings accepted"
+    assert_eq "$(release_metadata notes . 0.4.0)" "- new" "extract only this release"
+    if release_metadata plan . 0.5.0; then die_case "missing heading must fail"; fi
+    printf '<h2>v0.4.0 (unreleased)</h2>\n' > pages/releases.html
+    if release_metadata check . 0.4.0; then die_case "undated release page must fail"; fi
+    assert_eq "$(release_metadata plan . 0.4.0)" 2026-12-01 "reuse the changelog date"
+    if release_metadata stamp . 0.4.0 --date 2027-01-01; then die_case "cannot change an existing date"; fi
+    release_metadata stamp . 0.4.0 --date 2026-12-01
+    g diff --exit-code || die_case "resumed stamp reproduces matching headings"
+    printf '<h2>v0.4.0 (2026-11-30)</h2>\n' > pages/releases.html
+    if release_metadata plan . 0.4.0; then die_case "mismatched dates must fail"; fi
+    printf '<h2>v0.4.0 (2026-11-31)</h2>\n' > pages/releases.html
+    if release_metadata plan . 0.4.0; then die_case "invalid calendar date must fail"; fi
+    printf '<h2>v0.4.0 (2026-12-01)</h2>\n<h2>v0.4.0 (unreleased)</h2>\n' > pages/releases.html
+    if release_metadata check . 0.4.0; then die_case "duplicate release heading must fail"; fi
+    printf '<h2>v0.4.0 (2026-12-01)</h2>\n' > pages/releases.html
+    printf '## [0.4.0] - 2026-12-01\n\n## [0.3.5] - 2026-08-01\n\n- old\n' > CHANGELOG.md
+    if release_metadata notes . 0.4.0; then die_case "empty notes must fail"; fi
+}
+
+t_prepare_release_metadata() {
+    load_script
+    g checkout -qb release-test
+    local date rc=0
+    printf '## [0.4.0] - unreleased\n\n- new\n\n## [0.3.5] - 2026-08-01\n\n- old\n' > CHANGELOG.md
+    printf '<h2>v0.4.0 (unreleased)</h2>\n<p>Release summary.</p>\n' > pages/releases.html
+    ( plan_release_metadata ) || rc=$?
+    assert_ne "$rc" 0 "uncommitted release notes must not be collected by the tool"
+    g add CHANGELOG.md pages/releases.html && g commit -qm "Release notes"
+    date=$(plan_release_metadata) || die_case "the committed draft is ready"
+    assert_eq "$date" "$(date -u +%F)" "propose today's UTC date"
+    if release_metadata check . 0.4.0; then die_case "cannot tag a draft"; fi
+    rc=0
+    ( do_commit_pipeline_changes "$date" < /dev/null ) || rc=$?
+    assert_ne "$rc" 0 "date changes require confirmation"
+    g diff HEAD --exit-code || die_case "declining preparation must leave files alone"
+    do_commit_pipeline_changes "$date" <<< y
+    assert_eq "$(g status --porcelain)" "" "prep leaves a clean tree"
+    assert_eq "$(g diff HEAD~ HEAD --numstat | wc -l | tr -d ' ')" 2 "commit exactly the two release files"
+    assert_eq "$(g diff HEAD~ HEAD --format= -U0 | sed -n 's/^+\([^+]\)/\1/p')" \
+        "$(printf '## [0.4.0] - %s\n<h2>v0.4.0 (%s)</h2>' "$date" "$date")" "only change headings"
+    release_metadata check . 0.4.0 || die_case "prepared metadata accepted"
+    assert_eq "$(plan_release_metadata)" "" "resume does not restamp the headings"
+}
+
+t_release_metadata_conflict() {
+    load_script
+    g branch release-test
+    printf '<h2>v0.4.0 (2026-11-30)</h2>\n<p>Upstream edit.</p>\n' > pages/releases.html
+    g add pages/releases.html && g commit -qm "Edit release history upstream" && g push -q origin master
+    g checkout -q release-test
+    printf '<h2>v0.4.0 (2026-12-02)</h2>\n<p>Release branch edit.</p>\n' > pages/releases.html
+    g add pages/releases.html && g commit -qm "Edit release history on the branch"
+    BRANCH=release-test
+    local rc=0
+    ( do_push_branch < /dev/null ) || rc=$?
+    assert_ne "$rc" 0 "release page conflict must stop the release"
+    assert_eq "$(g diff --name-only --diff-filter=U)" pages/releases.html "leave the conflict for the maintainer"
+    assert_nolog "git checkout --ours"
+    assert_nolog "git push"
 }
 
 t_claude_files() {
@@ -627,6 +674,40 @@ t_gh_settings() {
     assert_nolog "git push"
 }
 
+# Release evidence: the gate is credited (verified_sha) only with the full
+# fuzz budget, and the hardware answer is recorded either way.  A remote
+# tag no longer skips these steps (t_no_skip_paths checks the old text).
+t_release_evidence() {
+    load_script
+    STATE_DIR="$RELEASE_STATE_DIR"
+    mkdir -p tools
+    printf '#!/bin/bash\nmkdir -p build && echo "t,a,b" > build/sizes.csv\n' > tools/crossbuild.sh
+    g add tools/crossbuild.sh && g commit -q -m "crossbuild stub"
+    PINNED_SHA=$(g rev-parse HEAD)
+    WT="$SANDBOX/wt"
+    g worktree add -q --detach "$WT" "$PINNED_SHA" || die_case "worktree"
+    mkdir -p "$WT/build/linksize" && echo "c-this flash=1" > "$WT/build/linksize/report.txt"
+    local rc rec="$STATE_DIR/candidate-0.4.0.txt"
+    : > "$STUB_LOG"
+    rc=0; ( FUZZ_RELEASE_TIME=60 do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "short fuzz run must not credit the release"
+    assert_log "FUZZ_RELEASE_TIME=60"
+    grep -q "release_gate: NOT CREDITED" "$rec" || die_case "record does not say not credited"
+    assert_eq "$(state_get verified_sha)" "" "verified_sha after a short run"
+    rc=0; ( FUZZ_RELEASE_TIME=abc do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "non-numeric fuzz time"
+    ( do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || { cat "$SANDBOX/v.out"; die_case "full budget"; }
+    assert_log "FUZZ_RELEASE_TIME=1800"
+    grep -q "release_gate: credited" "$rec" || die_case "record does not say credited"
+    assert_eq "$(state_get verified_sha)" "$PINNED_SHA" "verified_sha after the full run"
+    rc=0; ( printf 'n\nn\n' | do_hardware_confirm ) > "$SANDBOX/h.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "no hardware and no waiver aborts"
+    assert_eq "$(state_get hardware_sha)" "" "hardware_sha after abort"
+    ( printf 'n\ny\n' | do_hardware_confirm ) > "$SANDBOX/h.out" 2>&1 || die_case "waiver accepted"
+    grep -q "hardware: WAIVED by maintainer" "$rec" || die_case "waiver not recorded"
+    assert_eq "$(state_get hardware_sha)" "$PINNED_SHA" "hardware_sha after waiver"
+}
+
 t_pin_release_commit() {
     load_script
     STATE_DIR="$RELEASE_STATE_DIR"
@@ -652,7 +733,11 @@ t_verify_tree_version() {
     printf 'version=%s\n' "$v" > library.properties
     printf 'version: "%s"\n' "$v" > idf_component.yml
     sed "s/0\.4\.0/$v/g" CHANGELOG.md > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
+    printf '<h2>v%s (2026-12-01)</h2>\n' "$v" > pages/releases.html
     verify_tree_version "$(pwd)" "$v" || die_case "matching tree"
+    printf '<h2>v%s (unreleased)</h2>\n' "$v" > pages/releases.html
+    if verify_tree_version "$(pwd)" "$v" >/dev/null; then die_case "pinned release page must be dated"; fi
+    printf '<h2>v%s (2026-12-01)</h2>\n' "$v" > pages/releases.html
     printf 'version=0.0.1\n' > library.properties
     if verify_tree_version "$(pwd)" "$v" > /dev/null; then die_case "manifest mismatch must fail"; fi
 }
@@ -672,7 +757,8 @@ t_confirm_eof_aborts() {
 t_full_rerun_when_published() {
     mkdir -p tools src
     cp "$SCRIPT" "$REPO/tools/check_published_versions.sh" "$REPO/tools/extract_version.c" \
-       "$REPO/tools/release-required-checks.txt" "$REPO/tools/gh-settings-check.sh" tools/
+       "$REPO/tools/release-required-checks.txt" "$REPO/tools/gh-settings-check.sh" \
+       "$REPO/tools/release_metadata.py" tools/
     cp "$REPO"/src/*.h src/
     local v sha rc=0
     v=$(gcc tools/extract_version.c -Isrc -o "$SANDBOX/ev" && "$SANDBOX/ev" | sed -n 's/^version: "\(.*\)"/\1/p')
@@ -714,7 +800,9 @@ mkdir -p "$RESULTS"
 run_case "bash 3.2 syntax; sourcing runs no flow"         t_syntax_bash32
 run_case "no CI/Docker skip paths, no tag deletion"       t_no_skip_paths
 run_case "version compare"                                t_version_compare
-run_case "CHANGELOG heading and release page, dated"     t_changelog_heading
+run_case "release date and notes validation"              t_release_metadata
+run_case "release dates prepared at the commit prompt"    t_prepare_release_metadata
+run_case "release metadata merge conflict needs review"   t_release_metadata_conflict
 run_case ".claude/ tracked or staged is rejected"         t_claude_files
 run_case "identity: gh, git user, origin owner"           t_identity
 run_case "attribution trailers detected"                  t_ai_attribution
@@ -741,6 +829,7 @@ run_case "PR CI timeout fails, no continue prompt"        t_pr_ci_timeout_fails
 run_case "CI on pinned commit required"                   t_commit_ci
 run_case "required checks match the workflows"            t_required_checks_match_workflows
 run_case "GitHub settings: default setup, protection"     t_gh_settings
+run_case "release gate credited only with full evidence"  t_release_evidence
 run_case "pinned commit recorded from PR merge"           t_pin_release_commit
 run_case "pinned tree version and manifests verified"     t_verify_tree_version
 run_case "confirm needs an explicit y"                    t_confirm_eof_aborts

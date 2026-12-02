@@ -27,7 +27,7 @@ static int gResets, gLosses;
 static void onReset(void*) { gResets++; }
 static void onLoss(void*) { gLosses++; }
 
-static void fresh(XelpCLI& c, Link& l) { c.init("t", &out); c.commands(kRec); c.onUnknown(&unk); l = Link(); gRan[0] = 0; gResets = gLosses = 0; }
+static void fresh(XelpCLI& c, Link& l) { c.init("t", &out); c.commands(kRec); c.onUnknown(&unk); l = Link(); l.onConnect(); gRan[0] = 0; gResets = gLosses = 0; }
 
 int main()
 {
@@ -77,13 +77,17 @@ int main()
     push(l, "go 7"); l.drain(c);                  /* partial inside xelp */
     push(l, " still old");                        /* queued old-session bytes */
     l.onDisconnect();
+    l.onConnect();
     push(l, "go 8\n");                            /* new session */
     l.drain(c, &onReset, &onLoss);
     check(!strcmp(gRan, "go 8|") && gResets == 1, "disconnect drops old input; new session starts clean");
 
     /* connection state: the owner sees it only through drain(), in order */
-    fresh(c, l);
+    fresh(c, l); l = Link();                      /* a link that has never connected */
     check(!l.connected(), "starts disconnected");
+    push(l, "go 0\n");                            /* before any connect: ignored */
+    l.drain(c, &onReset, &onLoss);
+    check(gRan[0] == 0 && !l.connected(), "input before the first connect never dispatches");
     l.onConnect();
     check(!l.connected(), "owner view changes only at drain()");
     l.drain(c, &onReset, &onLoss);
@@ -105,9 +109,21 @@ int main()
     /* disconnect, then nothing: owner stays disconnected */
     fresh(c, l);
     l.onConnect(); l.drain(c);
-    l.onDisconnect(); push(l, "go 11\n");        /* stray bytes after disconnect are still delivered in order */
+    l.onDisconnect(); push(l, "go 11\n");        /* stray bytes after disconnect: ignored */
     l.drain(c, &onReset, &onLoss);
-    check(!l.connected() && gResets == 1, "disconnect without reconnect");
+    check(!l.connected() && gResets == 1 && gRan[0] == 0,
+          "disconnect without reconnect: stray input never dispatches");
+    push(l, "go 12\n"); l.drain(c, &onReset, &onLoss);
+    check(gRan[0] == 0, "still disconnected on a later drain: nothing dispatches");
+    l.onConnect(); push(l, "go 13\n"); l.drain(c, &onReset, &onLoss);
+    check(l.connected() && !strcmp(gRan, "go 13|"), "after reconnect, commands dispatch again");
+
+    /* a reconnect while still skipping a damaged line starts clean */
+    fresh(c, l);
+    push(l, "xxxxxxxxxxxxxxxxxxxx");              /* drop mid-line: skipping */
+    l.onDisconnect(); l.onConnect();
+    push(l, "go 14\n"); l.drain(c, &onReset, &onLoss);
+    check(!strcmp(gRan, "go 14|"), "new session does not inherit the old line skip");
 
     /* the same handoff feeding two consoles stays independent */
     XelpCLI usb;

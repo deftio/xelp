@@ -218,9 +218,9 @@ static const XELPKeyFuncMapEntry key_commands[] = {
 <p>The default mode keys are below. They are configurable in <code>xelpcfg.h</code> or
 <code>xelp_ovr.h</code>.</p>
 <ul>
-<li><strong>ESC</strong> switches to KEY mode</li>
-<li><strong>CTRL-P</strong> switches to CLI mode</li>
-<li><strong>CTRL-T</strong> switches to THR (pass-through) mode</li>
+<li><strong>ESC</strong> switches to KEY mode (needs a key table or a default key handler)</li>
+<li><strong>CTRL-P</strong> switches to CLI mode (always, even with no command table)</li>
+<li><strong>CTRL-T</strong> switches to THR (pass-through) mode (needs a pass-through function)</li>
 </ul>
 
 <h2 id="5-scripting">5. Scripting</h2>
