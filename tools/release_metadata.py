@@ -29,11 +29,11 @@ def read_heading(path, prefix, date_pattern):
 
 def check_date(value):
     try:
-        if date.fromisoformat(value).isoformat() == value:
-            return
+        valid = date.fromisoformat(value).isoformat() == value
     except ValueError:
-        pass
-    raise ValueError(f"expected a YYYY-MM-DD release date, got {value!r}")
+        valid = False  # not a date at all; reported below like a non-canonical one
+    if not valid:
+        raise ValueError(f"expected a YYYY-MM-DD release date, got {value!r}")
 
 
 def release_metadata(args):
