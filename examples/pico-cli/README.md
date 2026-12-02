@@ -22,12 +22,7 @@ Single-key mode (press ESC to enter): `?` = help, `l` = toggle LED.
 Requires the [Pico SDK](https://github.com/raspberrypi/pico-sdk).
 
 ```bash
-# Copy (or symlink) xelp source into this directory
-ln -s ../../src/xelp.c .
-ln -s ../../src/xelp.h .
-ln -s ../../src/xelpcfg.h .
-
-# Build
+# Build (CMakeLists.txt uses ../../src from this repo directly)
 mkdir build && cd build
 cmake -DPICO_BOARD=pico ..    # or pico_w, pico2, pico2_w
 make

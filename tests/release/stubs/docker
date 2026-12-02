@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stub docker: logs and succeeds; nothing is built or run.
+echo "docker $*" >> "$STUB_LOG"
+exit 0

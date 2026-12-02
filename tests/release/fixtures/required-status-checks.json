@@ -1,0 +1,49 @@
+{
+  "url": "https://api.github.com/repos/deftio/xelp/branches/master/protection/required_status_checks",
+  "strict": true,
+  "contexts": [
+    "build-and-test (ubuntu-latest, gcc)",
+    "build-and-test (ubuntu-latest, clang)",
+    "build-and-test (macos-latest, clang)",
+    "arduino",
+    "sdk-examples",
+    "Analyze (c-cpp)",
+    "Analyze (actions)",
+    "Analyze (python)"
+  ],
+  "contexts_url": "https://api.github.com/repos/deftio/xelp/branches/master/protection/required_status_checks/contexts",
+  "checks": [
+    {
+      "context": "build-and-test (ubuntu-latest, gcc)",
+      "app_id": null
+    },
+    {
+      "context": "build-and-test (ubuntu-latest, clang)",
+      "app_id": null
+    },
+    {
+      "context": "build-and-test (macos-latest, clang)",
+      "app_id": null
+    },
+    {
+      "context": "arduino",
+      "app_id": null
+    },
+    {
+      "context": "sdk-examples",
+      "app_id": null
+    },
+    {
+      "context": "Analyze (c-cpp)",
+      "app_id": null
+    },
+    {
+      "context": "Analyze (actions)",
+      "app_id": null
+    },
+    {
+      "context": "Analyze (python)",
+      "app_id": null
+    }
+  ]
+}

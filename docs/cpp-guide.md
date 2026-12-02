@@ -1,0 +1,153 @@
+# xelp C++ guide
+
+xelp's C++ side has two headers: a portable wrapper, and a thin Arduino layer on top of it. Commands are plain functions, tables are the core's const tables, and any number of consoles can share one table.
+
+* **`XelpCLI.h`** - class `XelpCLI`. Pure C++11. It includes only `xelp.h` and uses no standard library, heap, exceptions or RTTI. It builds unchanged on POSIX, Arduino, ESP-IDF, the Pico SDK and bare metal.
+* **`XelpArduino.h`** - class `XelpArduino`. An Arduino `Print` bound to a `Stream`, with `begin()` and `poll()`. Only Arduino code includes it.
+
+To bind a console to a platform's port, start from the example for that platform in [`examples/cpp/`](../examples/cpp/) and change the lines marked `PORT:`.
+
+## A console in a few lines
+
+```cpp
+#include "XelpCLI.h"
+
+static void out(XELP*, char c) { uart_write(c); }          /* your port */
+
+static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
+    XELPNUM n;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &n) != XELP_S_OK) {
+        c.println("usage: led <n> on|off");
+        return XELP_E_ERR;
+    }
+    led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
+    return XELP_S_OK;
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+XelpCLI cli;
+
+void start() {
+    cli.init("My Device", &out);
+    cli.commands(kCmds);          /* help is built in */
+}
+void on_byte(char c) { cli.parseKey(c); }   /* from your input loop */
+```
+
+## Commands
+
+A table entry holds a function pointer, a name and a help string. The type is the core's `XELPCLIFuncMapEntry`, aliased as `XelpCLI::Cmd`. The table ends with `XELP_FUNC_ENTRY_LAST`, and the wrapper stores only a pointer to it, so tables have no size limit.
+
+These handler forms work:
+
+| Handler | Entry |
+|---|---|
+| `XELPRESULT f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (its result lands in `r0()`) |
+| `void f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (reports `XELP_S_OK`) |
+| `XELPRESULT f(XELP* x, const char* line, int len)` | `&f` (C signature, the raw line; `XelpCLI::from(x)` gives the console) |
+
+`cmd<&fn>` generates one small adapter per function at compile time and stores nothing per entry, so the table stays `const` and can live in flash. The argv form splits the line with quotes and escapes handled, up to `XELP_MAX_EASY_ARGV` arguments. A longer line gives `XELP_E_ERR`, and the raw C form always gets the whole line.
+
+Argument helpers: `XelpCLI::argNum(argv, argc, n, &v)` (a signed `XELPNUM`), `argStr(argv, argc, n, &s, &len)` and `argIs(argv, argc, n, "word")`. For a raw span, `cli.split(line, len, &argc, argv, max)` builds argv.
+
+Key tables work the same way: `XelpCLI::Key`, `XelpCLI::key<&f>` with `f(XelpCLI&, XELPKEYCODE)`, and `cli.keys(table)`.
+
+Unknown commands go to one hook per console: `cli.onUnknown(&f)` with `XELPRESULT f(XelpCLI&, const char* line, int len)`. It gets the raw line, and its result lands in `r0()`. `nullptr` clears it. With no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`.
+
+### Lambdas
+
+Plain functions are the recommended form at every language level. Lambdas work in some places, with one trap:
+
+* **C++20** - `{ &XelpCLI::cmd<+[](XelpCLI& c, int argc, const char** argv) { ... }>, "led", "..." }` works inline in a `const` table, needs nothing new from xelp, and stays constant-initialized. The unary `+` turns the lambda into a function pointer.
+* **C++17** - an argv lambda works through a named pointer, `constexpr auto* kLed = [](XelpCLI& c, int argc, const char** argv) { ... };` then `cmd<kLed>`. That reads about the same as a named function.
+* **C++11 and C++14 (Arduino ESP32 2.x, AVR)** - a capture-less lambda with the C signature compiles directly in a table, but before C++17 the conversion is not `constexpr`. The whole table then moves to RAM and is filled by a static constructor before `main()`, which bare-metal startup code may never run. Nothing warns. Use named functions on these language levels.
+
+Capturing lambdas do not fit a table at any level; per-console data goes through `setAppPtr()`.
+
+## Results
+
+A command's result is in `r0()`. `run(script)` returns the parser's own status, which does not depend on any command's result. Commands can return extra values in `r1()` to `r3()`.
+
+## Output
+
+Every output call goes through the console's output function, so it reaches the console that ran the command, and mute applies.
+
+* **Text** - `print(const char*)`, `print(const char* span, int len)` (exactly `len` bytes), `print(char)`, `println(...)` and `println()`, which writes `\n`.
+* **Integers** - `print(42)`, `println(n)` and `printNum(v, fmt)` / `printUNum(v, fmt)` with `XELP_NUM_HEX`, `XELP_NUM_PFX`, `XELP_NUM_ZPAD` and a width. Integer printing needs `XELP_ENABLE_NUMOUT` (on by default). Without it, a number passed to `print` does not compile, rather than printing as a character.
+* **Floats** - not printed by the portable wrapper, which rejects them at compile time. Use fixed units (tenths, millivolts), or Arduino `Print`.
+* **Diagnostics** - `err(text)` writes to the error channel, set by `init(about, out, err)` or `setErrorOutput()`. It ignores mute.
+* **Echo and mute** - `echo(XELP_ECHO_NORMAL | XELP_ECHO_OFF | '*')` and `outputEnable(bool)`.
+
+## Callbacks
+
+`init(about, out, err)` sets the output and error functions. `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru` and `setModeChangeHandler` take the typed callback (`void(XELP*, char)`, `void(XELP*)`, `void(XELP*, int)`), so a function with the wrong argument list, such as a 0.3.x callback without `XELP*`, does not compile. Passing `nullptr` unbinds a callback, and `init()` clears them all. In C the same contract holds through the `XELP_SET_FN_*` macros, with `XELP_CLR_FN_*` to unbind, since the C macros cannot take `0`.
+
+## Context per console
+
+`setAppPtr(p)` attaches your own data to a console, and `appPtr()` returns it. The C API uses the same slot (`XELP_SET_APP_PTR`). Typical uses are the port a console is on, a session, or permissions. The pointer is borrowed: the console never reads, frees or copies what it points at. `init()` clears it, so attach it after `init()`.
+
+```cpp
+struct Port { int uart; const char* name; };
+static Port gUsb = { 0, "usb" }, gBle = { 1, "ble" };      /* long-lived */
+
+static void out(XELP* x, char c) {
+    Port* p = static_cast<Port*>(XelpCLI::from(x).appPtr());
+    uart_write(p->uart, c);
+}
+static void cmd_whoami(XelpCLI& c, int, const char**) {
+    c.println(static_cast<Port*>(c.appPtr())->name);
+}
+```
+
+## Several consoles
+
+Each `XelpCLI` is independent: its own line buffer, history, mode, registers, hook and context. One output function and one const table serve them all, because every callback and command receives the console that called it. `XelpCLI::from(x)` recovers the console from the `XELP*` a callback gets. It is a cast: `XelpCLI` keeps the `XELP` as its first member.
+
+Copies (copy constructor, assignment) copy the configuration and the current line, with the internal buffer pointers rebased. Output, hooks, tables and the application pointer are copied as pointer values, so bind a copy to its own port and context before using it on another transport.
+
+## Arduino
+
+```cpp
+#include <XelpArduino.h>
+
+XelpArduino usb;
+
+static void cmd_temp(XelpArduino& c, int, const char**) {
+    c.println(readTemp(), 2);         /* Arduino Print: floats, String, Printable */
+}
+static const XelpArduino::Cmd kCmds[] = {
+    { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
+void loop()  { usb.poll(); }
+```
+
+* **`begin(about, stream)`** - resets the console and binds a `Stream`. `poll()` reads the stream, and `errOutput(stream)` sends diagnostics elsewhere.
+* **Handlers** - they can take `XelpArduino&` (Arduino printing) or `XelpCLI&` (portable). Both bind with `XelpArduino::cmd<&fn>`, and one table can mix them. A C handler reaches the adapter with `XelpArduino::from(x)`.
+* **`write(uint8_t)`** - every `Print` call ends here, so output goes through the console (mute applies) to that console's stream.
+* **Arduino-only handlers** - a table that uses `XelpArduino&` handlers belongs on an `XelpArduino`. On a plain `XelpCLI`, those entries return `XELP_E_ERR` instead of running.
+
+## Rules that keep it safe
+
+* **One owner** - one task or loop makes every call on a console (`parseKey`, `run`, configuration, copying). Input from an interrupt or another task goes to the owner through a queue. The wrapper has no locks and never blocks. See `examples/cpp/esp32-arduino-ble` for a BLE task handing input to `loop()`.
+* **Static allocation** - the wrapper uses no heap, no `std::` types, no exceptions, no RTTI and no function-local statics with run-time initialization (those take a lock on ESP32 and are unsafe in an interrupt). `make tests-cpp` checks that the wrapper links against nothing but xelp's C API.
+* **Lifetimes** - the about text, prompt, tables and application context are stored by pointer and must outlive the console.
+
+## Platforms
+
+| Platform | Example |
+|---|---|
+| Linux, macOS, WSL | [`examples/cpp/posix`](../examples/cpp/posix/) |
+| Arduino on Serial | [`examples/cpp/arduino-serial`](../examples/cpp/arduino-serial/) |
+| ESP32, USB serial and BLE together | [`examples/cpp/esp32-arduino-ble`](../examples/cpp/esp32-arduino-ble/) |
+| ESP-IDF | [`examples/cpp/esp-idf`](../examples/cpp/esp-idf/) |
+| Raspberry Pi Pico SDK | [`examples/cpp/pico-sdk`](../examples/cpp/pico-sdk/) |
+| Bare metal | [`examples/cpp/bare-metal`](../examples/cpp/bare-metal/) |
+
+Each example has the same shape: shared `commands.cpp`/`commands.h` (identical in all of them) and one platform file with `PORT:` markers.

@@ -1,55 +1,51 @@
-FROM --platform=linux/amd64 ubuntu:22.04
+# xelp cross-compilation image: compilers and headers for every size target
+# in tools/compactbuilds-docker.sh, and nothing else.  The size report only
+# compiles objects (-c), so no debuggers, docs, or prebuilt target libraries
+# for multilib variants are kept.  Everything is pinned: the base image by
+# digest, the Espressif toolchain by SHA-256.
 
+# ---- builder: download and prune the Espressif Xtensa toolchain ----------
+FROM --platform=linux/amd64 ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS xtensa
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+# github.com/espressif/crosstool-NG release esp-15.2.0_20251204; the SHA-256 is
+# the one in that release's crosstool-NG-esp-15.2.0_20251204-checksum.sha256
+ARG XTENSA_URL=https://github.com/espressif/crosstool-NG/releases/download/esp-15.2.0_20251204/xtensa-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.xz
+ARG XTENSA_SHA256=3d50f5cd5f173acfd524e07c1cd69bc99585731a415ca2e5bce879997fe602b8
+RUN curl -fsSL -o /tmp/x.tar.xz "$XTENSA_URL" \
+    && echo "$XTENSA_SHA256  /tmp/x.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/x.tar.xz -C /opt && rm /tmp/x.tar.xz \
+    && cd /opt/xtensa-esp-elf \
+    && rm -rf share/doc share/info share/man bin/*gdb* bin/*lto-dump* \
+    && find xtensa-esp-elf/lib -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} + \
+    && rm -f xtensa-esp-elf/lib/*.a
+
+# ---- final image ------------------------------------------------------------
+FROM --platform=linux/amd64 ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Use libc6-dev-i386 instead of gcc-multilib to avoid conflicts
-# with cross-compiler packages (gcc-multilib conflicts with
-# gcc-aarch64-linux-gnu on 22.04)
+# One layer: install, then prune what an object-only size build never uses
+# (prebuilt newlib/libstdc++ for the many multilib variants, docs).  Headers
+# stay: -c needs them.  Every package below is used by a target in
+# compactbuilds-docker.sh; build-essential, gputils and the ia16 PPA are not.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    gcc \
-    clang \
-    libc6-dev-i386 \
-    lib32gcc-s1 \
-    gcc-aarch64-linux-gnu \
-    gcc-arm-none-eabi \
-    gcc-msp430 \
-    gcc-avr \
-    gcc-m68hc1x \
-    gcc-m68k-linux-gnu \
-    gcc-powerpc-linux-gnu \
-    gcc-riscv64-linux-gnu \
-    gcc-riscv64-unknown-elf \
-    gcc-xtensa-lx106 \
-    picolibc-xtensa-lx106-elf \
-    tcc \
-    curl \
-    xz-utils \
-    sdcc \
-    cc65 \
-    gcc-mipsel-linux-gnu \
-    gcc-mips64el-linux-gnuabi64 \
-    binutils \
-    software-properties-common \
-    gputils \
-    python3 \
-    && rm -rf /var/lib/apt/lists/*
+        gcc clang libc6-dev libc6-dev-i386 lib32gcc-s1 binutils python3 \
+        gcc-aarch64-linux-gnu gcc-arm-none-eabi \
+        gcc-msp430 gcc-avr gcc-m68hc1x \
+        gcc-m68k-linux-gnu gcc-powerpc-linux-gnu \
+        gcc-riscv64-linux-gnu gcc-riscv64-unknown-elf \
+        gcc-xtensa-lx106 picolibc-xtensa-lx106-elf \
+        gcc-mipsel-linux-gnu gcc-mips64el-linux-gnuabi64 \
+        tcc sdcc cc65 \
+    && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/info \
+    && prune() { [ -d "$1" ] && find "$1" -mindepth 1 -maxdepth 1 -type d ! -name "$2" -exec rm -rf {} + ; true; } \
+    && prune /usr/lib/arm-none-eabi/lib thumb \
+    && prune /usr/lib/arm-none-eabi/lib/thumb v6-m \
+    && for t in /usr/lib/gcc/arm-none-eabi/*/thumb; do prune "$t" v6-m; done \
+    && rm -rf /usr/lib/riscv64-unknown-elf/lib/rv32* /usr/lib/riscv64-unknown-elf/lib/rv64*
 
-# gcc-ia16-elf for real-mode 8086/8088 (from community PPA)
-RUN (apt-get update \
-    && apt-get install -y --no-install-recommends gpg gpg-agent \
-    && add-apt-repository -y ppa:tkchia/build-ia16 \
-    && apt-get update \
-    && apt-get install -y gcc-ia16-elf \
-    || echo "NOTE: ia16-elf-gcc unavailable; 8086 targets will show unavail") \
-    && rm -rf /var/lib/apt/lists/*
-
-# Espressif unified Xtensa toolchain (ESP32, ESP32-S2, ESP32-S3)
-# Not in Ubuntu repos; download prebuilt from Espressif's crosstool-NG releases.
-RUN curl -sL https://github.com/espressif/crosstool-NG/releases/download/esp-15.2.0_20251204/xtensa-esp-elf-15.2.0_20251204-x86_64-linux-gnu.tar.xz \
-    | tar -xJ -C /opt \
-    && for f in /opt/xtensa-esp-elf/bin/xtensa-esp*; do ln -sf "$f" /usr/local/bin/; done
+COPY --from=xtensa /opt/xtensa-esp-elf /opt/xtensa-esp-elf
+RUN for f in /opt/xtensa-esp-elf/bin/xtensa-esp*; do ln -sf "$f" /usr/local/bin/; done
 
 WORKDIR /xelp
-
 CMD ["/bin/bash", "/xelp/tools/compactbuilds-docker.sh"]

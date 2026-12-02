@@ -31,9 +31,22 @@ make version   # compile + run, writes build/xelp_version.yaml
 
 | Command | Purpose |
 | --- | --- |
-| `make validate` | Tests + build all examples -- the everyday pre-push check |
+| `make validate` | Lint (cppcheck, ShellCheck, actionlint), C and C++ tests, profiles, sanitizers, compile tests, symcheck, examples, release-script tests -- the everyday check |
+| `make check` | `gh-settings` + `validate` + `arduino` + `sdk-examples` + `m0-check` + `codeql` -- run before pushing |
+| `make gh-settings` | GitHub settings CI depends on: CodeQL default setup off, branch protection requires the CI jobs (read-only, uses gh) |
 | `make tests` | Unit tests + gcov only |
 | `make tests-unsigned-char` | Unit tests built with `-funsigned-char` (also run by `validate`) |
+| `make tests-profiles` | Unit tests rebuilt in each `tests/profiles/` feature profile (also run by `validate`) |
+| `make tests-sanitize` | C and C++ unit suites (and every profile) under ASan + UBSan (also run by `validate`) |
+| `make tests-release` | Release-script tests against real-shaped GitHub responses (also run by `validate`) |
+| `make tests-compile` | Must-compile and must-fail-to-compile files in `tests/compile/` (also run by `validate`) |
+| `make tests-cpp` | C++ wrapper tests: g++ and clang++, C++11/17, freestanding (also run by `validate`) |
+| `make symcheck` | No undefined symbols in a standalone `xelp.o` (also run by `validate`) |
+| `make cpp-examples` | `examples/cpp` checks: identical commands, transcript, coverage (also run by `validate`) |
+| `make arduino` | Arduino examples on the pinned board matrix + arduino-lint |
+| `make sdk-examples` | ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images |
+| `make m0-check` | Cortex-M0: symcheck `--m0` and `-nostdlib` C and C++ links (Docker) |
+| `make codeql` | CodeQL with the same configuration as CI (C/C++, Actions, Python) |
 | `make examples` | Build all examples (no interactive launch) |
 | `make example` | Build + run posix ncurses example (interactive) |
 | `make coverage` | Tests + coverage summary |
@@ -41,7 +54,8 @@ make version   # compile + run, writes build/xelp_version.yaml
 | `make sizes` | Feature profile compiled sizes (ARM + host) |
 | `make fuzz` | Fuzz testing with libFuzzer (requires clang) |
 | `make version` | Extract version to build/xelp_version.yaml |
-| `make clean` | Remove test build artifacts |
+| `make clean` | Remove build artifacts (keeps the pinned tool caches) |
+| `make clean-cache` | Remove the pinned tool caches (Arduino cores, arduino-lint) |
 | `make clean-all` | Clean tests + all examples |
 
 ### Pre-release (validate + update size tables, requires Docker)
@@ -75,6 +89,7 @@ git checkout -b dev-my-feature master
 # ... make changes ...
 make validate                   # tests + examples, zero warnings
 make coverage                   # check coverage didn't drop
+make check                      # before pushing: gh-settings + validate + arduino + sdk-examples + m0-check + codeql
 ```
 
 ## Release Workflow
@@ -130,11 +145,40 @@ Rules:
 
 Runs on every push and PR to `master`:
 
-- **Build matrix**: Ubuntu + macOS, GCC + Clang — each runs `make validate`
+- **Build matrix**: Ubuntu + macOS, GCC + Clang, each runs `make validate`
 - **Coverage**: gcov report on Ubuntu/GCC
-- CI mirrors local validation exactly. No extra jobs beyond `make validate`.
+- **Arduino**: `make arduino` on the pinned board matrix
+- **SDK examples**: `make sdk-examples` (ESP-IDF, Pico SDK, bare metal)
 - `make validate` includes `tests-unsigned-char`, so both `char` signedness
   conventions are covered on every CI job without extra matrix entries.
+
+Every job runs a make target, and `make check` runs them all locally.
+
+### CodeQL (`.github/workflows/codeql.yml`)
+
+Runs on every push and PR to `master` and weekly, with the same
+configuration and CLI version as `make codeql`: C/C++, Actions and
+Python (the `tools/` scripts).
+
+This is an advanced setup. GitHub rejects its results, and the Analyze
+jobs fail, while CodeQL default setup is enabled on the repository, so
+default setup stays off.
+
+### Repository settings CI depends on
+
+Two GitHub settings decide whether CI can pass and whether a merge can
+complete. `make gh-settings` (first in `make check`) and the release
+script's preflight both read them and fail before anything is pushed:
+
+- **CodeQL default setup** - must be off (Settings > Code security).
+- **Branch protection on `master`** - the required status checks must be
+  exactly the jobs in `tools/release-required-checks.txt`, the same list
+  the release script waits for. A required name that no job produces
+  blocks every merge, and a job left out can fail unnoticed.
+
+When a CI job is added, renamed or removed, change the workflow,
+`tools/release-required-checks.txt` and branch protection together.
+`make tests-release` checks the list against the workflows.
 
 ### Release CI (`.github/workflows/release.yml`)
 
@@ -146,6 +190,8 @@ Runs automatically when a version tag (`v*`) is pushed:
 4. Runs coverage report
 5. Extracts release notes from `CHANGELOG.md`
 6. Creates a GitHub Release with the tag and notes
+7. Runs `make arduino`; publishing to the PlatformIO and ESP-IDF
+   registries waits for it
 
 This means the release flow is:
 

@@ -14,18 +14,19 @@
 /* Platform stubs -- replace with your hardware                        */
 /* ------------------------------------------------------------------ */
 
-static void uart_putc(char c)
+static void uart_putc(XELP *ths, char c)
 {
+    (void)ths;   /* one UART here; see multi-instance for routing by ths */
     /* TODO: write c to UART TX register */
     /* while (!UART_TX_READY); UART_TX_REG = c; */
     (void)c;
 }
 
-static void uart_bksp(void)
+static void uart_bksp(XELP *ths)
 {
-    uart_putc('\b');
-    uart_putc(' ');
-    uart_putc('\b');
+    uart_putc(ths, '\b');
+    uart_putc(ths, ' ');
+    uart_putc(ths, '\b');
 }
 
 static int uart_rx_ready(void)
@@ -57,7 +58,7 @@ static XELPRESULT key_banner(XELP *ths, XELPKEYCODE c)
     return XELP_S_OK;
 }
 
-XELPKeyFuncMapEntry key_commands[] = {
+static const XELPKeyFuncMapEntry key_commands[] = {
     { &key_help,   '?', "show help"     },
     { &key_banner, 'b', "print banner"  },
     XELP_FUNC_ENTRY_LAST
@@ -66,12 +67,6 @@ XELPKeyFuncMapEntry key_commands[] = {
 /* ------------------------------------------------------------------ */
 /* CLI mode commands (type command, press ENTER)                        */
 /* ------------------------------------------------------------------ */
-
-static XELPRESULT cmd_help(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
 
 static XELPRESULT cmd_echo(XELP *ths, const char *args, int len)
 {
@@ -84,13 +79,13 @@ static XELPRESULT cmd_info(XELP *ths, const char *args, int len)
 {
     (void)args; (void)len;
     XelpOut(ths, "XELP size: ", 0);
-    /* On a real target you'd format sizeof(XELP) here */
+    XelpOutNum(ths, (XELPNUM)sizeof(XELP), 0);     /* xelp's own formatter: no printf */
     XelpOut(ths, " bytes\n", 0);
     return XELP_S_OK;
 }
 
-XELPCLIFuncMapEntry cli_commands[] = {
-    { &cmd_help, "help", "show help"            },
+/* "help" is built in (XELP_HELP_CMD); tables can be const and live in flash */
+static const XELPCLIFuncMapEntry cli_commands[] = {
     { &cmd_echo, "echo", "echo args back"       },
     { &cmd_info, "info", "show system info"     },
     XELP_FUNC_ENTRY_LAST
@@ -100,8 +95,9 @@ XELPCLIFuncMapEntry cli_commands[] = {
 /* THR mode pass-through (redirect keys to another peripheral)         */
 /* ------------------------------------------------------------------ */
 
-static void thr_passthrough(char c)
+static void thr_passthrough(XELP *ths, char c)
 {
+    (void)ths;
     /* TODO: forward c to a second UART (modem, debug port, etc.) */
     (void)c;
 }
@@ -110,15 +106,15 @@ static void thr_passthrough(char c)
 /* Mode change callback (optional)                                     */
 /* ------------------------------------------------------------------ */
 
-static void on_mode_change(int mode)
+static void on_mode_change(XELP *ths, int mode)
 {
-    extern XELP cli;
+    /* the callback gets the instance that changed mode */
     if (mode == XELP_MODE_CLI)
-        XelpOut(&cli, "[CLI mode]\n", 0);
+        XelpOut(ths, "[CLI mode]\n", 0);
     else if (mode == XELP_MODE_KEY)
-        XelpOut(&cli, "[KEY mode]\n", 0);
+        XelpOut(ths, "[KEY mode]\n", 0);
     else if (mode == XELP_MODE_THR)
-        XelpOut(&cli, "[THR mode]\n", 0);
+        XelpOut(ths, "[THR mode]\n", 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -127,7 +123,7 @@ static void on_mode_change(int mode)
 
 XELP cli;
 
-void main(void)
+int main(void)
 {
     XelpInit(&cli, "Bare Metal Example v1.0\n");
 

@@ -1,0 +1,14 @@
+info
+led 3 on
+led 3 off
+led 99 on
+led 1 dim
+num -255
+num 0x7f
+num 12h
+num
+num nope
+echo a "b c" d
+echo
+bogus arg
+help

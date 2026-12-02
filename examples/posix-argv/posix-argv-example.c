@@ -17,7 +17,7 @@
 /* Platform abstraction -- just putchar                                 */
 /* ------------------------------------------------------------------ */
 
-static void out_putc(char c) { putchar(c); }
+static void out_putc(XELP *ths, char c) { (void)ths; putchar(c); }
 
 /* ------------------------------------------------------------------ */
 /* Command handlers (XelpBuf2Argv style)                               */
@@ -46,14 +46,15 @@ static XELPRESULT cmd_echo(XELP *ths, const char *args, int len)
 }
 
 /*
- * divmod -- compute quotient and remainder using XelpBuf2Argv + XelpArgvInt.
+ * divmod -- compute quotient and remainder using XelpBuf2Argv + XelpArgvNum.
  * Usage: divmod <a> <b>
  * Sets R1 = a / b, R2 = a % b.
  */
 static XELPRESULT cmd_divmod(XELP *ths, const char *args, int len)
 {
     const char *argv[XELP_ARGV_MAX];
-    int argc, a, b;
+    int argc;
+    XELPNUM a, b;
 
     if (XelpBuf2Argv(ths, args, len, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK)
         return XELP_E_ERR;
@@ -61,15 +62,15 @@ static XELPRESULT cmd_divmod(XELP *ths, const char *args, int len)
         XelpOut(ths, "usage: divmod <a> <b>\n", 0);
         return XELP_E_ERR;
     }
-    if (XelpArgvInt(argv, argc, 1, &a) != XELP_S_OK ||
-        XelpArgvInt(argv, argc, 2, &b) != XELP_S_OK || b == 0) {
+    if (XelpArgvNum(argv, argc, 1, &a) != XELP_S_OK ||
+        XelpArgvNum(argv, argc, 2, &b) != XELP_S_OK || b == 0) {
         XelpOut(ths, "error: need two non-zero integers\n", 0);
         return XELP_E_ERR;
     }
-    ths->mR[1] = a / b;
-    ths->mR[2] = a % b;
-    printf("  divmod(%d, %d) => quotient=%d remainder=%d\n",
-           a, b, (int)ths->mR[1], (int)ths->mR[2]);
+    ths->mR[1] = (XELPREG)(a / b);
+    ths->mR[2] = (XELPREG)(a % b);
+    printf("  divmod(%ld, %ld) => quotient=%d remainder=%d\n",
+           (long)a, (long)b, (int)ths->mR[1], (int)ths->mR[2]);
     return XELP_S_OK;
 }
 
@@ -80,19 +81,19 @@ static XELPRESULT cmd_divmod(XELP *ths, const char *args, int len)
 static XELPRESULT cmd_divmod_old(XELP *ths, const char *args, int len)
 {
     XelpArgs it;
-    int a, b;
+    XELPNUM a, b;
 
     XelpArgsInit(&it, args, len);
     XelpNextTok(&it, 0);  /* skip command name */
-    if (XelpNextInt(&it, &a) != XELP_S_OK ||
-        XelpNextInt(&it, &b) != XELP_S_OK || b == 0) {
+    if (XelpNextNum(&it, &a) != XELP_S_OK ||
+        XelpNextNum(&it, &b) != XELP_S_OK || b == 0) {
         XelpOut(ths, "usage: divmod_old <a> <b>\n", 0);
         return XELP_E_ERR;
     }
-    ths->mR[1] = a / b;
-    ths->mR[2] = a % b;
-    printf("  divmod_old(%d, %d) => quotient=%d remainder=%d\n",
-           a, b, (int)ths->mR[1], (int)ths->mR[2]);
+    ths->mR[1] = (XELPREG)(a / b);
+    ths->mR[2] = (XELPREG)(a % b);
+    printf("  divmod_old(%ld, %ld) => quotient=%d remainder=%d\n",
+           (long)a, (long)b, (int)ths->mR[1], (int)ths->mR[2]);
     return XELP_S_OK;
 }
 
@@ -122,18 +123,11 @@ static XELPRESULT cmd_set(XELP *ths, const char *args, int len)
 /*
  * help -- wraps XelpHelp.
  */
-static XELPRESULT cmd_help(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
-
 /* ------------------------------------------------------------------ */
 /* Command table                                                       */
 /* ------------------------------------------------------------------ */
 
 XELPCLIFuncMapEntry commands[] = {
-    { &cmd_help,       "help",       "show help"                          },
     { &cmd_echo,       "echo",       "echo args (XelpBuf2Argv style)"    },
     { &cmd_divmod,     "divmod",     "divmod <a> <b> (Buf2Argv + ArgvInt)" },
     { &cmd_divmod_old, "divmod_old", "divmod <a> <b> (XelpArgs style)"   },

@@ -34,17 +34,19 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "../../src/xelp.h"
 
-void gPutChar(char c) {
+void gPutChar(XELP *ths, char c) {
+	(void)ths;
 	addch(c);
 	refresh();
 }
 
 
-void handleBackspace() {
+void handleBackspace(XELP *ths) {
+	(void)ths;
 	//ncurses stuff
 	int r,c;
 	getyx(stdscr, r, c);
-	move(r, c-1);   
+	move(r, c-1);
 	delch();
 	refresh();
 }
@@ -86,10 +88,15 @@ XELPRESULT printBanner(XELP *ths, XELPKEYCODE c) {
 	XelpOut(ths,XELP_BANNER_STR,-1); // XelpOut ==> print out a null terminated string, in this case the XELP banner in ascii
 	return XELP_S_OK;
 }
-void fooNormal(char c)
+/* Pass-through (THR) mode: every key goes here instead of to xelp, as if
+   forwarded to a second peripheral (a modem, a GPS, another MCU).  Press
+   CTRL-P to return to the CLI.  THR is a keyboard pass-through, not a
+   binary-safe channel: the mode-switch keys are still caught by xelp. */
+void thruOut(XELP *ths, char c)
 {
-	printw("fooNormal called (single-key mode)");
-	printw("%c",c);
+	(void)ths;
+	printw("[thru 0x%02x]", (unsigned char)c);
+	refresh();
 }
 
 
@@ -105,6 +112,38 @@ XELPKeyFuncMapEntry gMyKeyCommands[] =
 	XELP_FUNC_ENTRY_LAST
 	//{0         , 0 , ""              }
 };
+
+XELPRESULT cmdThru (XELP *ths, const char* args, int maxlen)
+{
+	(void)args; (void)maxlen;
+	XelpOut(ths, "CTRL-T: pass-through mode (keys go to thruOut). CTRL-P: back to the CLI.\n", 0);
+	return XELP_S_OK;
+}
+
+/* Per-command data lives in the handler, not the table: one handler reads
+   its arguments and calls a generic function.  Here the "LEDs" are bits. */
+static unsigned gLeds;
+static void led_set(int n, int on)
+{
+	if (on) gLeds |=  (1u << n);
+	else    gLeds &= ~(1u << n);
+}
+XELPRESULT cmdLed (XELP *ths, const char* args, int maxlen)
+{
+	XELPNUM n;
+	const char *s;
+	int slen;
+	if (XelpArgNum(args, maxlen, 1, &n) != XELP_S_OK || n < 0 || n > 7 ||
+	    XelpArgStr(args, maxlen, 2, &s, &slen) != XELP_S_OK) {
+		XelpOut(ths, "usage: led <0-7> on|off\n", 0);
+		return XELP_E_ERR;
+	}
+	led_set((int)n, XelpStrEq(s, slen, "on") == XELP_S_OK);
+	XelpOut(ths, "leds = ", 0);
+	XelpOutUNum(ths, gLeds, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 4);
+	XelpOut(ths, "\n", 0);
+	return XELP_S_OK;
+}
 
 XELPRESULT cmdCLS (XELP *ths, const char* args, int maxlen)
 {
@@ -149,26 +188,38 @@ XELPRESULT cmdNumToks (XELP *ths, const char* args, int maxlen)
 };
 XELPRESULT cmdPrintR (XELP *ths, const char* args, int maxlen){
 	(void)args; (void)maxlen;
-	printw("R0=%d R1=%d R2=%d R3=%d\n",
-	       XELP_R0(*ths), XELP_R1(*ths), XELP_R2(*ths), XELP_R3(*ths));
+	int i;
+	for (i = 0; i < 4; i++) {
+		XelpOut(ths, i ? " R" : "R", 0);
+		XelpOutNum(ths, i, 0);
+		XelpOut(ths, "=", 0);
+		XelpOutNum(ths, ths->mR[i], 0);
+	}
+	XelpOut(ths, "\n", 0);
 	return XELP_R0(*ths);
 }
 
 XELPRESULT cmdDivmod (XELP *ths, const char* args, int maxlen){
 	XelpArgs a;
-	int dividend, divisor;
+	XELPNUM dividend, divisor;
 	XelpArgsInit(&a, args, maxlen);
 	XelpNextTok(&a, 0);              /* skip command name */
-	XelpNextInt(&a, &dividend);
-	XelpNextInt(&a, &divisor);
+	if (XelpNextNum(&a, &dividend) != XELP_S_OK ||
+	    XelpNextNum(&a, &divisor) != XELP_S_OK) {
+		printw("usage: divmod <a> <b>\n");
+		return XELP_E_ERR;
+	}
 
 	if (divisor == 0) {
 		printw("divmod: division by zero\n");
 		return XELP_E_ERR;
 	}
-	ths->mR[1] = dividend / divisor;
-	ths->mR[2] = dividend % divisor;
-	printw("%d / %d = %d remainder %d\n", dividend, divisor, ths->mR[1], ths->mR[2]);
+	ths->mR[1] = (XELPREG)(dividend / divisor);
+	ths->mR[2] = (XELPREG)(dividend % divisor);
+	XelpOutNum(ths, dividend, 0); XelpOut(ths, " / ", 0);
+	XelpOutNum(ths, divisor, 0);  XelpOut(ths, " = ", 0);
+	XelpOutNum(ths, ths->mR[1], 0); XelpOut(ths, " remainder ", 0);
+	XelpOutNum(ths, ths->mR[2], 0); XelpOut(ths, "\n", 0);
 	return XELP_S_OK;
 }
 
@@ -197,46 +248,34 @@ XELPRESULT cmdListToks (XELP *ths, const char* args, int maxlen)
 	return XELP_S_OK;
 };
 
-XELPRESULT cmdHelp (XELP *ths, const char* args, int maxlen)
-{
-	(void)args; (void)maxlen;
-	return XelpHelp(ths);
-}
-
 XELPRESULT cmdExit (XELP *ths, const char* args, int maxlen) {
 	(void)ths; (void)args; (void)maxlen;
 	gExit = 1;
 	return XELP_S_OK;
 }
 XELPRESULT cmdPrintNum (XELP *ths, const char *args, int maxlen) {
-	XelpBuf b,tok;
-    (void)ths;
-
-    XELP_XB_INIT(b,(char*)args,maxlen);
-    XelpTokN(&b,1,&tok),
-
-	printw("[%d]\n",XelpStr2Int(tok.s,tok.p-tok.s));
+	XELPNUM v;
+	if (XelpArgNum(args, maxlen, 1, &v) != XELP_S_OK) {
+		XelpOut(ths, "usage: printnum <number>\n", 0);
+		return XELP_E_ERR;
+	}
+	/* xelp's own formatter: decimal, then 0x hex, through the instance's output */
+	XelpOut(ths, "[", 0);
+	XelpOutNum(ths, v, XELP_NUM_DEC);
+	XelpOut(ths, "] [", 0);
+	XelpOutNum(ths, v, XELP_NUM_HEX | XELP_NUM_PFX);
+	XelpOut(ths, "]\n", 0);
 	return XELP_S_OK;
 }
 
 XELPRESULT cmdMath (XELP *ths, const char* args, int maxlen) {
-	XelpBuf b,tok;
-    int i,j,k=0;
+    XELPNUM i = 0, j = 0, k = 0;
     int op;
 
-    XELP_XB_INIT(b,(char*)args,maxlen);
-    XelpTokN(&b,0,&tok),
+	op = *args;
 
-
-	op = *b.s;
-
-    XELP_XB_TOP(b);
-    XelpTokN(&b,1,&tok);
-    i = XelpStr2Int(tok.s,tok.p-tok.s);
-
-    XELP_XB_TOP(b);
-    XelpTokN(&b,2,&tok);
-	j =XelpStr2Int(tok.s,tok.p-tok.s);
+    XelpArgNum(args, maxlen, 1, &i);
+    XelpArgNum(args, maxlen, 2, &j);
 
 	switch(op) {
 		case '+':
@@ -246,17 +285,23 @@ XELPRESULT cmdMath (XELP *ths, const char* args, int maxlen) {
 		case '*':
 			k=i*j;	break;
 		case '/':
+			if (j == 0) { XelpOut(ths, "division by zero\n", 0); return XELP_E_ERR; }
 			k=i/j;	break;
 		case '|':
 			k=i|j;	break;
 		case '&':
 			k=i&j;	break;
 		case '^':
-			k=i&j;	break;
+			k=i^j;	break;
 		case '%':
+			if (j == 0) { XelpOut(ths, "division by zero\n", 0); return XELP_E_ERR; }
 			k=i%j;  break;
 	}
-	printw("%d %c %d = %d",i,(char) op,j,k);
+	XelpOutNum(ths, i, 0);
+	XelpOut(ths, " ", 0); XelpPutc(ths, (char)op); XelpOut(ths, " ", 0);
+	XelpOutNum(ths, j, 0);
+	XelpOut(ths, " = ", 0);
+	XelpOutNum(ths, k, 0);
 	XelpOut(ths,"\n",1);
 	return XELP_S_OK;
 }
@@ -267,8 +312,9 @@ XELPCLIFuncMapEntry gMyCLICommands[] =
 	{&cmdEcho    		, "echo"	,  "print args to screen"       },
 	{&cmdNumToks 		, "numtoks" ,  "print number of arguments"  },
 	{&cmdListToks		, "lt"      ,  "list parsed tokens"         },
-	{&cmdHelp	 		, "help"    ,  "help"						},
-	{&cmdPrintNum       , "num"     ,  "print integer to console"    },
+	{&cmdPrintNum       , "num"     ,  "num <n>: decimal and hex"    },
+	{&cmdLed            , "led"     ,  "led <0-7> on|off"            },
+	{&cmdThru           , "thru"    ,  "how to use pass-through mode"},
 	{&cmdCLS			, "cls"		,  "clear screen"                },
 	{&cmdHome			, "home"	,  "cursor to top-left"          },
 	{&cmdMath           , "+"       ,  "add two numbers"            },
@@ -282,18 +328,19 @@ XELPCLIFuncMapEntry gMyCLICommands[] =
 };
 
 //modeChangeMsg is a callback when mode is switched from CLI / Thru / Key
-void modeChangeMsg(int mode) {
+void modeChangeMsg(XELP *ths, int mode) {
+	(void)ths;
 	if (mode == XELP_MODE_CLI) {
 		printw("Mode changed to CLI\n");
-		return;	
+		return;
 	}
 	if (mode == XELP_MODE_KEY) {
 		printw("Mode changed to KEY\n");
-		return;	
-	}	
+		return;
+	}
 	if (mode == XELP_MODE_THR) {
 		printw("Mode changed to THR\n");
-		return;	
+		return;
 	}
 	printw("Unknown mode. %d",mode);
 	return;
@@ -360,6 +407,7 @@ int main (int argc, char *argv[])
 	XELP_SET_FN_ERR(example,  &gPutChar);        /* error output       */
 	XELP_SET_FN_BKSP(example, &handleBackspace); /* destructive bksp   */
 	XELP_SET_FN_EMCHG(example,&modeChangeMsg);   /* mode change notify */
+	XELP_SET_FN_THR(example,  &thruOut);         /* pass-through target */
 	XELP_SET_FN_KEY(example,   gMyKeyCommands);   /* single-key table   */
 	XELP_SET_FN_CLI(example,   gMyCLICommands);   /* CLI command table   */
 	XELP_SET_VAL_CLI_PROMPT(example, "xelp>");    /* per-instance prompt */

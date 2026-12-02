@@ -3,8 +3,8 @@
  *
  * Demonstrates XelpBuf2Argv for argc/argv-style argument parsing:
  *   - echo: argv iteration
- *   - led:  XelpArgvInt for a single integer arg
- *   - divmod: XelpArgvInt + register returns (R1/R2)
+ *   - led:  XelpArgvNum for a single integer arg
+ *   - divmod: XelpArgvNum + register returns (R1/R2)
  *
  * Works on any Arduino board with a Serial port.
  * Open the Serial Monitor at 115200 baud and type "help".
@@ -20,18 +20,14 @@ XELP cli;
 /* Output callback                                                     */
 /* ------------------------------------------------------------------ */
 
-void writeChar(char c) {
+void writeChar(XELP *ths, char c) {
+    (void)ths;
     Serial.write(c);
 }
 
 /* ------------------------------------------------------------------ */
 /* Command handlers (all use XelpBuf2Argv)                             */
 /* ------------------------------------------------------------------ */
-
-XELPRESULT cmdHelp(XELP *ths, const char* args, int len) {
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
 
 XELPRESULT cmdBanner(XELP *ths, const char* args, int len) {
     (void)ths; (void)args; (void)len;
@@ -51,9 +47,9 @@ XELPRESULT cmdEcho(XELP *ths, const char* args, int len) {
 }
 
 XELPRESULT cmdLed(XELP *ths, const char* args, int len) {
-    int val;
+    XELPNUM val;
     XELP_PARSE_ARGV(ths, args, len);
-    if (XelpArgvInt(argv, argc, 1, &val) != XELP_S_OK) {
+    if (XelpArgvNum(argv, argc, 1, &val) != XELP_S_OK) {
         XelpOut(ths, "usage: led <0|1>\n", 0);
         return XELP_E_ERR;
     }
@@ -63,10 +59,10 @@ XELPRESULT cmdLed(XELP *ths, const char* args, int len) {
 }
 
 XELPRESULT cmdDivmod(XELP *ths, const char* args, int len) {
-    int a, d;
+    XELPNUM a, d;
     XELP_PARSE_ARGV(ths, args, len);
-    if (XelpArgvInt(argv, argc, 1, &a) != XELP_S_OK ||
-        XelpArgvInt(argv, argc, 2, &d) != XELP_S_OK) {
+    if (XelpArgvNum(argv, argc, 1, &a) != XELP_S_OK ||
+        XelpArgvNum(argv, argc, 2, &d) != XELP_S_OK) {
         XelpOut(ths, "usage: divmod <a> <b>\n", 0);
         return XELP_E_ERR;
     }
@@ -74,8 +70,8 @@ XELPRESULT cmdDivmod(XELP *ths, const char* args, int len) {
         XelpOut(ths, "division by zero\n", 0);
         return XELP_E_ERR;
     }
-    ths->mR[1] = a / d;
-    ths->mR[2] = a % d;
+    ths->mR[1] = (XELPREG)(a / d);
+    ths->mR[2] = (XELPREG)(a % d);
     return XELP_S_OK;
 }
 
@@ -84,7 +80,6 @@ XELPRESULT cmdDivmod(XELP *ths, const char* args, int len) {
 /* ------------------------------------------------------------------ */
 
 XELPCLIFuncMapEntry gMyCLICommands[] = {
-    { &cmdHelp,   "help",   "show help"                        },
     { &cmdBanner, "banner", "print banner"                     },
     { &cmdEcho,   "echo",   "echo <args...>"                   },
     { &cmdLed,    "led",    "led <0|1> -- set LED"             },

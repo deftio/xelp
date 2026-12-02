@@ -1,18 +1,40 @@
 /*
- * XelpArduino.h -- Header-only C++ wrapper for the xelp CLI library.
+ * XelpArduino.h -- xelp for Arduino: a console bound to a Stream, with full
+ * Arduino Print (floats, String, Printable, printf where the core has it).
  *
- * Provides a thin XelpCLI class that wraps the raw C XELP struct.
- * Designed for Arduino but also compiles on desktop C++ (without poll()).
+ * This is the one platform layer.  It is a thin adapter over the portable
+ * C++ wrapper in XelpCLI.h, which knows nothing about Arduino; ESP-IDF,
+ * Pico SDK and POSIX builds never see this file.
  *
- * Two ways to register commands:
- *   C way:   setCommands() with a static XELPCLIFuncMapEntry array.
- *   C++ way: commands({...}) with inline lambdas (Easy API).
+ *   #include <XelpArduino.h>
  *
- * These are mutually exclusive: do not mix setCommands() with commands().
+ *   XelpArduino usb, ble;                        // any number of consoles
  *
- * Usage:
- *   #include "xelp.h"
- *   #include "XelpArduino.h"
+ *   static void cmd_temp(XelpArduino& c, int, const char**) {
+ *       c.println(readTemp(), 2);                // to the console that asked
+ *   }
+ *   static const XelpArduino::Cmd kCmds[] = {
+ *       { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
+ *       XELP_FUNC_ENTRY_LAST
+ *   };
+ *
+ *   void setup() {
+ *       Serial.begin(115200);
+ *       usb.begin("My Device", Serial);    usb.commands(kCmds);
+ *       ble.begin("My Device", bleStream); ble.commands(kCmds);   // same table
+ *   }
+ *   void loop() { usb.poll(); ble.poll(); }
+ *
+ * Handlers may take XelpArduino& (Arduino printing) or XelpCLI& (portable:
+ * the same code builds on every platform); both go through
+ * XelpArduino::cmd<&fn>.  Plain C handlers work too, and reach the adapter
+ * with XelpArduino::from(x).  A table that uses XelpArduino& handlers
+ * belongs on an XelpArduino; on a plain XelpCLI those entries return
+ * XELP_E_ERR instead of running.
+ *
+ * The XelpCLI& a portable handler receives is a view of the console for
+ * that call, like raw() pointers: don't keep it beyond the adapter's life.
+ * Platform printing may allocate (String, printf), so keep it out of ISRs.
  *
  * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see xelp.h for full license text.
@@ -21,422 +43,225 @@
 #ifndef XELP_ARDUINO_H
 #define XELP_ARDUINO_H
 
-#include "xelp.h"
-#include <stddef.h>           /* offsetof */
-#include <initializer_list>   /* std::initializer_list */
-
-/* The Easy API (commands({...})) requires XELP_ENABLE_ARGV for safe
-   tokenization.  Without it, the fallback tokenizer would write NUL
-   through token pointers, corrupting ROM or const script strings. */
-#if defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_ARGV)
-#error "XelpArduino.h Easy API requires XELP_ENABLE_ARGV. Enable it in xelpcfg.h or xelp_ovr.h."
-#endif
-
-#ifdef ARDUINO
 #include <Arduino.h>
-#endif
+#include "XelpCLI.h"
 
-/* Capacity limits for Easy API command registration.
-   Override before including this header to increase. */
-#ifndef XELP_MAX_CLI_CMDS
-#define XELP_MAX_CLI_CMDS 16
-#endif
-#ifndef XELP_MAX_KEY_CMDS
-#define XELP_MAX_KEY_CMDS 8
-#endif
-#ifndef XELP_MAX_EASY_ARGV
-#define XELP_MAX_EASY_ARGV XELP_ARGV_MAX
-#endif
-
-class XelpCLI;
-
-/* Easy API callback signatures */
-typedef void (*XelpEasyCliFn)(XelpCLI&, int, const char**);
-typedef void (*XelpEasyKeyFn)(XelpCLI&, XELPKEYCODE);
-
-/* Descriptor for bulk CLI command registration via commands({...}). */
-struct XelpCmd {
-    const char*    name;
-    const char*    help;
-    XelpEasyCliFn  fn;
-};
-
-/* Descriptor for bulk key command registration via keyCommands({...}). */
-struct XelpKeyCmd {
-    XELPKEYCODE    key;
-    const char*    help;
-    XelpEasyKeyFn  fn;
-};
-
-class XelpCLI {
+class XelpArduino : public Print {
 public:
-    /* ---- Initialization ------------------------------------------- */
+    typedef XelpCLI::Cmd Cmd;
+    typedef XelpCLI::Key Key;
+    typedef XELPRESULT (*UnknownFn)(XelpArduino& c, const char* line, int len);
 
-    /**
-     * Initialize the xelp instance.
-     * Call this in setup() after Serial.begin().
-     *
-     * @param aboutMsg  Null-terminated about/version string (stored by pointer).
-     * @param outputFn  Function that emits one character (e.g. Serial.write).
-     *                  Pass nullptr if using output(Stream&) instead.
-     */
-    void begin(const char* aboutMsg, void (*outputFn)(char))
+    /* ---- Life cycle ------------------------------------------------------- */
+
+    XelpArduino() : m_stream(nullptr), m_err(nullptr), m_unknown(nullptr) { m_cli._bindAdapter(this); }
+
+    /** Initialize (or fully reset) the console and bind it to a Stream for
+        input (poll) and output.  Attach setAppPtr() after this call. */
+    void begin(const char* about, Stream& s)
     {
-        XelpInit(&m_x, aboutMsg);
-        if (outputFn)
-            XELP_SET_FN_OUT(m_x, outputFn);
-    }
-
-    /* ---- Command tables (Tier 1 -- static arrays) ----------------- */
-
+        m_cli.init(about, &_out);
 #ifdef XELP_ENABLE_CLI
-    /** Set the CLI command table (static array, terminated by XELP_FUNC_ENTRY_LAST). */
-    void setCommands(XELPCLIFuncMapEntry* table)
-    {
-        XELP_SET_FN_CLI(m_x, table);
-    }
+        m_cli.setBackspace(&_bksp);
 #endif
-
-#ifdef XELP_ENABLE_KEY
-    /** Set the single-key command table (static array, terminated by XELP_FUNC_ENTRY_LAST). */
-    void setKeyCommands(XELPKeyFuncMapEntry* table)
-    {
-        XELP_SET_FN_KEY(m_x, table);
-    }
-#endif
-
-    /* ---- Easy API (C++ way) --------------------------------------- */
-
-#ifdef XELP_ENABLE_CLI
-    /** Register all CLI commands at once. */
-    bool commands(std::initializer_list<XelpCmd> cmds)
-    {
-        for (const auto& c : cmds)
-            if (!_addCmd(c.name, c.help, c.fn)) return false;
-        return true;
+        m_stream = &s;
+        m_err = nullptr;
+        m_unknown = nullptr;
+        m_cli._bindAdapter(this);
     }
 
-    /** Set the unknown-command handler (easy signature). */
-    void onUnknown(XelpEasyCliFn fn)
-    {
-        s_unknownFn = fn;
-        XELP_SET_FN_DEF_CLI(m_x, &_unknownDispatch);
-    }
-#endif
+    /** Send diagnostics (err(), XelpErr) to a separate Stream, for example
+        USB serial while this console streams data. */
+    void errOutput(Stream& s) { m_err = &s; m_cli.setErrorOutput(&_errOut); }
 
-#ifdef XELP_ENABLE_KEY
-    /** Register all key commands at once. */
-    bool keyCommands(std::initializer_list<XelpKeyCmd> cmds)
+    /** Read everything the Stream has and feed it to the console. */
+    void poll()
     {
-        for (const auto& c : cmds)
-            if (!_addKey(c.key, c.help, c.fn)) return false;
-        return true;
-    }
-#endif
-
-    /* ---- Optional callbacks --------------------------------------- */
-
-#ifdef XELP_CLI_PROMPT
-    /**
-     * Set the CLI prompt string (e.g. "mydev>").
-     * Only effective when xelpcfg.h defines XELP_CLI_PROMPT as (ths->mpPrompt).
-     * If XELP_CLI_PROMPT is a fixed string literal, this call has no effect.
-     */
-    void setPrompt(const char* p)
-    {
-        XELP_SET_VAL_CLI_PROMPT(m_x, p);
+        if (!m_stream) return;
+        while (m_stream->available() > 0)
+            m_cli.parseKey((char)m_stream->read());
     }
 
-    /** Convenience alias for setPrompt(). */
-    void prompt(const char* p) { setPrompt(p); }
-#endif
-
-#ifdef XELP_ENABLE_CLI
-    /** Set the destructive-backspace handler for the CLI prompt. */
-    void setBackspace(void (*fn)())
+    /** Copies get the same configuration, bound to the copy itself.  Streams
+        and the application pointer still refer to the original objects until
+        you rebind them. */
+    XelpArduino(const XelpArduino& o)
+        : Print(o), m_cli(o.m_cli), m_stream(o.m_stream), m_err(o.m_err), m_unknown(o.m_unknown)
     {
-        XELP_SET_FN_BKSP(m_x, fn);
+        m_cli._bindAdapter(this);
     }
-
-    /** Set the default handler for unrecognized CLI commands (raw C signature). */
-    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int))
+    XelpArduino& operator=(const XelpArduino& o)
     {
-        XELP_SET_FN_DEF_CLI(m_x, fn);
-    }
-#endif
-
-#ifdef XELP_ENABLE_THR
-    /** Set the pass-through callback (called for each key in THR mode). */
-    void setPassThru(void (*fn)(char))
-    {
-        XELP_SET_FN_THR(m_x, fn);
-    }
-#endif
-
-#ifdef XELP_ENABLE_KEY
-    /** Set the default handler for unmapped single-key presses. */
-    void setDefaultKeyHandler(XELPRESULT (*fn)(XELP*, XELPKEYCODE))
-    {
-        XELP_SET_FN_DEF_KEY(m_x, fn);
-    }
-#endif
-
-    /** Set the error callback (called when xelp encounters an error). */
-    void setErrorHandler(void (*fn)(char))
-    {
-        XELP_SET_FN_ERR(m_x, fn);
-    }
-
-    /** Set the mode-change callback (called when switching CLI/KEY/THR). */
-    void setModeChangeHandler(void (*fn)(int))
-    {
-        XELP_SET_FN_EMCHG(m_x, fn);
-    }
-
-    /* ---- Stream-based output (Arduino only) ----------------------- */
-
-#ifdef ARDUINO
-    /**
-     * Bind a Stream for automatic output and backspace handling.
-     * Replaces the output function pointer set in begin().
-     *
-     * Note: uses a static pointer, so only one XelpCLI instance at a
-     * time can use stream output. For multi-instance, use begin() with
-     * per-instance output functions instead.
-     */
-    void output(Stream& stream)
-    {
-        s_outStream = &stream;
-        XELP_SET_FN_OUT(m_x, &_streamOut);
-#ifdef XELP_ENABLE_CLI
-        XELP_SET_FN_BKSP(m_x, &_streamBksp);
-#endif
-    }
-#endif
-
-    /* ---- Runtime -------------------------------------------------- */
-
-#ifdef ARDUINO
-    /**
-     * Drain all available bytes from a Stream and feed them to xelp.
-     * Call this in loop().
-     *
-     * Works with Serial, SoftwareSerial, WiFiClient, or any Stream subclass.
-     */
-    void poll(Stream& stream)
-    {
-        while (stream.available() > 0) {
-            char c = (char)stream.read();
-            XelpParseKey(&m_x, c);
+        if (this != &o) {
+            m_cli = o.m_cli;
+            m_stream = o.m_stream;
+            m_err = o.m_err;
+            m_unknown = o.m_unknown;
+            m_cli._bindAdapter(this);
         }
+        return *this;
     }
-#endif
+
+    /** The adapter that owns the console behind x, or nullptr when x belongs
+        to a plain XelpCLI.  x must come from a live C++ wrapper. */
+    static XelpArduino* from(XELP* x)
+    {
+        return static_cast<XelpArduino*>(XelpCLI::from(x)._adapterPtr());
+    }
+
+    XELP*       raw()       { return m_cli.raw(); }
+    const XELP* raw() const { return m_cli.raw(); }
+
+    /* ---- Print ------------------------------------------------------------------ */
+
+    /** Every Print overload ends here: one byte through the console's output
+        path, so mute applies and output goes to this console's Stream. */
+    size_t write(uint8_t c) override { XelpPutc(m_cli.raw(), (char)c); return 1; }
+    using Print::write;
+
+    /* ---- Tables and handlers ----------------------------------------------- */
 
 #ifdef XELP_ENABLE_CLI
-    /**
-     * Execute a script (one or more semicolon/newline-separated commands).
-     * The buffer is not modified and can live in ROM/flash.
-     */
-    XELPRESULT run(const char* script)
-    {
-        return XelpParse(&m_x, script, XelpStrLen(script));
-    }
+    void commands(const Cmd* table) { m_cli.commands(table); }
 #endif
-
-    /** Process a single keypress through xelp's interactive parser. */
-    XELPRESULT parseKey(char key)
-    {
-        return XelpParseKey(&m_x, key);
-    }
-
-    /** Print a null-terminated string through xelp's output function. */
-    void print(const char* msg)
-    {
-        XelpOut(&m_x, msg, XelpStrLen(msg));
-    }
-
-#ifdef XELP_ENABLE_HELP
-    /** Print the built-in help listing. */
-    XELPRESULT help()
-    {
-        return XelpHelp(&m_x);
-    }
-#endif
-
-    /* ---- Registers ------------------------------------------------ */
-
-    /** Read command status (engine-owned, read-only). */
-    XELPREG  r0() const { return m_x.mR[0]; }
-
-    /** Read/write command-specific return registers. */
-    XELPREG  r1() const { return m_x.mR[1]; }
-    XELPREG  r2() const { return m_x.mR[2]; }
-    XELPREG  r3() const { return m_x.mR[3]; }
-    XELPREG& r1()       { return m_x.mR[1]; }
-    XELPREG& r2()       { return m_x.mR[2]; }
-    XELPREG& r3()       { return m_x.mR[3]; }
-
-    /* ---- argv helpers ----------------------------------------------- */
-
-#ifdef XELP_ENABLE_ARGV
-    /** Get argv[n] as int. */
-    static XELPRESULT argInt(const char** argv, int argc, int n, int* val)
-    {
-        return XelpArgvInt(argv, argc, n, val);
-    }
-
-    /** Get argv[n] as string + length. */
-    static XELPRESULT argStr(const char** argv, int argc, int n,
-                             const char** s, int* slen)
-    {
-        return XelpArgvStr(argv, argc, n, s, slen);
-    }
-#endif
-
-    /* ---- Escape hatch --------------------------------------------- */
-
-    /** Access the underlying C struct for anything the wrapper doesn't expose. */
-    XELP*       raw()       { return &m_x; }
-    const XELP* raw() const { return &m_x; }
-
-private:
-    /* m_x MUST remain the first member so that _fromRaw() works. */
-    XELP m_x;
-
-#ifdef XELP_ENABLE_CLI
-    XELPCLIFuncMapEntry  m_cliTable[XELP_MAX_CLI_CMDS + 1]; /* +1 sentinel */
-    int                  m_nCli = 0;
-    XelpEasyCliFn        m_easyCliFns[XELP_MAX_CLI_CMDS];
-#endif
-
 #ifdef XELP_ENABLE_KEY
-    XELPKeyFuncMapEntry  m_keyTable[XELP_MAX_KEY_CMDS + 1];
-    int                  m_nKey = 0;
-    XelpEasyKeyFn        m_easyKeyFns[XELP_MAX_KEY_CMDS];
+    void keys(const Key* table) { m_cli.keys(table); }
 #endif
 
-    /* ---- Static state (single-instance limitation for easy API) --- */
-
-#ifdef ARDUINO
-    static inline Stream* s_outStream = nullptr;
-#endif
-
-#ifdef XELP_ENABLE_CLI
-    static inline XelpEasyCliFn s_unknownFn = nullptr;
-#endif
-
-    /* ---- Internal helpers ----------------------------------------- */
-
-    /** Recover XelpCLI& from XELP* using offsetof (m_x is first member). */
-    static XelpCLI& _fromRaw(XELP* p)
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_ARGV)
+    /* cmd<&fn> for handlers taking XelpArduino& ... */
+    template <XELPRESULT (*Fn)(XelpArduino&, int, const char**)>
+    static XELPRESULT cmd(XELP* x, const char* line, int len)
     {
-        return *reinterpret_cast<XelpCLI*>(
-            reinterpret_cast<char*>(p) - offsetof(XelpCLI, m_x));
-    }
-
-#ifdef ARDUINO
-    static void _streamOut(char c)
-    {
-        if (s_outStream) s_outStream->write(c);
-    }
-
-    static void _streamBksp()
-    {
-        if (s_outStream) {
-            s_outStream->write('\b');
-            s_outStream->write(' ');
-            s_outStream->write('\b');
-        }
-    }
-#endif
-
-#ifdef XELP_ENABLE_CLI
-    bool _addCmd(const char* name, const char* help, XelpEasyCliFn fn)
-    {
-        if (m_nCli >= XELP_MAX_CLI_CMDS) return false;
-        m_cliTable[m_nCli] = { &_easyCliDispatch, name, help };
-        m_easyCliFns[m_nCli] = fn;
-        m_nCli++;
-        _rebuildCliSentinel();
-        return true;
-    }
-
-    void _rebuildCliSentinel()
-    {
-        m_cliTable[m_nCli] = {0, 0, 0};
-        XELP_SET_FN_CLI(m_x, m_cliTable);
-    }
-
-    /**
-     * Shared dispatcher for all Tier 3 easy CLI commands.
-     * Finds the matching entry by name, parses argv, and calls the easy fn.
-     */
-    static XELPRESULT _easyCliDispatch(XELP* ths, const char* args, int len)
-    {
-        XelpCLI& cli = _fromRaw(ths);
-        const char *argv[XELP_MAX_EASY_ARGV];
+        XelpArduino* a = from(x);
+        const char* argv[XELP_MAX_EASY_ARGV];
         int argc = 0;
-
-        if (XelpBuf2Argv(ths, args, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
+        if (!a) return XELP_E_ERR;
+        if (XelpBuf2Argv(x, line, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
             return XELP_E_ERR;
-        if (argc < 1) return XELP_E_ERR;
-
-        for (int i = 0; i < cli.m_nCli; i++) {
-            if (cli.m_cliTable[i].mFunPtr == &_easyCliDispatch &&
-                XelpStrEq(argv[0], XelpStrLen(argv[0]),
-                          cli.m_cliTable[i].mpCmd) == XELP_S_OK) {
-                cli.m_easyCliFns[i](cli, argc, argv);
-                return XELP_S_OK;
-            }
-        }
-        return XELP_E_CMDNOTFOUND;
+        return Fn(*a, argc, argv);
     }
-
-    static XELPRESULT _unknownDispatch(XELP* ths, const char* args, int len)
+    template <void (*Fn)(XelpArduino&, int, const char**)>
+    static XELPRESULT cmd(XELP* x, const char* line, int len)
     {
-        if (!s_unknownFn) return XELP_S_OK;
-        XelpCLI& cli = _fromRaw(ths);
-        const char *argv[XELP_MAX_EASY_ARGV];
+        XelpArduino* a = from(x);
+        const char* argv[XELP_MAX_EASY_ARGV];
         int argc = 0;
-
-        if (XelpBuf2Argv(ths, args, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
+        if (!a) return XELP_E_ERR;
+        if (XelpBuf2Argv(x, line, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
             return XELP_E_ERR;
-        s_unknownFn(cli, argc, argv);
+        Fn(*a, argc, argv);
         return XELP_S_OK;
     }
-#endif /* XELP_ENABLE_CLI */
+    /* ... and for portable handlers taking XelpCLI&, so one spelling serves both */
+    template <XELPRESULT (*Fn)(XelpCLI&, int, const char**)>
+    static XELPRESULT cmd(XELP* x, const char* line, int len) { return XelpCLI::cmd<Fn>(x, line, len); }
+    template <void (*Fn)(XelpCLI&, int, const char**)>
+    static XELPRESULT cmd(XELP* x, const char* line, int len) { return XelpCLI::cmd<Fn>(x, line, len); }
+#endif
 
 #ifdef XELP_ENABLE_KEY
-    bool _addKey(XELPKEYCODE key, const char* help, XelpEasyKeyFn fn)
-    {
-        if (m_nKey >= XELP_MAX_KEY_CMDS) return false;
-        m_keyTable[m_nKey] = { &_easyKeyDispatch, key, help };
-        m_easyKeyFns[m_nKey] = fn;
-        m_nKey++;
-        _rebuildKeySentinel();
-        return true;
-    }
+    template <XELPRESULT (*Fn)(XelpArduino&, XELPKEYCODE)>
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); return a ? Fn(*a, k) : XELP_E_ERR; }
+    template <void (*Fn)(XelpArduino&, XELPKEYCODE)>
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); if (!a) return XELP_E_ERR; Fn(*a, k); return XELP_S_OK; }
+    template <XELPRESULT (*Fn)(XelpCLI&, XELPKEYCODE)>
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { return XelpCLI::key<Fn>(x, k); }
+    template <void (*Fn)(XelpCLI&, XELPKEYCODE)>
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { return XelpCLI::key<Fn>(x, k); }
+#endif
 
-    void _rebuildKeySentinel()
+#ifdef XELP_ENABLE_CLI
+    /** Unknown-command hook with the raw line; result lands in r0().  Either
+        form; nullptr clears.  The last registration wins. */
+    void onUnknown(UnknownFn fn)
     {
-        m_keyTable[m_nKey] = {0, 0, 0};
-        XELP_SET_FN_KEY(m_x, m_keyTable);
+        m_unknown = fn;
+        m_cli.setDefaultCommandHandler(fn ? &_unknownThunk : nullptr);
     }
+    void onUnknown(XelpCLI::UnknownFn fn) { m_unknown = nullptr; m_cli.onUnknown(fn); }
+    void onUnknown(decltype(nullptr))     { m_unknown = nullptr; m_cli.onUnknown(nullptr); }
+    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int))
+    {
+        m_unknown = nullptr;
+        m_cli.setDefaultCommandHandler(fn);
+    }
+#endif
+#ifdef XELP_ENABLE_KEY
+    void setDefaultKeyHandler(XELPRESULT (*fn)(XELP*, XELPKEYCODE)) { m_cli.setDefaultKeyHandler(fn); }
+#endif
+    void setModeChangeHandler(XelpModeFn fn) { m_cli.setModeChangeHandler(fn); }
+#ifdef XELP_ENABLE_THR
+    void setPassThru(XelpThruFn fn) { m_cli.setPassThru(fn); }
+#endif
+#ifdef XELP_CLI_PROMPT
+    void setPrompt(const char* p) { m_cli.setPrompt(p); }
+#endif
 
-    /** Shared dispatcher for all Tier 3 easy key commands. */
-    static XELPRESULT _easyKeyDispatch(XELP* ths, XELPKEYCODE key)
+    /* ---- Everything else forwards to the portable console --------------------- */
+
+    void  setAppPtr(void* p) { m_cli.setAppPtr(p); }
+    void* appPtr() const     { return m_cli.appPtr(); }
+
+    XELPRESULT parseKey(char c) { return m_cli.parseKey(c); }
+#ifdef XELP_ENABLE_CLI
+    XELPRESULT run(const char* script)          { return m_cli.run(script); }
+    XELPRESULT run(const char* script, int len) { return m_cli.run(script, len); }
+    void discardInput() { m_cli.discardInput(); }
+#endif
+#ifdef XELP_ENABLE_HELP
+    XELPRESULT help() { return m_cli.help(); }
+#endif
+    void echo(char mode)       { m_cli.echo(mode); }
+    char echoMode() const      { return m_cli.echoMode(); }
+    void outputEnable(bool on) { m_cli.outputEnable(on); }
+    bool outputEnabled() const { return m_cli.outputEnabled(); }
+    void err(const char* s)    { m_cli.err(s); }
+#ifdef XELP_ENABLE_NUMOUT
+    void printNum(XELPNUM v, int fmt = 0)   { m_cli.printNum(v, fmt); }
+    void printUNum(XELPUNUM v, int fmt = 0) { m_cli.printUNum(v, fmt); }
+#endif
+#ifdef XELP_ENABLE_ARGV
+    static XELPRESULT argNum(const char** argv, int argc, int n, XELPNUM* v) { return XelpCLI::argNum(argv, argc, n, v); }
+    static XELPRESULT argStr(const char** argv, int argc, int n, const char** s, int* len) { return XelpCLI::argStr(argv, argc, n, s, len); }
+    static bool argIs(const char** argv, int argc, int n, const char* w) { return XelpCLI::argIs(argv, argc, n, w); }
+#endif
+    XELPREG  r0() const { return m_cli.r0(); }
+    XELPREG  r1() const { return m_cli.r1(); }
+    XELPREG  r2() const { return m_cli.r2(); }
+    XELPREG  r3() const { return m_cli.r3(); }
+    XELPREG& r1()       { return m_cli.r1(); }
+    XELPREG& r2()       { return m_cli.r2(); }
+    XELPREG& r3()       { return m_cli.r3(); }
+
+private:
+    XelpCLI    m_cli;       /* private: no conversion to XelpCLI, no shared state */
+    Stream*    m_stream;
+    Stream*    m_err;
+    UnknownFn  m_unknown;
+
+    static void _out(XELP* x, char c)
     {
-        XelpCLI& cli = _fromRaw(ths);
-        for (int i = 0; i < cli.m_nKey; i++) {
-            if (cli.m_keyTable[i].mFunPtr == &_easyKeyDispatch &&
-                cli.m_keyTable[i].mKey == key) {
-                cli.m_easyKeyFns[i](cli, key);
-                return XELP_S_OK;
-            }
-        }
-        return XELP_S_NOTFOUND;
+        XelpArduino* a = from(x);
+        if (a && a->m_stream) a->m_stream->write((uint8_t)c);
     }
-#endif /* XELP_ENABLE_KEY */
+    static void _errOut(XELP* x, char c)
+    {
+        XelpArduino* a = from(x);
+        if (a && a->m_err) a->m_err->write((uint8_t)c);
+    }
+#ifdef XELP_ENABLE_CLI
+    static void _bksp(XELP* x)
+    {
+        XelpArduino* a = from(x);
+        if (a && a->m_stream) { a->m_stream->write('\b'); a->m_stream->write(' '); a->m_stream->write('\b'); }
+    }
+    static XELPRESULT _unknownThunk(XELP* x, const char* line, int len)
+    {
+        XelpArduino* a = from(x);
+        return (a && a->m_unknown) ? a->m_unknown(*a, line, len) : XELP_E_CMDNOTFOUND;
+    }
+#endif
 };
 
 #endif /* XELP_ARDUINO_H */

@@ -1,0 +1,4 @@
+# actions queries for xelp: GitHub's security-and-quality suite, no exclusions.
+- description: xelp actions security-and-quality
+- import: codeql-suites/actions-security-and-quality.qls
+  from: codeql/actions-queries

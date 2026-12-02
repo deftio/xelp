@@ -5,6 +5,8 @@
 #   bash tools/crossbuild.sh              # build image + run report
 #   bash tools/crossbuild.sh --build      # only rebuild the Docker image
 #   bash tools/crossbuild.sh --run        # only run (image must exist)
+#   bash tools/crossbuild.sh --image      # make sure the image for this Dockerfile
+#                                         # exists and is :latest; no report
 #
 # Run from the repository root directory.
 
@@ -13,12 +15,17 @@ set -e
 IMAGE_NAME="xelp-crossbuild"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# The image is tagged with a hash of its Dockerfile, so a changed Dockerfile
+# means a new image and an unchanged one is reused.  :latest points at it for
+# the other tools (symcheck, linksize, sdk-examples).
+DF_HASH="$( (shasum -a 256 2>/dev/null || sha256sum) < "$SCRIPT_DIR/Dockerfile.crossbuild" | cut -c1-12)"
+IMAGE_TAG="$IMAGE_NAME:$DF_HASH"
 
 do_build() {
     echo "Building Docker image '$IMAGE_NAME' (linux/amd64)..."
     docker build --platform linux/amd64 \
-        -t "$IMAGE_NAME" -f "$SCRIPT_DIR/Dockerfile.crossbuild" "$REPO_ROOT"
-    echo "Image built successfully."
+        -t "$IMAGE_TAG" -t "$IMAGE_NAME:latest" -f "$SCRIPT_DIR/Dockerfile.crossbuild" "$SCRIPT_DIR"
+    echo "Image built successfully: $IMAGE_TAG"
 }
 
 do_run() {
@@ -29,7 +36,7 @@ do_run() {
         -v "$SCRIPT_DIR/compactbuilds-docker.sh:/xelp/tools/compactbuilds-docker.sh:ro" \
         -v "$SCRIPT_DIR/extract_size.py:/xelp/tools/extract_size.py:ro" \
         -v "$REPO_ROOT/build:/xelp/build" \
-        "$IMAGE_NAME"
+        "$IMAGE_TAG"
     if [ -f "$REPO_ROOT/build/sizes.csv" ]; then
         echo ""
         echo "Size data written to build/sizes.csv"
@@ -41,15 +48,24 @@ case "${1:-}" in
     --build)
         do_build
         ;;
+    --image)
+        if docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
+            docker tag "$IMAGE_TAG" "$IMAGE_NAME:latest"
+        else
+            do_build
+        fi
+        ;;
     --run)
+        docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || do_build
         do_run
         ;;
     *)
-        # Only rebuild if image doesn't exist; use --build to force
-        if ! docker image inspect "$IMAGE_NAME" >/dev/null 2>&1; then
+        # Build only when the image for this Dockerfile is missing
+        if ! docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
             do_build
         else
-            echo "Image '$IMAGE_NAME' exists (use --build to rebuild)."
+            docker tag "$IMAGE_TAG" "$IMAGE_NAME:latest"
+            echo "Image '$IMAGE_TAG' exists (use --build to rebuild)."
         fi
         do_run
         ;;

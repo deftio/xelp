@@ -11,7 +11,8 @@ every embedded C programmer want this?" and the bar for bug fixes is
 ```bash
 git clone https://github.com/deftio/xelp.git
 cd xelp
-make validate      # build, run tests, and build all examples
+make validate      # lint, C and C++ tests, build all examples
+make check         # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (before pushing)
 make clean         # remove build artifacts
 ```
 
@@ -35,7 +36,12 @@ file an issue — we don't accept PRs on top of a broken baseline.
   Open an issue to discuss before writing the code.
 - **Dependencies**: the library intentionally has zero dependencies.
   Anything that requires `<stdio.h>`, `<string.h>`, dynamic allocation,
-  or a C++ runtime is a hard no for the core library.
+  or a C++ runtime is a hard no for the core library. `make symcheck`
+  fails if `xelp.o` references any external symbol, including ones the
+  compiler inserts on its own (`memcpy`, `memset`, division helpers).
+  The C++ wrapper (`src/XelpCLI.h`) follows the same rule: no heap, no
+  `std::` types, no exceptions, no RTTI, no function-local statics with
+  run-time initialization (`make tests-cpp` checks).
 - **Portability breaks**: the library is meant to compile on tiny C89
   toolchains (8051, MSP430, AVR, old ARM) as well as modern x64/ARM64
   hosts. Don't use GCC extensions, don't use VLAs, don't assume
@@ -49,6 +55,9 @@ file an issue — we don't accept PRs on top of a broken baseline.
 
 If you change what a function returns for any input, you must add or
 update a test case in `tests/xelp_unit_tests.c` that covers the change.
+Changes to the C++ wrapper need a case in `tests/xelp_cpp_tests.cpp`.
+A change that only applies in some feature profile may need a profile
+directory under `tests/profiles/`.
 
 ### 2. No dynamic memory
 
@@ -68,7 +77,8 @@ The core `src/` files must compile under C89/C90. This means:
 Use `int` for general values (xelp already does this intentionally
 for portability across 8-bit to 64-bit targets). The `XELPREG` typedef
 in `xelpcfg.h` allows users to override the register type for their
-platform.
+platform, and `XELPNUM` / `XELPUNUM` set the number type used by the
+number parsers and formatters.
 
 ### 5. No globals
 
@@ -96,9 +106,20 @@ Avoid: `update stuff`, `fix`, `wip`, `clean up code`.
 ## Building and testing
 
 ```bash
-make validate           # tests + build all examples -- the everyday check
+make validate           # the everyday check (see below)
+make check              # gh-settings + validate + arduino + sdk-examples + m0-check + codeql -- run before pushing
 make tests              # unit tests + gcov only
 make tests-unsigned-char # unit tests built with -funsigned-char
+make tests-profiles     # unit tests rebuilt in each tests/profiles/ feature profile
+make tests-sanitize     # C and C++ suites (and every profile) under ASan + UBSan
+make m0-check           # Cortex-M0 symcheck plus -nostdlib C and C++ links (Docker)
+make tests-compile      # must-compile and must-fail-to-compile files in tests/compile/
+make tests-cpp          # C++ wrapper: g++ and clang++, C++11/17, freestanding, Arduino stub
+make symcheck           # no undefined symbols in a standalone xelp.o
+make cpp-examples       # examples/cpp: identical shared commands, transcript, coverage
+make arduino            # Arduino examples on the pinned board matrix + arduino-lint
+make sdk-examples       # ESP-IDF, Pico SDK and bare-metal C++ examples (Docker)
+make codeql             # CodeQL with the CI configuration (needs the CodeQL CLI)
 make examples           # build all examples (no interactive launch)
 make coverage           # tests + coverage summary
 make funcsizes          # per-function compiled sizes (x86-32, ARM32)
@@ -108,9 +129,22 @@ make fuzz               # fuzz testing with libFuzzer (requires clang)
 make clean-all          # remove all build artifacts including examples
 ```
 
-`make validate` is the recommended pre-push check. It runs the full test
-suite with `-Werror` and builds all examples, confirming zero warnings
-everywhere. Takes seconds on any modern machine.
+`make validate` is the everyday check. It runs lint (cppcheck, plus
+ShellCheck on every script and actionlint on the workflows), the C unit
+tests with `-Werror` and the coverage gate, `tests-unsigned-char`,
+`tests-profiles`, `tests-sanitize`, `tests-compile`, `tests-cpp`,
+`symcheck`, the example builds, `cpp-examples` and `tests-release`,
+confirming zero warnings everywhere. `CC` from the environment or the
+command line is honored (`CC=clang make validate`).
+
+Before pushing, run `make check`. It first runs `gh-settings`, which
+reads the GitHub settings CI depends on (CodeQL default setup off,
+branch protection requiring the CI jobs) so a settings problem fails
+locally instead of in CI. Then it runs `validate`, `arduino`,
+`sdk-examples`, `m0-check` and `codeql`, which are the other jobs CI runs
+(`m0-check` runs locally and in the release gates). They need extra
+tools (gh, Arduino board cores, Docker, the CodeQL CLI), so they are
+kept out of `validate`. See [docs/testing.md](docs/testing.md).
 
 It also runs the suite a second time under `-funsigned-char`
 (`make tests-unsigned-char`). Plain `char` signedness is
@@ -166,7 +200,8 @@ Workflow:
 3. Make your changes. Ensure `make validate` passes with zero warnings
    and coverage doesn't drop.
 4. Push your branch and open a PR against `master`.
-5. CI will run automatically (Ubuntu + macOS, GCC + Clang, `make validate`).
+5. CI will run automatically (`make validate` on Ubuntu + macOS with
+   GCC + Clang, plus the Arduino, SDK example and CodeQL jobs).
    All checks must pass.
 6. A maintainer will review and merge.
 
@@ -200,13 +235,19 @@ See `release_management.md` for full details.
 Every push and PR to `master` triggers GitHub Actions
 (`.github/workflows/ci.yml`):
 
-- **Build matrix**: Ubuntu + macOS, GCC + Clang — runs `make validate`
+- **Build matrix**: Ubuntu + macOS, GCC + Clang, runs `make validate`
 - **Coverage report**: gcov on Ubuntu/GCC
-- CI runs exactly what you run locally (`make validate`). No extra jobs.
+- **Arduino**: `make arduino` on the pinned board matrix
+- **SDK examples**: `make sdk-examples` in pinned Docker images
+- **CodeQL** (`.github/workflows/codeql.yml`): C/C++, Actions and Python, same configuration as `make codeql`. It is an advanced setup, so GitHub's CodeQL default setup must stay off (`make gh-settings` checks).
+
+Each job runs a make target you can run locally, and `make check` runs
+them all.
 
 Tag pushes (`v*`) trigger the release workflow
 (`.github/workflows/release.yml`) which validates and creates a
-GitHub Release automatically.
+GitHub Release automatically. Publishing to the PlatformIO and ESP-IDF
+registries waits for the same `make arduino` gate.
 
 ## License
 

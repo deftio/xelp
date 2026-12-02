@@ -1,0 +1,7 @@
+# xelp comes from this checkout (a local path), so the example always builds
+# against the code next to it.  In your own project, use the registry instead:
+#   dependencies:
+#     deftio/xelp: "^0.4.0"
+dependencies:
+  xelp:
+    path: ../../../..

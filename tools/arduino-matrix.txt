@@ -1,0 +1,46 @@
+# Arduino build matrix for `make arduino` (local) and the CI `arduino` job.
+#
+# Two kinds of line.  Blank lines and lines starting with # are ignored.
+#
+#   env    <name>  <platform>@<version>  <board-manager-index-url | ->
+#   build  <env>   <sketch dir under examples/>  <fqbn>  <libraries | ->  [xfail:<regex>]
+#
+# xfail marks a known compile failure that a later work package fixes.  The
+# build must fail, and its log must match the regex; an unrelated error or a
+# surprising pass fails the gate.  Every xfail names the package that clears it.
+#
+# Every env gets its own isolated arduino-cli data and user directory under
+# build/arduino/<env>/, so two versions of one core never meet and nothing
+# installed in ~/Library/Arduino15 or ~/Documents/Arduino is visible.
+# Libraries are comma-separated name@version pairs, all pinned.
+#
+# Provenance (checked 2026-11-29):
+#   arduino:avr    github.com/arduino/ArduinoCore-avr      (Arduino)
+#   esp32:esp32    github.com/espressif/arduino-esp32      (Espressif)
+#   rp2040:rp2040  github.com/earlephilhower/arduino-pico  (Earle Philhower, the
+#                  core the Raspberry Pi docs point to for Arduino)
+#   NimBLE-Arduino github.com/h2zero/NimBLE-Arduino        (h2zero, since 2020)
+
+env avr-1.8.7     arduino:avr@1.8.7     -
+env esp32-2.0.17  esp32:esp32@2.0.17    https://espressif.github.io/arduino-esp32/package_esp32_index.json
+env esp32-3.3.8   esp32:esp32@3.3.8     https://espressif.github.io/arduino-esp32/package_esp32_index.json
+env rp2040-5.6.0  rp2040:rp2040@5.6.0   https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+
+# AVR: the small-RAM discipline target.
+build avr-1.8.7     arduino               arduino:avr:uno       -
+build avr-1.8.7     arduino-live-cli      arduino:avr:mega      -
+build avr-1.8.7     cpp/arduino-serial    arduino:avr:uno       -
+
+# ESP32 2.x: the gnu++11 line that issue #21 broke.  2.0.17 is the last 2.x release.
+build esp32-2.0.17  cpp/arduino-serial    esp32:esp32:esp32     -
+build esp32-2.0.17  esp32-wifi            esp32:esp32:esp32     -
+build esp32-2.0.17  cpp/esp32-arduino-ble esp32:esp32:esp32s3   NimBLE-Arduino@2.5.2
+
+# ESP32 3.x.  The C6 sketch needs 3.x and the huge_app partition.
+build esp32-3.3.8   cpp/arduino-serial    esp32:esp32:esp32     -
+build esp32-3.3.8   esp32-wifi            esp32:esp32:esp32     -
+build esp32-3.3.8   cpp/esp32-arduino-ble esp32:esp32:esp32s3   NimBLE-Arduino@2.5.2
+build esp32-3.3.8   esp32c6-wifi          esp32:esp32:esp32c6:PartitionScheme=huge_app  NimBLE-Arduino@2.5.2
+
+# RP2040 (Arduino-Pico core).
+build rp2040-5.6.0  cpp/arduino-serial    rp2040:rp2040:rpipico -

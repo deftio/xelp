@@ -8,12 +8,12 @@ dependencies beyond a UART.
 ## How to Use
 
 1. Copy `bare-metal-example.c` into your project.
-2. Copy (or symlink) `xelp.c`, `xelp.h`, and `xelpcfg.h` from `src/`.
+2. Copy `xelp.c`, `xelp.h`, and `xelpcfg.h` from `src/`.
 3. Replace the four UART stubs with your hardware-specific code:
 
 ```c
-static void uart_putc(char c)   { /* write c to UART TX register */ }
-static void uart_bksp(void)     { uart_putc('\b'); uart_putc(' '); uart_putc('\b'); }
+static void uart_putc(XELP *ths, char c) { (void)ths; /* write c to UART TX register */ }
+static void uart_bksp(XELP *ths)         { uart_putc(ths, '\b'); uart_putc(ths, ' '); uart_putc(ths, '\b'); }
 static int  uart_rx_ready(void) { /* return nonzero if a byte is available */ }
 static char uart_getc(void)     { /* return the received byte */ }
 ```

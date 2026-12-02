@@ -1,0 +1,17 @@
+# Pico SDK build image for `make sdk-examples`.  Everything pinned:
+# Ubuntu 24.04 by digest (its gcc-arm-none-eabi 13.2 and newlib), and the
+# official Raspberry Pi Pico SDK at release 2.2.0 by commit.
+FROM ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        cmake make python3 git ca-certificates \
+        gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
+        build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# github.com/raspberrypi/pico-sdk, tag 2.2.0
+ARG PICO_SDK_COMMIT=a1438dff1d38bd9c65dbd693f0e5db4b9ae91779
+RUN git clone --filter=blob:none https://github.com/raspberrypi/pico-sdk.git /opt/pico-sdk \
+    && cd /opt/pico-sdk && git checkout --detach ${PICO_SDK_COMMIT} \
+    && git submodule update --init --depth 1 lib/tinyusb
+ENV PICO_SDK_PATH=/opt/pico-sdk

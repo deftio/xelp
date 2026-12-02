@@ -1,0 +1,14 @@
+# CI check runs that must succeed before tools/make_release.sh merges the PR
+# or tags the pinned commit.  One GitHub check-run name per line, exactly as
+# GitHub shows it ("job" or "job (matrix values)").  A required check that is
+# missing, still running or skipped blocks the release; any failed check run,
+# required or not, fails it.  tests/release checks this list against
+# .github/workflows/*.yml, so a renamed job cannot silently drop out.
+build-and-test (ubuntu-latest, gcc)
+build-and-test (ubuntu-latest, clang)
+build-and-test (macos-latest, clang)
+arduino
+sdk-examples
+Analyze (c-cpp)
+Analyze (actions)
+Analyze (python)

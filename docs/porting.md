@@ -15,10 +15,13 @@ Add to your project:
 ## Required: Output Function
 
 xelp needs a way to emit characters. Provide a function with the signature
-`void fn(char c)` and register it:
+`void fn(XELP *ths, char c)` and register it. Every platform callback
+receives the instance that called it, so one function can serve several
+consoles.
 
 ```c
-void uart_putc(char c) {
+void uart_putc(XELP *ths, char c) {
+    (void)ths;
     while (!UART_TX_READY);
     UART_TX_REG = c;
 }
@@ -26,31 +29,61 @@ void uart_putc(char c) {
 XELP_SET_FN_OUT(myXelp, &uart_putc);
 ```
 
+The `XELP_SET_FN_*` setters check the callback's argument list at compile
+time, so a callback written for 0.3.x (without the `XELP*` argument) is a
+compile error. The setters also cannot take `0`. `XelpInit()` already clears
+every callback; to unbind one later use `XELP_CLR_FN_OUT`, `XELP_CLR_FN_ERR`,
+`XELP_CLR_FN_BKSP`, `XELP_CLR_FN_THR` or `XELP_CLR_FN_EMCHG`. See
+[migration-0.4.md](migration-0.4.md) for the full list of 0.4.0 changes.
+
 ## Required: Character Feeding
 
-Feed received characters one at a time via `XelpParseKey`:
+Feed received characters one at a time via `XelpParseKey`, from the loop or
+task that owns the instance:
 
 ```c
-/* In your UART ISR or main loop */
-void UART_RX_ISR(void) {
-    char c = UART_RX_REG;
-    XelpParseKey(&myXelp, c);
+/* main loop (or the one task that owns this console) */
+for (;;) {
+    char c;
+    if (uart_rx_get(&c))          /* filled by the UART ISR, see below */
+        XelpParseKey(&myXelp, c);
 }
 ```
+
+## Threading: One Owner per Instance
+
+xelp has no locks and never blocks. Every call on an instance (input,
+dispatch, configuration, `XelpCopy`) must come from one owner, a single loop
+or task.
+
+- **Interrupts** - a UART receive ISR puts the byte in a small ring buffer
+  or queue and returns. The main loop takes bytes out and calls
+  `XelpParseKey`. Calling `XelpParseKey` from the ISR itself runs command
+  handlers in interrupt context.
+- **Other tasks** - on an RTOS, a task that receives data (BLE, USB, a
+  network socket) hands bytes to the owning task through a queue.
+  `examples/cpp/esp32-arduino-ble` shows a BLE callback handing input to
+  `loop()`.
+- **Several instances** - different instances are independent, so each can
+  have its own owner.
 
 ## Optional: Backspace Handler
 
 If using CLI mode, provide a destructive backspace handler:
 
 ```c
-void handle_bksp(void) {
-    uart_putc('\b');
-    uart_putc(' ');
-    uart_putc('\b');
+void handle_bksp(XELP *ths) {
+    uart_putc(ths, '\b');
+    uart_putc(ths, ' ');
+    uart_putc(ths, '\b');
 }
 
 XELP_SET_FN_BKSP(myXelp, &handle_bksp);
 ```
+
+In append-only builds (no `XELP_ENABLE_LINE_EDIT`), both BS (0x08) and DEL
+(0x7F) act as backspace. DEL is what most terminals send for the Backspace
+key. The backspace callback is not called while output is muted.
 
 ## Optional: Command History
 
@@ -69,13 +102,41 @@ Override via compiler flag (`-DXELP_HIST_DEPTH=2`) or `xelp_ovr.h` when using
 
 ## Optional: Other Callbacks
 
+These callbacks are optional. Each one receives the calling instance first.
+
 | Callback | Signature | Purpose |
 |----------|-----------|---------|
-| `XELP_SET_FN_ERR` | `void fn(char)` | Error output (separate channel) |
-| `XELP_SET_FN_THR` | `void fn(char)` | Pass-through output (modem, etc.) |
-| `XELP_SET_FN_EMCHG` | `void fn(int)` | Mode change notification |
+| `XELP_SET_FN_ERR` | `void fn(XELP *ths, char c)` | Error output (separate channel, used by `XelpErr`, ignores mute) |
+| `XELP_SET_FN_THR` | `void fn(XELP *ths, char c)` | Pass-through output (modem, etc.) |
+| `XELP_SET_FN_EMCHG` | `void fn(XELP *ths, int mode)` | Mode change notification |
 
-All callbacks default to NULL and are safely skipped if not set.
+All callbacks are cleared by `XelpInit()` and skipped if not set. With no
+error callback, `XELP_ERR_FALLBACK` decides whether `XelpErr` text is dropped
+(0, the default) or sent through the normal output (1).
+
+## Several Ports: the Application Pointer
+
+Each instance carries `mpAppPtr`, a pointer to your own data for that
+console, such as a port descriptor. xelp stores it and returns it, and never
+reads, frees or copies what it points at. One output function can then serve
+every port by looking up the port of the console that called it.
+
+```c
+typedef struct { int uart; } Port;
+static Port gPorts[2] = { {0}, {1} };            /* must outlive the consoles */
+
+static void port_putc(XELP *ths, char c) {
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    if (p) uart_write(p->uart, c);
+}
+
+XelpInit(&cli[i], "console");
+XELP_SET_FN_OUT(cli[i], &port_putc);             /* same function for every port */
+XELP_SET_APP_PTR(cli[i], &gPorts[i]);            /* after XelpInit, which clears it */
+```
+
+Command handlers can read the same pointer with `XELP_GET_APP_PTR(*ths)`.
+See `examples/multi-instance` for a complete two-UART version.
 
 ## Char Signedness
 
@@ -110,6 +171,14 @@ avr-gcc -c xelp.c -Os -mmcu=atmega328p -Isrc
 Use `-Os` for size optimization. Consider using `PROGMEM` for command name
 and help strings to save RAM.
 
+`int` is 16 bits on AVR. The number parsers use `XELPNUM` (default `long`, at
+least 32 bits), so values such as timestamps still parse. If 32-bit
+arithmetic is too costly, see the `XELPNUM` settings in
+[configuration.md](configuration.md).
+
+For C++ on Arduino, start from `examples/cpp/arduino-serial`, which uses
+`XelpArduino.h`.
+
 ### ARM (bare metal)
 
 ```
@@ -117,6 +186,8 @@ arm-none-eabi-gcc -c xelp.c -Os -mthumb -mcpu=cortex-m0 -Isrc
 ```
 
 Thumb mode gives the smallest code. No special considerations needed.
+`examples/bare-metal` (C) and `examples/cpp/bare-metal` (C++) are porting
+templates.
 
 ### MSP430
 
@@ -143,22 +214,36 @@ bash tools/crossbuild.sh            # builds Docker image (first time) and runs
 bash tools/crossbuild.sh --build    # force rebuild the Docker image
 ```
 
+## C++ Ports
+
+The C++ wrapper (`src/XelpCLI.h`) is plain C++11 and includes only
+`xelp.h`, so it builds on any platform with a C++11 compiler. Copy the
+example for your platform from `examples/cpp/` (posix, arduino-serial,
+esp32-arduino-ble, esp-idf, pico-sdk, bare-metal), change the lines marked
+`PORT:`, and keep your commands in `commands.cpp`. See
+[cpp-guide.md](cpp-guide.md).
+
 ## Minimal Example
+
+This is the whole C integration: an output function, a backspace function,
+a command table and an input loop.
 
 ```c
 #include "xelp.h"
 
 /* Platform HAL */
-void my_putc(char c) { /* ... */ }
-void my_bksp(void)   { /* ... */ }
+void my_putc(XELP *ths, char c) { (void)ths; /* ... */ }
+void my_bksp(XELP *ths)         { my_putc(ths, '\b'); my_putc(ths, ' '); my_putc(ths, '\b'); }
 
 /* Commands */
 XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
     XelpOut(ths, "Hello!\n", 0);
     return XELP_S_OK;
 }
 
-XELPCLIFuncMapEntry cmds[] = {
+/* help is built in */
+static const XELPCLIFuncMapEntry cmds[] = {
     {&cmd_hello, "hello", "say hello"},
     XELP_FUNC_ENTRY_LAST
 };

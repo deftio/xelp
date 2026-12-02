@@ -28,7 +28,8 @@
 
 XELP cli;
 
-void myOutput(char c) {
+void myOutput(XELP *ths, char c) {
+    (void)ths;
     if (c == '\n') Serial.write('\r');  /* raw terminals need \r\n */
     Serial.write(c);
 }

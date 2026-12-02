@@ -31,23 +31,110 @@ source code is in the
 <a href="https://github.com/deftio/xelp/tree/master/examples"><code>examples/</code></a>
 directory.</p>
 
+<h2>Two starting points</h2>
+
+<p>There are two places to start, one for each language. Both have the same
+shape: a small platform part you adapt, and commands that do not depend on
+the platform.</p>
+
+<ul>
+  <li><strong>C++</strong> - <code>examples/cpp/&lt;platform&gt;/</code> holds
+  a copy-ready console for POSIX, Arduino, ESP32 with BLE, ESP-IDF, the Pico
+  SDK and bare metal. Copy one, change the lines marked <code>PORT:</code>,
+  and keep your commands in <code>commands.cpp</code>, which is the same file
+  on every platform. See <a href="#cpp">C++ examples</a>.</li>
+  <li><strong>C</strong> - <code>examples/bare-metal</code> for one console,
+  <code>examples/multi-instance</code> for several ports sharing one output
+  function and one command table.</li>
+</ul>
+
+<h2>Overview</h2>
+
+<p>The table lists every example. The C++ examples share one set of
+commands; the C examples each show a feature or a platform.</p>
+
 <table>
 <thead><tr><th>Example</th><th>Platform</th><th>What it demonstrates</th></tr></thead>
 <tbody>
-<tr><td><a href="#bare-metal">Bare metal</a></td><td>Any MCU</td><td>Minimal porting template with all three modes</td></tr>
-<tr><td><a href="#multi-instance">Multi-instance</a></td><td>Any MCU</td><td>Two independent CLIs on separate UARTs</td></tr>
+<tr><td><a href="#cpp">C++ examples</a></td><td>POSIX, Arduino, ESP32, ESP-IDF, Pico SDK, bare metal</td><td>The portable C++ wrapper, one command file for every platform</td></tr>
+<tr><td><a href="#bare-metal">Bare metal</a></td><td>Any MCU</td><td>Minimal C porting template with all three modes</td></tr>
+<tr><td><a href="#multi-instance">Multi-instance</a></td><td>Any MCU</td><td>Two CLIs on separate UARTs, one output function, one table</td></tr>
 <tr><td><a href="#posix-simple">Posix simple</a></td><td>Linux / macOS</td><td>Full interactive demo with ncurses</td></tr>
-<tr><td><a href="#arduino">Arduino</a></td><td>Any Arduino board</td><td>LED control, token listing via CLI</td></tr>
-<tr><td><a href="#arduino-cpp">Arduino C++</a></td><td>Any Arduino board</td><td>C++ wrapper class for easy integration</td></tr>
-<tr><td><a href="#arduino-live-cli">Arduino Live CLI</a></td><td>Any Arduino board</td><td>Full hardware CLI: GPIO, ADC, PWM, tone, pulse</td></tr>
+<tr><td><a href="#posix-argv">Posix argv</a></td><td>Linux / macOS</td><td><code>XelpBuf2Argv</code> compared with <code>XelpArgs</code></td></tr>
+<tr><td><a href="#scripting">Scripting</a></td><td>Linux / macOS</td><td>Batch scripting vs interactive mode</td></tr>
+<tr><td><a href="#arduino">Arduino</a></td><td>Any Arduino board</td><td>C API: LED control, startup script, registers</td></tr>
+<tr><td><a href="#arduino-live-cli">Arduino Live CLI</a></td><td>Any Arduino board</td><td>C API hardware CLI: GPIO, ADC, PWM, tone, pulse</td></tr>
 <tr><td><a href="#esp32-wifi">ESP32 WiFi</a></td><td>ESP32</td><td>WiFi config, time and weather fetch via CLI</td></tr>
 <tr><td><a href="#esp32c6-wifi">ESP32-C6 WiFi + BLE</a></td><td>ESP32-C6</td><td>Dual-CLI: Serial + BLE with WiFi commands</td></tr>
-<tr><td><a href="#esp32-ble-cli">ESP32 BLE CLI</a></td><td>Any ESP32 with BLE</td><td>Dual-CLI: Serial + BLE with GPIO, cross-instance messaging</td></tr>
-<tr><td><a href="#scripting">Scripting</a></td><td>Linux / macOS</td><td>Batch scripting vs interactive mode</td></tr>
 <tr><td><a href="#pico-cli">Pico CLI (C)</a></td><td>Raspberry Pi Pico</td><td>GPIO, ADC, PWM control over USB serial</td></tr>
-<tr><td><a href="#pico-cli-arduino">Pico CLI (Arduino Easy API)</a></td><td>Raspberry Pi Pico</td><td>Tier 3 Easy API with lambdas</td></tr>
 </tbody>
 </table>
+
+<!-- ============================================================ -->
+
+<h2 id="cpp">C++ examples</h2>
+
+<p><strong>Files:</strong>
+<a href="https://github.com/deftio/xelp/tree/master/examples/cpp"><code>examples/cpp/</code></a></p>
+
+<p>Each directory is a complete console built on <code>XelpCLI.h</code>
+(<code>XelpArduino.h</code> on Arduino). The commands live in
+<code>commands.cpp</code> and <code>commands.h</code>, which are
+byte-identical in every directory, and <code>make validate</code> fails if
+they drift. The platform part is one file, with every line you may need to
+change marked <code>PORT:</code>.</p>
+
+<table>
+<thead><tr><th>Platform</th><th>Directory</th><th>Console on</th></tr></thead>
+<tbody>
+<tr><td>Linux, macOS, WSL</td><td><code>examples/cpp/posix</code></td><td>the terminal</td></tr>
+<tr><td>Arduino (AVR, ESP32, RP2040, ...)</td><td><code>examples/cpp/arduino-serial</code></td><td><code>Serial</code></td></tr>
+<tr><td>ESP32, USB serial and BLE, two consoles</td><td><code>examples/cpp/esp32-arduino-ble</code></td><td>Serial and BLE (Nordic UART)</td></tr>
+<tr><td>ESP-IDF</td><td><code>examples/cpp/esp-idf</code></td><td>UART0</td></tr>
+<tr><td>Raspberry Pi Pico SDK</td><td><code>examples/cpp/pico-sdk</code></td><td>USB or UART stdio</td></tr>
+<tr><td>Any MCU, no OS</td><td><code>examples/cpp/bare-metal</code></td><td>your UART</td></tr>
+</tbody>
+</table>
+
+<p>A command is a plain function bound with <code>XelpCLI::cmd&lt;&amp;fn&gt;</code>:</p>
+
+<pre><code>XELPRESULT cmd_num(XelpCLI&amp; c, int argc, const char** argv)
+{
+    XELPNUM v;
+    if (argc != 2 || XelpCLI::argNum(argv, argc, 1, &amp;v) != XELP_S_OK) {
+        c.println("usage: num &lt;n&gt;");
+        return XELP_E_ERR;
+    }
+    c.printNum(v);
+    c.print("  ");
+    c.printNum(v, XELP_NUM_HEX | XELP_NUM_PFX);
+    c.println();
+    return XELP_S_OK;
+}
+
+const XelpCLI::Cmd kCommands[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;cmd_num&gt;, "num", "num &lt;n&gt; -- decimal and hex" },
+    XELP_FUNC_ENTRY_LAST
+};
+</code></pre>
+
+<p>The platform file binds the console to its port:</p>
+
+<pre><code>static void port_out(XELP* x, char c)          /* PORT: */
+{
+    Port* p = static_cast&lt;Port*&gt;(XelpCLI::from(x).appPtr());
+    if (p) uart_write(p-&gt;uart, c);
+}
+
+cli.init(kAbout, &amp;port_out);
+cli.setAppPtr(&amp;gPort);        /* after init(), which clears it */
+cli.commands(kCommands);
+</code></pre>
+
+<p><code>examples/cpp/esp32-arduino-ble</code> runs two consoles at once and
+shows the threading rule: NimBLE delivers BLE writes in its own task, so the
+callback only hands the bytes to <code>loop()</code> through a ring buffer
+(<code>ble_link.h</code>), and <code>loop()</code> makes every xelp call.</p>
 
 <!-- ============================================================ -->
 
@@ -62,21 +149,20 @@ pattern with no dependencies beyond a UART.</p>
 <pre><code>#include "xelp.h"
 
 /* 1. Platform stubs -- replace with your hardware */
-static void uart_putc(char c)   { /* UART TX */ }
-static void uart_bksp(void)     { uart_putc('\b'); uart_putc(' '); uart_putc('\b'); }
-static int  uart_rx_ready(void) { return 0; }
-static char uart_getc(void)     { return 0; }
+static void uart_putc(XELP *ths, char c) { (void)ths; /* UART TX */ }
+static void uart_bksp(XELP *ths)         { uart_putc(ths, '\b'); uart_putc(ths, ' '); uart_putc(ths, '\b'); }
+static int  uart_rx_ready(void)          { return 0; }
+static char uart_getc(void)              { return 0; }
 
 /* 2. KEY mode commands */
-XELPKeyFuncMapEntry key_commands[] = {
+static const XELPKeyFuncMapEntry key_commands[] = {
     { &amp;key_help,   '?', "show help"    },
     { &amp;key_banner, 'b', "print banner" },
     XELP_FUNC_ENTRY_LAST
 };
 
-/* 3. CLI mode commands */
-XELPCLIFuncMapEntry cli_commands[] = {
-    { &amp;cmd_help, "help", "show help"        },
+/* 3. CLI mode commands ("help" is built in) */
+static const XELPCLIFuncMapEntry cli_commands[] = {
     { &amp;cmd_echo, "echo", "echo args back"   },
     { &amp;cmd_info, "info", "show system info" },
     XELP_FUNC_ENTRY_LAST
@@ -105,13 +191,17 @@ void main(void) {
 
 <h3>Key points</h3>
 
+<p>These are the parts every C port has.</p>
+
 <ul>
-  <li><strong>5 function pointers</strong> are the entire platform abstraction:
-      output, error, backspace, pass-through, mode change. Only output is required.</li>
-  <li>Command tables are NULL-terminated arrays. Use <code>XELP_FUNC_ENTRY_LAST</code>
-      as the sentinel.</li>
-  <li>The main loop just feeds characters. xelp handles line buffering,
-      backspace, mode switching, and dispatch internally.</li>
+  <li><strong>Five callbacks</strong> - output, error, backspace,
+      pass-through and mode change are the whole platform layer. Each
+      receives the calling <code>XELP*</code> first. Only output is required.</li>
+  <li><strong>Tables</strong> - command tables end with
+      <code>XELP_FUNC_ENTRY_LAST</code>, can be <code>const</code>, and can live
+      in flash. <code>help</code> is built in.</li>
+  <li><strong>Main loop</strong> - it only feeds characters. xelp handles
+      line buffering, backspace, mode switching and command dispatch.</li>
 </ul>
 
 <!-- ============================================================ -->
@@ -121,35 +211,54 @@ void main(void) {
 <p><strong>File:</strong>
 <a href="https://github.com/deftio/xelp/blob/master/examples/multi-instance/multi-instance-example.c"><code>examples/multi-instance/multi-instance-example.c</code></a></p>
 
-<p>Two completely independent CLIs on separate serial ports. Each has its own
-output function, command table, prompt, and internal state.</p>
+<p>Two independent xelp consoles on two UARTs, with one set of callbacks
+and one command table. Each instance has its own line buffer, mode, history
+and registers, and carries a pointer to its port in <code>mpAppPtr</code>.</p>
 
-<pre><code>XELP debug_cli, field_cli;
+<pre><code>typedef struct { int uart; const char *name; } Port;
+static Port gPorts[2] = { { 0, "debug (UART0)" }, { 1, "service (UART1)" } };
 
-XelpInit(&amp;debug_cli, "Debug Console (UART0)");
-XelpInit(&amp;field_cli, "Service Port (UART1)");
-
-XELP_SET_FN_OUT(debug_cli, &amp;uart0_putc);
-XELP_SET_FN_OUT(field_cli, &amp;uart1_putc);
-
-XELP_SET_FN_CLI(debug_cli, debug_commands);
-XELP_SET_FN_CLI(field_cli, field_commands);
-
-XELP_SET_VAL_CLI_PROMPT(debug_cli, "dbg&gt;");
-XELP_SET_VAL_CLI_PROMPT(field_cli, "svc&gt;");
-
-/* Poll both UARTs */
-for (;;) {
-    if (uart0_rx_ready()) XelpParseKey(&amp;debug_cli, uart0_getc());
-    if (uart1_rx_ready()) XelpParseKey(&amp;field_cli, uart1_getc());
+static void port_putc(XELP *ths, char c)
+{
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    if (p) uart_write(p-&gt;uart, c);
 }
+
+static XELPRESULT cmd_whoami(XELP *ths, const char *args, int len)
+{
+    Port *p = (Port *)XELP_GET_APP_PTR(*ths);
+    (void)args; (void)len;
+    XelpOut(ths, p ? p-&gt;name : "?", 0);
+    XelpOut(ths, "\n", 0);
+    return XELP_S_OK;
+}
+
+for (i = 0; i &lt; 2; i++) {
+    XelpInit(&amp;cli[i], about[i]);
+    XELP_SET_FN_OUT(cli[i], &amp;port_putc);
+    XELP_SET_FN_BKSP(cli[i], &amp;port_bksp);
+    XELP_SET_FN_CLI(cli[i], commands);
+    XELP_SET_APP_PTR(cli[i], &amp;gPorts[i]);   /* after XelpInit, which clears it */
+}
+
+/* one task owns both consoles and polls both UARTs */
+for (;;)
+    for (i = 0; i &lt; 2; i++)
+        while (uart_read(gPorts[i].uart, &amp;c))
+            XelpParseKey(&amp;cli[i], c);
 </code></pre>
 
 <h3>Use cases</h3>
+
+<p>A few common reasons to run more than one console.</p>
+
 <ul>
-  <li>Debug console on one UART, production interface on another</li>
-  <li>Multiple BLE characteristics each with their own CLI</li>
-  <li>USB CDC + UART running independent command sets</li>
+  <li><strong>Debug and production</strong> - a debug console on one UART, a
+  production interface on another.</li>
+  <li><strong>Several transports</strong> - USB CDC, UART and BLE each with
+  their own console.</li>
+  <li><strong>Per-port permissions</strong> - the port struct can hold a role
+  that commands check before running.</li>
 </ul>
 
 <!-- ============================================================ -->
@@ -172,7 +281,8 @@ make
 <ul>
   <li><strong>CLI commands:</strong> <code>echo</code>, <code>banner</code>,
       <code>help</code>, <code>numtoks</code>, <code>lt</code> (list tokens),
-      math (<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>),
+      <code>num</code>, <code>led</code>, <code>divmod</code>, <code>pr</code>
+      (print registers), math (<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>),
       <code>exit</code></li>
   <li><strong>KEY commands:</strong> <code>h</code> (help), <code>f</code> (fooBar),
       <code>p</code>/<code>w</code> (print), <code>b</code> (banner),
@@ -207,7 +317,7 @@ gPutChar() -&gt; ncurses addch() -&gt; terminal
 Serial port &mdash; LED control, token listing, and built-in help. No
 external library dependencies.</p>
 
-<pre><code>void writeChar(char c) { Serial.write(c); }
+<pre><code>void writeChar(XELP *ths, char c) { (void)ths; Serial.write(c); }
 
 void setup() {
     Serial.begin(115200);
@@ -226,11 +336,15 @@ void loop() {
 
 <h3>Commands</h3>
 <ul>
-  <li><code>help</code> &mdash; list all commands</li>
+  <li><code>help</code> &mdash; list all commands (built in)</li>
   <li><code>banner</code> &mdash; print xelp ASCII art</li>
-  <li><code>led &lt;0|1&gt;</code> &mdash; toggle LED</li>
-  <li><code>lt &lt;args&gt;</code> &mdash; list parsed tokens</li>
+  <li><code>echo &lt;args...&gt;</code> &mdash; print the arguments</li>
+  <li><code>led &lt;0|1&gt;</code> &mdash; set the LED</li>
+  <li><code>divmod &lt;a&gt; &lt;b&gt;</code> &mdash; quotient in R1, remainder in R2</li>
 </ul>
+
+<p>For the same thing with the C++ wrapper, see
+<code>examples/cpp/arduino-serial</code>.</p>
 
 <!-- ============================================================ -->
 
@@ -239,7 +353,7 @@ void loop() {
 <p><strong>File:</strong>
 <a href="https://github.com/deftio/xelp/blob/master/examples/arduino-live-cli/arduino-live-cli.ino"><code>examples/arduino-live-cli/arduino-live-cli.ino</code></a></p>
 
-<p>Full interactive hardware CLI using the C++ wrapper class. Over 15 commands
+<p>Full interactive hardware CLI using the C API. Over 15 commands
 for GPIO, ADC, PWM, tone, pulse width measurement, and pin scanning. Works
 on any Arduino-compatible board &mdash; AVR, ARM, ESP32, RP2040.</p>
 
@@ -257,25 +371,13 @@ on any Arduino-compatible board &mdash; AVR, ARM, ESP32, RP2040.</p>
 
 <!-- ============================================================ -->
 
-<h2 id="arduino-cpp">Arduino C++</h2>
-
-<p><strong>File:</strong>
-<a href="https://github.com/deftio/xelp/blob/master/examples/arduino-cpp/arduino-cpp.ino"><code>examples/arduino-cpp/arduino-cpp.ino</code></a></p>
-
-<p>Same idea as the <code>arduino</code> example but uses the <code>XelpCLI</code>
-C++ wrapper class from <code>src/XelpArduino.h</code>. Eliminates boilerplate:
-no manual <code>XELP_SET_FN_*</code> macros, no <code>Serial.available()</code>
-loop &mdash; just <code>begin()</code>, <code>setCommands()</code>, and
-<code>poll(Serial)</code>.</p>
-
-<!-- ============================================================ -->
-
 <h2 id="esp32-wifi">ESP32 WiFi</h2>
 
 <p><strong>File:</strong>
 <a href="https://github.com/deftio/xelp/blob/master/examples/esp32-wifi/esp32-wifi.ino"><code>examples/esp32-wifi/esp32-wifi.ino</code></a></p>
 
-<p>ESP32 WiFi example using the C++ wrapper. Configure WiFi credentials over
+<p>ESP32 WiFi example using <code>XelpArduino</code> (<code>begin("...", Serial)</code>,
+then <code>poll()</code> in <code>loop()</code>). Configure WiFi credentials over
 the serial CLI, then fetch the current time and weather from free APIs
 (worldtimeapi.org and open-meteo.com). No API keys needed.</p>
 
@@ -286,6 +388,7 @@ the serial CLI, then fetch the current time and weather from free APIs
   <li><code>status</code> &mdash; show WiFi status, IP, RSSI</li>
   <li><code>time</code> &mdash; fetch current time</li>
   <li><code>weather &lt;lat&gt; &lt;lon&gt;</code> &mdash; fetch weather for coordinates</li>
+  <li><code>led &lt;0|1&gt;</code>, <code>divmod &lt;a&gt; &lt;b&gt;</code>, <code>pr</code> &mdash; LED and register demo</li>
 </ul>
 
 <!-- ============================================================ -->
@@ -296,7 +399,9 @@ the serial CLI, then fetch the current time and weather from free APIs
 <a href="https://github.com/deftio/xelp/tree/master/examples/esp32c6-wifi"><code>examples/esp32c6-wifi/</code></a></p>
 
 <p>Dual-instance demo for the Seeed XIAO ESP32-C6: one CLI on USB Serial,
-one on BLE (Nordic UART Service).  WiFi commands for scanning and connecting.
+one on BLE (Nordic UART Service), sharing one command table. BLE input reaches
+<code>loop()</code> through the same ring buffer handoff as
+<code>examples/cpp/esp32-arduino-ble</code> (<code>ble_link.h</code>).
 Includes a Web Bluetooth terminal in <code>web/index.html</code>.</p>
 
 <h3>Commands</h3>
@@ -307,49 +412,6 @@ Includes a Web Bluetooth terminal in <code>web/index.html</code>.</p>
   <li><code>status</code> &mdash; show WiFi and BLE status</li>
   <li><code>led &lt;0|1&gt;</code> / <code>adc</code> &mdash; hardware control</li>
 </ul>
-
-<!-- ============================================================ -->
-
-<h2 id="esp32-ble-cli">ESP32 BLE CLI</h2>
-
-<p><strong>Files:</strong>
-<a href="https://github.com/deftio/xelp/tree/master/examples/esp32-ble-cli"><code>examples/esp32-ble-cli/</code></a></p>
-
-<p>Dual-instance CLI demo for any BLE-capable ESP32 (ESP32, ESP32-S3,
-ESP32-C3, ESP32-C6, ESP32-H2).  One xelp instance on USB Serial, one on
-BLE (Nordic UART Service), both sharing the same command table.  Includes
-a Web Bluetooth terminal, Makefile, and cross-instance messaging.</p>
-
-<h3>Commands</h3>
-<ul>
-  <li><code>help</code> / <code>?</code> &mdash; list commands</li>
-  <li><code>info</code> &mdash; app version, board type, uptime, xelp version</li>
-  <li><code>led &lt;0|1&gt;</code> &mdash; built-in LED (auto-detects RGB NeoPixel)</li>
-  <li><code>rgb &lt;r&gt; &lt;g&gt; &lt;b&gt;</code> &mdash; set RGB LED color (boards with NeoPixel)</li>
-  <li><code>setpin</code> / <code>getpin</code> / <code>pinmode</code> &mdash; digital I/O</li>
-  <li><code>setpwm</code> / <code>readadc</code> &mdash; analog I/O</li>
-  <li><code>status</code> &mdash; Serial, BLE, LED type, uptime</li>
-  <li><code>sendmsg &lt;serial|ble&gt; &lt;text&gt;</code> &mdash; cross-instance messaging</li>
-  <li><code>reboot</code> &mdash; software reset</li>
-</ul>
-
-<h3>Architecture</h3>
-
-<pre><code>USB Serial                          BLE (Nordic UART Service)
-    |                                       |
-    v                                       v
-XelpParseKey(&amp;cliSerial, ch)     XelpParseKey(&amp;cliBle, ch)
-    |                                       |
-    +------ shared command table -----------+
-    |                                       |
-    v                                       v
-serialOut(char c)                  bleOut(char c)
- -> Serial.write()                  -> bleTxBuf[] -> drip-feed notify()
-</code></pre>
-
-<p>Both instances share a single <code>XELPCLIFuncMapEntry[]</code> command table
-but have separate output functions, buffers, and history state.
-Cross-instance messaging is supported via <code>sendmsg</code>.</p>
 
 <!-- ============================================================ -->
 
@@ -369,6 +431,18 @@ make
 
 <!-- ============================================================ -->
 
+<h2 id="posix-argv">Posix argv</h2>
+
+<p><strong>File:</strong>
+<a href="https://github.com/deftio/xelp/blob/master/examples/posix-argv/posix-argv-example.c"><code>examples/posix-argv/posix-argv-example.c</code></a></p>
+
+<p>A non-interactive demo that shows the two argument styles side by side:
+<code>XelpBuf2Argv</code> (null-terminated argc/argv with quotes and escapes
+handled) and the <code>XelpArgs</code> iterator (pointer spans, no scratch
+buffer).</p>
+
+<!-- ============================================================ -->
+
 <h2 id="pico-cli">Pico CLI (C)</h2>
 
 <p><strong>Files:</strong>
@@ -376,7 +450,8 @@ make
 
 <p>Pure C example for Raspberry Pi Pico, Pico W, Pico 2, and Pico 2 W using
 the Pico SDK. Controls GPIO, ADC, and PWM over USB CDC serial. Automatically
-detects Pico W boards and uses the CYW43 driver for the wireless-chip LED.</p>
+detects Pico W boards and uses the CYW43 driver for the wireless-chip LED.
+For C++ on the Pico SDK, see <code>examples/cpp/pico-sdk</code>.</p>
 
 <pre><code>mkdir build &amp;&amp; cd build
 cmake -DPICO_BOARD=pico ..   # or pico_w, pico2, pico2_w
@@ -403,7 +478,9 @@ int main(void) {
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
     XelpInit(&amp;cli, "Pico CLI (xelp)\n");
-    XELP_SET_FN_OUT(cli, &amp;uart_putc_fn);
+    XELP_SET_FN_OUT(cli, &amp;uart_putc_fn);    /* void uart_putc_fn(XELP*, char) */
+    XELP_SET_FN_BKSP(cli, &amp;uart_bksp);
+    XELP_SET_FN_KEY(cli, key_commands);
     XELP_SET_FN_CLI(cli, cli_commands);
 
     for (;;) {
@@ -415,65 +492,6 @@ int main(void) {
 
 <!-- ============================================================ -->
 
-<h2 id="pico-cli-arduino">Pico CLI (Arduino Easy API)</h2>
-
-<p><strong>Files:</strong>
-<a href="https://github.com/deftio/xelp/tree/master/examples/pico-cli-arduino"><code>examples/pico-cli-arduino/</code></a></p>
-
-<p>Showcases the <strong>C++ Easy API</strong> on Raspberry Pi Pico using
-the <a href="https://github.com/earlephilhower/arduino-pico">Arduino-Pico
-core</a>. Commands are registered with <code>commands({...})</code>
-&mdash; no static tables, no raw <code>XELP*</code> pointers. Lambda callbacks
-receive a <code>XelpCLI&amp;</code> reference, <code>argc</code>, and
-<code>argv</code> &mdash; similar to a standard <code>main()</code>.</p>
-
-<h3>Key snippet</h3>
-
-<pre><code>XelpCLI cli;
-
-void setup() {
-    Serial.begin(115200);
-    cli.begin("Pico CLI Demo\n", nullptr);
-    cli.output(Serial);
-    cli.prompt("pico&gt;");
-
-    cli.commands({
-        {"help", "show help", [](XelpCLI&amp; c, int, const char**) {
-            c.help();
-        }},
-        {"led", "led &lt;0|1&gt;", [](XelpCLI&amp; c, int argc, const char** argv) {
-            if (argc &lt; 2) { c.print("usage: led &lt;0|1&gt;\n"); return; }
-            int v = argv[1][0] - '0';
-            digitalWrite(LED_BUILTIN, v ? HIGH : LOW);
-            c.print(v ? "LED ON\n" : "LED OFF\n");
-        }},
-    });
-
-    cli.keyCommands({
-        {'l', "toggle LED", [](XelpCLI&amp; c, XELPKEYCODE) {
-            static bool on = false;
-            on = !on;
-            digitalWrite(LED_BUILTIN, on ? HIGH : LOW);
-        }},
-    });
-}
-
-void loop() { cli.poll(Serial); }
-</code></pre>
-
-<h3>Two ways to register commands</h3>
-
-<ul>
-  <li><strong>C way</strong>: <code>setCommands()</code> with a static
-      <code>XELPCLIFuncMapEntry[]</code> array (see <a href="#arduino-cpp">Arduino C++</a>
-      example).</li>
-  <li><strong>C++ way</strong>: <code>commands({...})</code> with inline lambdas
-      (this example). <code>argv[0]</code> is the command name,
-      <code>argv[1..argc-1]</code> are the arguments.</li>
-</ul>
-
-<!-- ============================================================ -->
-
 <h2>Writing your own commands</h2>
 
 <p>All CLI commands have the same signature:</p>
@@ -482,8 +500,9 @@ void loop() { cli.poll(Serial); }
 </code></pre>
 
 <ul>
-  <li><code>ths</code> &mdash; pointer to the XELP instance that dispatched the command</li>
-  <li><code>args</code> &mdash; raw argument string (everything after the command name)</li>
+  <li><code>ths</code> &mdash; pointer to the XELP instance that dispatched the command
+      (use it for output, and <code>XELP_GET_APP_PTR(*ths)</code> for that console's context)</li>
+  <li><code>args</code> &mdash; the full command line, including the command name</li>
   <li><code>maxlen</code> &mdash; number of valid bytes in <code>args</code></li>
   <li>Return <code>XELP_S_OK</code> (0) for success, negative for error</li>
 </ul>
@@ -498,8 +517,8 @@ null-terminates each token:</p>
 <pre><code>XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
     XELP_PARSE_ARGV(ths, args, len);
     /* argv[0]="set", argv[1]=key, argv[2]=value (null-terminated) */
-    int val;
-    if (XelpArgvInt(argv, argc, 2, &amp;val) != XELP_S_OK)
+    XELPNUM val;
+    if (XelpArgvNum(argv, argc, 2, &amp;val) != XELP_S_OK)
         return XELP_E_ERR;
     /* ... use argv[1] as key string, val as integer ... */
     return XELP_S_OK;
@@ -514,6 +533,7 @@ tokens, use the tokenizer directly. Tokens are pointer spans
 
 <pre><code>XELPRESULT cmd_set(XELP *ths, const char *args, int len) {
     XelpBuf b, tok;
+    XELPNUM value;
 
     XELP_XB_INIT(b, (char*)args, len);
 
@@ -524,7 +544,8 @@ tokens, use the tokenizer directly. Tokens are pointer spans
 
     XELP_XB_TOP(b);
     XelpTokN(&amp;b, 2, &amp;tok);
-    int value = XelpStr2Int(tok.s, tok.p - tok.s);
+    if (XelpStrToNum(tok.s, (int)(tok.p - tok.s), &amp;value) != XELP_S_OK)
+        return XELP_E_ERR;
 
     return XELP_S_OK;
 }
@@ -532,19 +553,17 @@ tokens, use the tokenizer directly. Tokens are pointer spans
 
 <h3>Pattern: output without printf</h3>
 
-<p>xelp has no printf. Use <code>XelpOut</code> for strings. For numbers,
-use your platform&rsquo;s <code>sprintf</code> into a local buffer, or write
-a simple helper:</p>
+<p>xelp has no printf. For strings, use <code>XelpOut</code>. For integers,
+use <code>XelpOutNum</code> and <code>XelpOutUNum</code> (with
+<code>XELP_ENABLE_NUMOUT</code>, on by default). They go through the
+instance's output, so mute applies, and use no division.</p>
 
-<pre><code>void print_int(XELP *x, int val) {
-    char buf[12];
-    int i = 0;
-    if (val &lt; 0) { XelpOut(x, "-", 1); val = -val; }
-    if (val == 0) { XelpOut(x, "0", 1); return; }
-    while (val &gt; 0) { buf[i++] = '0' + (val % 10); val /= 10; }
-    while (i &gt; 0) { XelpOut(x, &amp;buf[--i], 1); }
-}
+<pre><code>XelpOutNum(ths, -12, 0);                                           /* "-12"        */
+XelpOutUNum(ths, addr, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 10); /* "0x2000fff0" */
 </code></pre>
+
+<p>The format is the <code>XELP_NUM_HEX</code>, <code>XELP_NUM_PFX</code> and
+<code>XELP_NUM_ZPAD</code> flags plus a minimum field width (0 to 31).</p>
 
 <h2>Next steps</h2>
 

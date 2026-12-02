@@ -1,0 +1,16 @@
+#!/bin/bash
+# Wrapper git for tests/release: logs every call, refuses to run outside
+# the sandbox, and fails ls-remote when STUB_GIT_LSREMOTE_FAIL is set.
+# Remote operations reach only the sandbox's local bare "origin"
+# (GIT_ALLOW_PROTOCOL=file blocks every network transport).
+echo "git $*" >> "$STUB_LOG"
+case "$(pwd -P)/" in
+    "$SANDBOX"/*) ;;
+    *) echo "git stub: refusing to run outside the sandbox ($(pwd -P))" >&2; exit 97 ;;
+esac
+if [ -n "${STUB_GIT_LSREMOTE_FAIL:-}" ]; then
+    for a in "$@"; do
+        [ "$a" = ls-remote ] && { echo "fatal: unable to access origin (stub)" >&2; exit 128; }
+    done
+fi
+exec "$REAL_GIT" "$@"

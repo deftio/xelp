@@ -108,7 +108,7 @@
 
 /****************************************************************************************************
  Enable structured argument parsing (argc/argv).
- When defined, adds XelpBuf2Argv, XelpArgvInt, and XelpArgvStr functions and a
+ When defined, adds XelpBuf2Argv, XelpArgvNum, and XelpArgvStr functions and a
  dedicated scratch buffer (XELP_ARGVBUFSZ bytes) to each XELP instance.  Provides
  null-terminated tokens with quote and escape processing, and random access by
  index -- the standard argc/argv convention for command handlers.
@@ -149,6 +149,10 @@
  Leaving undefined saves ~180-350 bytes. (target dependent)
  XELP_HELP_XXX_STR  are the strings used to prefix sections in the online help.  See examples or docs
  */
+#ifndef XELP_ENABLE_NUMOUT
+#define XELP_ENABLE_NUMOUT    1   /* XelpOutNum / XelpOutUNum integer output (division-free); parsing is always in */
+#endif
+
 #ifndef XELP_ENABLE_HELP
 #define XELP_ENABLE_HELP	  1
 #endif
@@ -164,6 +168,27 @@
 #endif
 #ifndef XELP_HELP_ABT_STR
 #define XELP_HELP_ABT_STR    (ths->mpAboutMsg)		      /* You may set to any null terminated string e.g. "My Embedded System About Message" */
+#endif
+
+/* XELP_HELP_CMD -- the command word xelp answers itself with XelpHelp(), when
+   XELP_ENABLE_HELP is on.  The application's own table is searched first, so
+   a table entry with this name always wins; the built-in runs only when no
+   entry matched, before the default handler.  #undef it in xelp_ovr.h to turn
+   the built-in off, or redefine it (for example to "?"). */
+#ifndef XELP_HELP_CMD
+#define XELP_HELP_CMD        "help"
+#endif
+#ifndef XELP_HELP_CMD_STR
+#define XELP_HELP_CMD_STR    "list commands"            /* help line shown for the built-in command */
+#endif
+
+/* XELP_HELP_MAXSTR -- how many bytes XelpHelp reads from each help string
+   (about text, command names, help strings).  0 (default) means no limit:
+   strings print up to their terminator.  A positive value bounds the read,
+   which only protects against a string with a missing terminator when at
+   least that many bytes are readable.  (0.3.x hardcoded 255.) */
+#ifndef XELP_HELP_MAXSTR
+#define XELP_HELP_MAXSTR     0
 #endif
 
 /****************************************************************************************************
@@ -185,6 +210,19 @@
 #define XELP_CLI_PROMPT		"xelp>"
 #endif
 
+
+/****************************************************************************************************
+  XELP_ERR_FALLBACK -- where XelpErr() text goes when no error callback is set.
+    0 (default)  drop it.
+    1            send it through the normal output channel, which respects mute.  Useful for
+                 bring-up builds.  (A fallback that ignored mute would put error text into a
+                 data stream, so there is no such option.)
+  The error channel itself (XELP_SET_FN_ERR) ignores mute: diagnostics still go out while the
+  console is silenced, for example while it streams data.
+ */
+#ifndef XELP_ERR_FALLBACK
+#define XELP_ERR_FALLBACK   0
+#endif
 
 /****************************************************************************************************
   XELP_REGS_SZ is the number of callee-clobbers-all return registers per instance.
@@ -259,6 +297,37 @@
  */
 #ifdef XELP_CONFIG_OVERRIDE
 #include "xelp_ovr.h"
+#endif
+
+/****************************************************************************************************
+ XELPNUM / XELPUNUM -- the integer types of the number parsers and formatters
+ (XelpStrToNum, XelpStrToUNum, XelpOutNum, XelpOutUNum, XelpNextNum, XelpArgNum, XelpArgvNum).
+
+ Default: long / unsigned long.  C89 guarantees long is at least 32 bits, which covers the values
+ people print most (timestamps, addresses, ADC sums) even where int is 16 bits (AVR, MSP430).
+ Set all five names together, in xelp_ovr.h or on the command line; for example on a part where
+ 32-bit arithmetic is too costly:
+
+   #include <limits.h>
+   #define XELPNUM       int
+   #define XELPUNUM      unsigned int
+   #define XELPNUM_MAX   INT_MAX
+   #define XELPNUM_MIN   INT_MIN
+   #define XELPUNUM_MAX  UINT_MAX
+
+ The pair must be the same size, XELPNUM signed and XELPUNUM unsigned; xelp.c checks this at compile
+ time.  These are defined after xelp_ovr.h so an override needs no #undef.
+ */
+#ifndef XELPNUM
+#include <limits.h>   /* compiler-provided constants only (a freestanding C89 header, no library) */
+#define XELPNUM       long
+#define XELPUNUM      unsigned long
+#define XELPNUM_MAX   LONG_MAX
+#define XELPNUM_MIN   LONG_MIN
+#define XELPUNUM_MAX  ULONG_MAX
+#endif
+#if !defined(XELPUNUM) || !defined(XELPNUM_MAX) || !defined(XELPNUM_MIN) || !defined(XELPUNUM_MAX)
+#error "xelp: define XELPNUM, XELPUNUM, XELPNUM_MAX, XELPNUM_MIN and XELPUNUM_MAX together"
 #endif
 
 /* Auto-disable dependent features when their base is missing.

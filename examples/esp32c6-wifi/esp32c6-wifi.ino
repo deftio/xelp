@@ -37,6 +37,7 @@
 
 #include "xelp.h"
 #include "XelpArduino.h"
+#include "ble_link.h"   /* same handoff as examples/cpp/esp32-arduino-ble */
 
 /* ------------------------------------------------------------------ */
 /* Nordic UART Service UUIDs                                           */
@@ -59,17 +60,26 @@ static char          gPass[65]  = "";
 
 static NimBLEServer*         pServer  = nullptr;
 static NimBLECharacteristic* pTxChar  = nullptr;
-static bool                  bleConnected = false;
+
+/* BLE input: the NimBLE task only hands bytes to loop() through this ring;
+   loop() owns both consoles and makes every xelp call. */
+static portMUX_TYPE gMux = portMUX_INITIALIZER_UNLOCKED;
+struct MuxLock {
+    static void lock()   { portENTER_CRITICAL(&gMux); }
+    static void unlock() { portEXIT_CRITICAL(&gMux); }
+};
+static BleLink<512, MuxLock> gLink;   /* also holds the connection state, under the lock;
+                                         loop() reads gLink.connected(), taken in drain() */
 
 /* ------------------------------------------------------------------ */
 /* Output functions                                                    */
 /* ------------------------------------------------------------------ */
 
-static void serialOut(char c) { Serial.write(c); }
+static void serialOut(XELP*, char c) { Serial.write(c); }
 
-static void bleOut(char c)
+static void bleOut(XELP*, char c)
 {
-    if (!bleConnected || !pTxChar) return;
+    if (!gLink.connected() || !pTxChar) return;
     uint8_t byte = (uint8_t)c;
     pTxChar->setValue(&byte, 1);
     pTxChar->notify();
@@ -200,17 +210,15 @@ XELPRESULT cmdStatus(XELP *ths, const char *args, int len)
     }
 
     /* BLE */
-    XelpOut(ths, bleConnected ? "BLE:  connected\n" : "BLE:  advertising\n", 0);
+    XelpOut(ths, gLink.connected() ? "BLE:  connected\n" : "BLE:  advertising\n", 0);
 
     return XELP_S_OK;
 }
 
 XELPRESULT cmdLed(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    XELP_XB_INIT(b, (char *)args, len);
-    if (XelpTokN(&b, 1, &tok) == XELP_S_OK) {
-        int val = XelpStr2Int(tok.s, (int)(tok.p - tok.s));
+    XELPNUM val;
+    if (XelpArgNum(args, len, 1, &val) == XELP_S_OK) {
         digitalWrite(LED_BUILTIN, val ? HIGH : LOW);
         XelpOut(ths, val ? "LED ON\n" : "LED OFF\n", 0);
     } else {
@@ -237,18 +245,11 @@ XELPRESULT cmdAdc(XELP *ths, const char *args, int len)
     return XELP_S_OK;
 }
 
-XELPRESULT cmdHelp(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
-
 /* ------------------------------------------------------------------ */
 /* Command table (shared by both instances)                            */
 /* ------------------------------------------------------------------ */
 
 XELPCLIFuncMapEntry commands[] = {
-    { &cmdHelp,       "help",       "show help"                       },
     { &cmdSsid,       "ssid",       "ssid <name> -- set WiFi SSID"    },
     { &cmdWifiPass,   "wifipass",   "wifipass <pw> -- set WiFi pass"  },
     { &cmdConnect,    "connect",    "connect to WiFi"                 },
@@ -266,12 +267,12 @@ XELPCLIFuncMapEntry commands[] = {
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s, NimBLEConnInfo &connInfo) override {
         (void)s; (void)connInfo;
-        bleConnected = true;
+        gLink.onConnect();
         Serial.println("[BLE] client connected");
     }
     void onDisconnect(NimBLEServer *s, NimBLEConnInfo &connInfo, int reason) override {
         (void)s; (void)connInfo; (void)reason;
-        bleConnected = false;
+        gLink.onDisconnect();          /* state and old-session input, ordered, under the lock */
         Serial.println("[BLE] client disconnected");
         NimBLEDevice::startAdvertising();
     }
@@ -280,10 +281,8 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 class RxCallbacks : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic *c, NimBLEConnInfo &connInfo) override {
         (void)connInfo;
-        std::string val = c->getValue();
-        for (size_t i = 0; i < val.length(); i++) {
-            XelpParseKey(cliBle.raw(), val[i]);
-        }
+        NimBLEAttValue val = c->getValue();
+        gLink.onData(val.data(), (int)val.length());   /* never call xelp from this task */
     }
 };
 
@@ -295,7 +294,8 @@ static void bleSetup(void)
 {
     NimBLEDevice::init("xelp-c6");
     pServer = NimBLEDevice::createServer();
-    pServer->setCallbacks(new ServerCallbacks());
+    static ServerCallbacks serverCb;
+    pServer->setCallbacks(&serverCb, false);
 
     NimBLEService *pService = pServer->createService(NUS_SERVICE_UUID);
 
@@ -306,9 +306,10 @@ static void bleSetup(void)
     /* RX characteristic: phone → xelp input (write) */
     NimBLECharacteristic *pRxChar = pService->createCharacteristic(
         NUS_RX_UUID, NIMBLE_PROPERTY::WRITE);
-    pRxChar->setCallbacks(new RxCallbacks());
+    static RxCallbacks rxCb;
+    pRxChar->setCallbacks(&rxCb);
 
-    pService->start();
+    /* NimBLE-Arduino 2.x starts services with the server; no start() call. */
 
     NimBLEAdvertising *pAdv = NimBLEDevice::getAdvertising();
     pAdv->addServiceUUID(NUS_SERVICE_UUID);
@@ -333,12 +334,12 @@ void setup()
     nvsLoad();
 
     /* Serial CLI */
-    cliSerial.begin("XIAO ESP32-C6 xelp demo\n", &serialOut);
-    cliSerial.setCommands(commands);
+    cliSerial.init("XIAO ESP32-C6 xelp demo\n", &serialOut);
+    cliSerial.commands(commands);
 
     /* BLE CLI */
-    cliBle.begin("XIAO ESP32-C6 xelp (BLE)\n", &bleOut);
-    cliBle.setCommands(commands);
+    cliBle.init("XIAO ESP32-C6 xelp (BLE)\n", &bleOut);
+    cliBle.commands(commands);
 
     /* Start BLE */
     bleSetup();
@@ -358,6 +359,7 @@ void setup()
 
 void loop()
 {
-    cliSerial.poll(Serial);
-    /* BLE input is handled in RxCallbacks::onWrite */
+    while (Serial.available() > 0)
+        cliSerial.parseKey((char)Serial.read());
+    gLink.drain(cliBle);               /* BLE input, handed over by the NimBLE task */
 }

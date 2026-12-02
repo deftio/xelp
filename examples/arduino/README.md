@@ -7,7 +7,7 @@ and built-in help. No external library dependencies.
 ## Requirements
 
 - Any Arduino board (Uno, Mega, Nano, ESP32, RP2040, etc.)
-- xelp installed via Arduino Library Manager or symlinked from `src/`
+- xelp installed via Arduino Library Manager or, from a clone, `arduino-cli compile --library <path-to-xelp>`
 
 ## Setup
 

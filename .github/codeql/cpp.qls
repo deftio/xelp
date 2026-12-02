@@ -1,0 +1,10 @@
+# c-cpp queries for xelp: GitHub's security-and-quality suite, minus the
+# reviewed exclusions below.  Used by tools/codeql-check.sh and codeql.yml.
+- description: xelp c-cpp security-and-quality
+- import: codeql-suites/cpp-security-and-quality.qls
+  from: codeql/cpp-queries
+# The unit-test runner writes its YAML results log with fopen("w").  The
+# file is created under the process umask and holds test output only.  The
+# library itself never creates files (it has no libc dependency at all).
+- exclude:
+    id: cpp/world-writable-file-creation

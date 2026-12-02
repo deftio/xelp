@@ -44,7 +44,7 @@ extern "C"
 {
 #endif
 
-#define XELP_VERSION      (0x00000305UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
+#define XELP_VERSION      (0x00000400UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -136,6 +136,7 @@ typedef unsigned long XELPKEYCODE;
 #define XELP_E_ERR			(-1)
 #define XELP_E_CMDBUFFULL 	(-2)
 #define XELP_E_CMDNOTFOUND  (-3)
+#define XELP_E_OVERFLOW     (-4)   /* a valid numeral outside the destination's range */
 
 #define XELP_T_OK(r) ((r)>=0) 	/* simple macro for testing OK or warning (e.g. not a failure) */
 
@@ -201,6 +202,16 @@ typedef struct {
 struct XELP_tag;
 
 /*****************************************************************************
+ Platform callbacks.  Every callback receives the instance that called it,
+ the same way command handlers do, so one function can serve any number of
+ consoles (look up per-port state with XELP_GET_APP_PTR).
+ */
+typedef void (*XelpOutFn) (struct XELP_tag *ths, char c)   REENTRANT_SDCC; /* emit one char (output and error channels) */
+typedef void (*XelpBkspFn)(struct XELP_tag *ths)           REENTRANT_SDCC; /* destructive backspace at the CLI prompt    */
+typedef void (*XelpThruFn)(struct XELP_tag *ths, char c)   REENTRANT_SDCC; /* forward one key in THR (pass-through) mode */
+typedef void (*XelpModeFn)(struct XELP_tag *ths, int mode) REENTRANT_SDCC; /* entry mode changed (XELP_MODE_*)           */
+
+/*****************************************************************************
  KeyFuncMap declares single key launched functions
  all functions must take a single integer as the parameter
  */
@@ -210,7 +221,6 @@ typedef struct
 	XELPKEYCODE mKey;						    /* key press code (single char or packed multi-byte)  */
 	const char* mpHelpString;				    /* use NULL or 0 if no help string is to be provided  */
 }XELPKeyFuncMapEntry;
-/* #define XELP_KEYFUNCENTRY_LAST {0,0,""}          function list terminator */
 
 
 /*****************************************************************************
@@ -227,8 +237,23 @@ typedef struct
 	const char* mpCmd;                         /* name of cmd at run-time / in script                    */
 	const char* mpHelpString;                  /* optional help string                                   */
 }XELPCLIFuncMapEntry; 
-/*#define XELP_CLIFUNCENTRY_LAST {0,"",""}			 function list terminator */
 
+/*****************************************************************************
+ XELP_FUNC_ENTRY_LAST ends every CLI and KEY table.
+
+ Why a terminator instead of a count: a terminated table carries its own
+ end, so it works through any pointer -- passed to a function, kept in an
+ array of command sets, or swapped at run time with XELP_SET_FN_CLI(x, other).
+ A count would have to travel with every pointer, and sizeof only works
+ where the array itself is visible.  The instance stores one pointer per
+ table and no size, the table can be const and live in flash, and the same
+ table serves C and the C++ wrapper.
+
+ The one rule: every walk (dispatch, help, everything) stops at the first
+ entry whose function pointer is 0.  A CLI entry also needs a name; an
+ entry with a function and a null name is skipped.  Forgetting the
+ terminator walks off the end of the array.
+ */
 #define XELP_FUNC_ENTRY_LAST	{0,0,0}
 
 
@@ -286,15 +311,18 @@ typedef struct XELP_tag
 	XELPREG					mR[XELP_REGS_SZ]; /* return registers (callee-clobbers-all, see docs) */
 
 #ifdef XELP_ENABLE_KEY						 /* if single-key commands enabled              */
-	XELPKeyFuncMapEntry		*mpKeyModeFuncs; /* key mode function dispatch                  */
+	const XELPKeyFuncMapEntry *mpKeyModeFuncs; /* key mode function dispatch (may be const/flash) */
 	XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE) REENTRANT_SDCC; /* default handler for unmapped keys */
 #endif
 
 #ifdef XELP_ENABLE_CLI						 /* if CLI and script support enabled           */
-	XELPCLIFuncMapEntry		*mpCLIModeFuncs; /* command mode function dispatch              */
+	const XELPCLIFuncMapEntry *mpCLIModeFuncs; /* command mode function dispatch (may be const/flash) */
 	XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int) REENTRANT_SDCC; /* default handler for unknown commands */
 	char					mCmdMsgBuf[XELP_CMDBUFSZ]; 	/* cli string buffer storage        */
     XelpBuf                 mCmdXB;          /* buffer ptrs for parsing                     */
+	char					mLineOver;		 /* overlong line: bit 0 = this line lost a char,
+	                                            bit 1 = the line saved by a history browse did.
+	                                            ENTER discards a line with bit 0 set.        */
 #endif
 
 #ifdef XELP_ENABLE_ARGV						 /* if structured argv parsing enabled          */
@@ -335,18 +363,31 @@ typedef struct XELP_tag
 
 	/****
 	platform-dependent dispatch functions  (light-weight hardware abstraction layer)
-	note that if any are left unset (zero) this is OK as system will not call null ptrs.
+	Each receives the calling instance.  Any left unset (0) is simply not called.
 	*/
-	void (*mpfOut)(char); 		  /* function to emit chars to console                       */
-	void (*mpfErr)(char);		  /* function to handle errors (optional callback)           */
-	void (*mpfEditModeChg)(int);  /* function called when key entry mode changed (optional)  */
+	XelpOutFn  mpfOut;            /* emit one char to the console                            */
+	XelpOutFn  mpfErr;            /* emit one char of diagnostics (optional, see XelpErr)    */
+	XelpModeFn mpfEditModeChg;    /* called when the entry mode changes (optional)           */
 
 #ifdef XELP_ENABLE_THR	
-	void (*mpfPassThru)(char);    /* function to pass keys in thru mode                      */
+	XelpThruFn mpfPassThru;       /* forward keys in thru mode                               */
 #endif 	
 #ifdef XELP_ENABLE_CLI	
-	void (*mpfBksp)(void);		  /* function to handle destructive backspace at CLI prompt  */
+	XelpBkspFn mpfBksp;           /* destructive backspace at the CLI prompt                 */
 #endif
+
+	/****
+	mpAppPtr -- optional pointer to application-owned context for this instance
+	(a port descriptor, a session, roles or permissions).  Borrowed: xelp stores
+	and returns it, and never dereferences, allocates, frees or type-checks it.
+	XelpInit() sets it to 0; attach it after initialization with
+	XELP_SET_APP_PTR and read it in callbacks with XELP_GET_APP_PTR.  The
+	application keeps the object alive while any callback can use it, and
+	synchronizes changes to it.  XelpCopy() copies the pointer value, so a copy
+	initially shares the same object.  Use a data pointer here; function
+	pointers belong in the callback fields.
+	*/
+	void*      mpAppPtr;
 
 }XELP;
 
@@ -359,17 +400,41 @@ XELPRESULT XelpInit (XELP *ths, const char *pAboutMsg);			    /* initialize inst
 #define XELP_SET_ABOUT(ths,pAboutMsg)     (ths.mpAboutMsg=pAboutMsg)/* change the about message        */
 
 /*  Macros to set function pointer arrays	  */
-#define XELP_SET_FN_CLI(ths,pfaCLI)	     (ths.mpCLIModeFuncs=pfaCLI)   /* load CLI fns table              */
-#define XELP_SET_FN_KEY(ths,pfaKey)	     (ths.mpKeyModeFuncs=pfaKey)   /* load KEY fns table              */
+#define XELP_SET_FN_CLI(ths,pfaCLI)	     ((ths).mpCLIModeFuncs=(pfaCLI))   /* load CLI fns table (const or not) */
+#define XELP_SET_FN_KEY(ths,pfaKey)	     ((ths).mpKeyModeFuncs=(pfaKey))   /* load KEY fns table (const or not) */
 #define XELP_SET_FN_DEF_CLI(ths,pfDef)   (ths.mpfDefCLI=pfDef)        /* default handler for unknown cmds*/
 #define XELP_SET_FN_DEF_KEY(ths,pfDef)   (ths.mpfDefKey=pfDef)        /* default handler for unmapped keys*/
 
-/*  Macros to set Platform Abstraction Layer Functions */
-#define XELP_SET_FN_OUT(ths,pfOut)     (ths.mpfOut=pfOut)           /* print out chars                 */
-#define XELP_SET_FN_THR(ths,pfThru)    (ths.mpfPassThru=pfThru)     /* Thru callback                   */
-#define XELP_SET_FN_ERR(ths,pfErr)     (ths.mpfErr=pfErr)           /* Error callback                  */
-#define XELP_SET_FN_EMCHG(ths,pfEMCHG) (ths.mpfEditModeChg=pfEMCHG) /* Entry Mode Change               */
-#define XELP_SET_FN_BKSP(ths,pfBKSP)   (ths.mpfBksp=pfBKSP)	        /* Handle Backspace                */
+/*  Macros to set Platform Abstraction Layer Functions.
+
+    Each setter first makes an arity check: a call to the function with the
+    0.4.0 argument list, inside "0 && (...)", so it is type-checked by the
+    compiler but never evaluated and generates no code.  A callback written
+    for 0.3.x (without the XELP* argument) passes too many arguments and is a
+    hard compile error on every C89 compiler, not just a warning.
+
+    Because of that check, a setter cannot take 0.  XelpInit() already clears
+    every callback; to unbind one at run time use the XELP_CLR_FN_* macros. */
+#define XELP_SET_FN_OUT(ths,pfOut) \
+    ((void)(0 && ((pfOut)((XELP*)0, '\0'), 0)), (ths).mpfOut = (pfOut))          /* print out chars     */
+#define XELP_SET_FN_THR(ths,pfThru) \
+    ((void)(0 && ((pfThru)((XELP*)0, '\0'), 0)), (ths).mpfPassThru = (pfThru))   /* Thru callback       */
+#define XELP_SET_FN_ERR(ths,pfErr) \
+    ((void)(0 && ((pfErr)((XELP*)0, '\0'), 0)), (ths).mpfErr = (pfErr))          /* Error callback      */
+#define XELP_SET_FN_EMCHG(ths,pfEMCHG) \
+    ((void)(0 && ((pfEMCHG)((XELP*)0, 0), 0)), (ths).mpfEditModeChg = (pfEMCHG)) /* Entry Mode Change   */
+#define XELP_SET_FN_BKSP(ths,pfBKSP) \
+    ((void)(0 && ((pfBKSP)((XELP*)0), 0)), (ths).mpfBksp = (pfBKSP))             /* Handle Backspace    */
+
+#define XELP_CLR_FN_OUT(ths)    ((ths).mpfOut = 0)
+#define XELP_CLR_FN_THR(ths)    ((ths).mpfPassThru = 0)
+#define XELP_CLR_FN_ERR(ths)    ((ths).mpfErr = 0)
+#define XELP_CLR_FN_EMCHG(ths)  ((ths).mpfEditModeChg = 0)
+#define XELP_CLR_FN_BKSP(ths)   ((ths).mpfBksp = 0)
+
+/*  Application context pointer (see mpAppPtr above).  Set 0 to clear. */
+#define XELP_SET_APP_PTR(ths,ptr)  ((ths).mpAppPtr = (ptr))
+#define XELP_GET_APP_PTR(ths)      ((ths).mpAppPtr)
 
 #define XELP_SET_VAL_CLI_PROMPT(ths,prompt)	(ths.mpPrompt=prompt)   /* stored by ptr: must be \0 terminated, must outlive instance */
 
@@ -406,15 +471,36 @@ XELPRESULT XelpHelp	        (XELP *ths);                             /* print on
 /* Xelp API functions */
 XELPRESULT XelpOut 		    (XELP *ths, const char* msg, int maxlen);/* print string                    */
 XELPRESULT XelpPutc         (XELP *ths, char c);                     /* print single char               */
+XELPRESULT XelpErr          (XELP *ths, const char* msg, int maxlen);/* print to the error channel      */
+
+/* XelpCopy() copies an instance and rebases its internal buffer pointers
+   onto dst's own buffers, so the copy can be driven independently.  Use it
+   to configure one console once and clone it per transport, then rebind
+   the copy's output and application context.  Everything else is copied by
+   value and stays borrowed: the about text, prompt, both tables, every
+   callback and mpAppPtr point at the same objects as the original and need
+   the same lifetime guarantees.  XelpCopy(x, x) does nothing.  Do not copy
+   an instance while one of its handlers is running.  No library calls:
+   the copy is an explicit byte loop (see xelp.c). */
+XELPRESULT XelpCopy         (XELP *dst, const XELP *src);
+
+#ifdef XELP_ENABLE_CLI
+/* XelpDiscardInput() silently cancels pending interactive input: the
+   partial command line, cursor, key-sequence accumulator, CR/LF coalescing
+   and any active history browse.  Saved history, mode, tables, callbacks,
+   output and echo settings, mpAppPtr and registers are kept.  For a
+   transport that loses bytes or changes sessions.  Call it on an
+   initialized instance between input or dispatch calls; calls from inside
+   a command handler are outside the contract. */
+void       XelpDiscardInput (XELP *ths);
+#endif
 #define XELP_XB_OUT(x,xb)   (XelpOut(x,xb.p,(int)(xb.e-xb.p)))       /* print a XelpBuf from cur pos    */
 XELPRESULT XelpExecKC		(XELP *ths, XELPKEYCODE key);		     /* execute key command             */
 XELPRESULT XelpParse 		(XELP *ths, const char *buf, int blen);  /* execute CLI or script commands  */
 XELPRESULT XelpParseXB      (XELP *ths, XelpBuf *script);            /* execute CLI or script commands  */
 XELPRESULT XelpParseKey 	(XELP *ths, char key);				     /* handle keypress at CLI          */
 
-/* XelpTokLine is the main tokenizer which can get next token or line at time                           */
-/* XELPRESULT XelpTokLine (const char *buf, int blen, const char **t0s, const char **t0e, const char **eol, int srchType); */
-/* XELPRESULT XelpTokLine ( char *buf, char *bufend, const char **t0s, const char **t0e, const char **eol, int srchType); */
+/* XelpTokLineXB is the main tokenizer: it returns the next token or the next whole line.             */
 XELPRESULT XelpTokLineXB (XelpBuf *buf, XelpBuf *tok, int srchType);
 XELPRESULT XelpTokN (XelpBuf *buf, int n, XelpBuf *tok);
 XELPRESULT XelpNumToks (XelpBuf *buf, int *n);
@@ -434,12 +520,12 @@ typedef struct {
 
 XELPRESULT XelpArgsInit  (XelpArgs *a, const char *args, int len);
 XELPRESULT XelpNextTok   (XelpArgs *a, XelpBuf *tok);
-XELPRESULT XelpNextInt   (XelpArgs *a, int *val);
+XELPRESULT XelpNextNum   (XelpArgs *a, XELPNUM *val);   /* next token as a signed number */
 XELPRESULT XelpArgCount  (XelpArgs *a, int *n);
 
 /* Direct-access argument helpers (random access, O(N) per call).
    Arg 0 is the command name, arg 1 is the first real argument. */
-XELPRESULT XelpArgInt (const char *args, int len, int n, int *val);
+XELPRESULT XelpArgNum (const char *args, int len, int n, XELPNUM *val);  /* arg n as a signed number */
 XELPRESULT XelpArgStr (const char *args, int len, int n,
                        const char **s, int *slen);
 
@@ -451,8 +537,9 @@ XELPRESULT XelpArgStr (const char *args, int len, int n,
 XELPRESULT XelpBuf2Argv(XELP *ths, const char *args, int len,
                          int *argc, const char **argv, int maxargs);
 
-/* Get argv[n] as an integer.  Returns XELP_E_ERR if out of range or not numeric. */
-XELPRESULT XelpArgvInt(const char **argv, int argc, int n, int *val);
+/* Get argv[n] as a signed number (XelpStrToNum rules).  XELP_E_ERR if n is out
+   of range or not numeric, XELP_E_OVERFLOW if it does not fit. */
+XELPRESULT XelpArgvNum(const char **argv, int argc, int n, XELPNUM *val);
 
 /* Get argv[n] as a string pointer and length. */
 XELPRESULT XelpArgvStr(const char **argv, int argc, int n, const char **s, int *slen);
@@ -469,13 +556,45 @@ XELPRESULT XelpArgvStr(const char **argv, int argc, int n, const char **s, int *
         return XELP_E_ERR
 #endif
 
-/* XELPNEXTTOK get next token in a string buffer.  This is just a macro call to XelpTokLine             */
-/* #define    XELPNEXTTOK(buf,blen,tok_s,tok_e)    (XelpTokLine(buf, buf+blen, tok_s, tok_e, 0, XELP_TOK_ONLY)) */
 int        XelpStrLen(const char* c);                               /* compute length of null terminated string. */ 
 XELPRESULT XelpStrEq (const char* pbuf, int blen, const char *cmd);
 XELPRESULT XelpStrEq2 (const char* pbuf, const char* pend, const char *cmd);
-int        XelpStr2Int(const char* s,int  maxlen);                  /* parse a str->int accepts hex as 123h or signed decimal num.  no safety for non-num chars */   
-XELPRESULT XelpParseNum (const char* s, int maxlen, int* n);        /* parse a str returns a number if successful */
+/*****************************************************************************
+ Numbers.  Signed and unsigned APIs, typed XELPNUM / XELPUNUM (see xelpcfg.h).
+
+ Parsing: a bounded, read-only span; leading and trailing spaces and tabs are
+ trimmed and the whole rest must be the numeral.  Decimal, hex with a 0x or 0X
+ prefix, or hex with an h suffix (FFh).  The signed parser accepts an optional
+ + or -; the unsigned parser accepts an optional + and rejects -.  Returns
+ XELP_S_OK, XELP_E_OVERFLOW for a valid numeral outside the type's range, or
+ XELP_E_ERR for anything malformed.  On failure *value is left unchanged.
+
+ Output (XELP_ENABLE_NUMOUT): fmt = flags | minimum width (0..31).  The width
+ covers the whole field, sign and 0x included, as in printf.  With ZPAD the
+ zeros go between the sign/prefix and the digits.  Hex digits are lowercase.
+ A negative number in hex prints as -0x... .  Output goes through the
+ instance's output path, so mute applies.  No division is used anywhere.
+
+ Round trip: decimal and XELP_NUM_HEX|XELP_NUM_PFX output parse back to the
+ same value across each type's full range.  Unprefixed hex is for display.
+
+   XelpOutNum (ths, -12, 0);                                       "-12"
+   XelpOutUNum(ths, a, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 10);  "0x2000fff0"
+ */
+#define XELP_NUM_DEC    0x000   /* decimal (default)                      */
+#define XELP_NUM_HEX    0x100   /* hexadecimal, lowercase digits          */
+#define XELP_NUM_ZPAD   0x400   /* pad with '0' instead of ' '            */
+#define XELP_NUM_PFX    0x800   /* "0x" prefix (hex round trips)          */
+#define XELP_NUM_WIDTH(fmt) ((fmt) & 0x1F)
+
+#ifdef XELP_ENABLE_CLI
+XELPRESULT XelpStrToNum (const char *span, int len, XELPNUM  *value);
+XELPRESULT XelpStrToUNum(const char *span, int len, XELPUNUM *value);
+#endif
+#ifdef XELP_ENABLE_NUMOUT
+XELPRESULT XelpOutNum   (XELP *ths, XELPNUM  v, int fmt);
+XELPRESULT XelpOutUNum  (XELP *ths, XELPUNUM v, int fmt);
+#endif
 XELPRESULT XelpFindTok(XelpBuf *x, const char *t0s, const char *t0e, int srchType); /* find matching tok (next tok || next label) */
 
 /* XelpBufCmp() compare buffers / string */

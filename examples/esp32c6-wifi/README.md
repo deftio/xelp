@@ -41,16 +41,17 @@ xelp hits the same wall on the default partition.
 ```
 esp32c6-wifi/
   esp32c6-wifi.ino    Arduino sketch (main source)
-  xelp.c              symlink → ../../src/xelp.c
-  xelp.h              symlink → ../../src/xelp.h
-  xelpcfg.h           symlink → ../../src/xelpcfg.h
-  XelpArduino.h       symlink → ../../src/XelpArduino.h
   web/
     index.html         Web Bluetooth terminal (open in Chrome/Edge)
 ```
 
-The symlinks let you develop against the repo's `src/` directly. Arduino
-IDE compiles all `.c` files in the sketch folder automatically.
+xelp comes from the installed library (Arduino Library Manager), so the
+sketch folder holds only the sketch. To build against a clone of this repo
+instead, pass the repo root as a library:
+
+```bash
+arduino-cli compile --fqbn <fqbn> --library <path-to-xelp> .
+```
 
 ## Commands
 

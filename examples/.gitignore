@@ -9,3 +9,13 @@
 !*/Makefile
 !*/CMakeLists.txt
 !*/README.md
+
+# C++ platform examples sit one level deeper (examples/cpp/<platform>/):
+# keep their directories and sources, ignore their build output.
+!cpp/*/
+!cpp/README.md
+cpp/*/build/
+cpp/esp-idf/sdkconfig
+cpp/esp-idf/sdkconfig.old
+cpp/esp-idf/managed_components/
+cpp/esp-idf/dependencies.lock

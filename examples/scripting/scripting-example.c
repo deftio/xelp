@@ -29,7 +29,7 @@
 /* Platform abstraction -- just putchar for this example               */
 /* ------------------------------------------------------------------ */
 
-static void out_putc(char c) { putchar(c); }
+static void out_putc(XELP *ths, char c) { (void)ths; putchar(c); }
 
 /* ------------------------------------------------------------------ */
 /* Command handlers                                                    */
@@ -59,12 +59,9 @@ static int g_led_state = 0;
 
 static XELPRESULT cmd_led(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    int val;
-    XELP_XB_INIT(b, (char *)args, len);
-    if (XelpTokN(&b, 1, &tok) == XELP_S_OK) {
-        XelpParseNum(tok.s, (int)(tok.p - tok.s), &val);
-        g_led_state = val;
+    XELPNUM val;
+    if (XelpArgNum(args, len, 1, &val) == XELP_S_OK) {
+        g_led_state = (int)val;
         XelpOut(ths, "LED -> ", 0);
         /* print the value using xelp's built-in output */
         XelpOut(ths, (val ? "ON" : "OFF"), 0);
@@ -77,14 +74,10 @@ static int g_gain = 50;
 
 static XELPRESULT cmd_gain(XELP *ths, const char *args, int len)
 {
-    XelpBuf b, tok;
-    int val;
+    XELPNUM val;
     (void)ths;
-    XELP_XB_INIT(b, (char *)args, len);
-    if (XelpTokN(&b, 1, &tok) == XELP_S_OK) {
-        XelpParseNum(tok.s, (int)(tok.p - tok.s), &val);
-        g_gain = val;
-    }
+    if (XelpArgNum(args, len, 1, &val) == XELP_S_OK)
+        g_gain = (int)val;
     printf("gain = %d\n", g_gain);
     return XELP_S_OK;
 }
@@ -96,18 +89,11 @@ static XELPRESULT cmd_status(XELP *ths, const char *args, int len)
     return XELP_S_OK;
 }
 
-static XELPRESULT cmd_help(XELP *ths, const char *args, int len)
-{
-    (void)args; (void)len;
-    return XelpHelp(ths);
-}
-
 /* ------------------------------------------------------------------ */
 /* Command table                                                       */
 /* ------------------------------------------------------------------ */
 
 XELPCLIFuncMapEntry commands[] = {
-    { &cmd_help,   "help",   "show help"                  },
     { &cmd_echo,   "echo",   "echo arguments"             },
     { &cmd_led,    "led",    "led <0|1> -- set LED state"  },
     { &cmd_gain,   "gain",   "gain <N> -- set gain value"  },

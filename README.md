@@ -1,6 +1,6 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
-![Version](https://img.shields.io/badge/version-0.3.5-blue.svg)
+![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)
 [![License](https://img.shields.io/badge/License-BSD%202--Clause-blue.svg)](https://opensource.org/licenses/BSD-2-Clause)
 [![CI](https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg)](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
@@ -15,7 +15,7 @@ Add an interactive serial CLI, single-key menus, or scripted command sequences t
 from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
 under 3-5 KB fully featured on 32-bit targets (larger on 8/16-bit).
 
-Xelp is instance based so it's possible to run distinct copies on different ports and it can be run inside interrupts (pending your own functions are safe).
+Xelp is instance based so it's possible to run distinct copies on different ports. Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
 <img src="https://deftio.github.io/xelp/img/xelp-cli-demo.png" width="70%" alt="xelp CLI demo session">
 
@@ -26,14 +26,15 @@ console. xelp replaces that with a proper CLI that:
 
 - Compiles on 8-bit to 64-bit targets with any C89 or later compiler
 - Fits in ~1 KB (key dispatch only) to ~5 KB (full CLI with line editing)
-- Uses zero dynamic memory -- no malloc, no heap, safe for ISRs
-- Supports multiple independent instances -- one per UART, no globals
+- Uses zero dynamic memory -- no malloc, no heap, and no library calls (`xelp.o` has no undefined symbols)
+- Supports multiple independent instances -- one per UART, no globals. Every callback receives its instance, and each instance can carry a pointer to your own data (`XELP_SET_APP_PTR`), so one output function serves every port
 - Multiple commands can be saved as strings (scripts) and run from C or from the CLI.
 - Scripts are ROM-able const strings -- the parser never modifies its input (e.g. no strtok style processing)
-- Function dispatch tables make any C/C++ function callable from the CLI
-- Live help listing (optional, compile-time removable), commands can have run time assistance
+- Function dispatch tables make any C/C++ function callable from the CLI. Tables can be `const` and live in flash, and have no size limit
+- Built-in `help` command and live help listing (optional, compile-time removable)
+- Number parsing and printing without `printf` (`XelpStrToNum`, `XelpOutNum`, decimal and hex, `long` by default)
 - CLI commands can be called from C or C functions can be called from the CLI.
-- A cpp wrapper is provided with identical functionality and some syntactic sugar for ease of use (still no memory allocation)
+- A portable C++11 wrapper (`XelpCLI.h`) and an Arduino layer (`XelpArduino.h`), with copy-ready examples for POSIX, Arduino, ESP32, ESP-IDF, the Pico SDK and bare metal (still no memory allocation)
 
 ## History
 Xelp was first built for some embedded projects in the late 90s (though under different names) and then made more uniform in the late 2000s.
@@ -52,7 +53,7 @@ ENTER needed. Ideal for debug menus and hardware test jigs.
 #define XELP_ENABLE_KEY  1
 ```
 
-### CLI Lean (~1.4 KB)
+### CLI Lean (~2-4 KB)
 
 Append-only command line with tokenizer, scripting, and command dispatch.
 No line editing, no cursor movement, no help listing. Ideal for the
@@ -62,7 +63,7 @@ most size-constrained targets that still need a CLI.
 #define XELP_ENABLE_CLI  1
 ```
 
-### CLI (~3-5 KB)
+### CLI (~3-5.5 KB)
 
 Line-buffered command prompt with cursor movement, line editing, multi-byte
 ANSI key recognition, tokenizer, scripting, and help. This is the typical
@@ -93,38 +94,38 @@ Every flag is independent -- mix and match. For the full reference see
 
 ## Quick Start (Pure C)
 
-See examples for simpler C++ version.
-
 Add these three files to your project: `xelp.c`, `xelp.h`, `xelpcfg.h`.
+For C++, see [Quick Start (C++)](#quick-start-c) below.
 
 ```c
-#include "xelpcfg.h"
 #include "xelp.h"
 
-/* Your output function -- write one char to UART, LCD, etc. */
-void uart_putc(char c) { UART_TX = c; }
+/* Your output function -- write one char to UART, LCD, etc.
+   ths is the instance that is printing (useful with several ports). */
+void uart_putc(XELP *ths, char c) { (void)ths; UART_TX = c; }
 
-/* Your destructive backspace function - customize for your OS */
-void uart_bksp(void)   { uart_putc('\b'); uart_putc(' '); uart_putc('\b'); }
+/* Your destructive backspace function - customize for your terminal */
+void uart_bksp(XELP *ths) { uart_putc(ths, '\b'); uart_putc(ths, ' '); uart_putc(ths, '\b'); }
 
 /* Commands -- any C function with this signature */
 XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
     XelpOut(ths, "Hello!\n", 0);
     return XELP_S_OK;
 }
 
 XELPRESULT cmd_led(XELP *ths, const char *args, int len) {
-    XelpArgs a;
-    int val;
-    XelpArgsInit(&a, args, len);
-    XelpNextTok(&a, 0);                      /* skip command name */
-    XelpNextInt(&a, &val);
-    LED_PORT = val;
+    XELPNUM val;
+    if (XelpArgNum(args, len, 1, &val) != XELP_S_OK) {
+        XelpOut(ths, "usage: led <0|1>\n", 0);
+        return XELP_E_ERR;
+    }
+    LED_PORT = (int)val;
     return XELP_S_OK;
 }
 
-/* Command table */
-XELPCLIFuncMapEntry commands[] = {
+/* Command table ("help" is built in) */
+static const XELPCLIFuncMapEntry commands[] = {
     { &cmd_hello, "hello", "say hello"  },
     { &cmd_led,   "led",   "led <0|1>"  },
     XELP_FUNC_ENTRY_LAST
@@ -166,6 +167,54 @@ static, or global -- not a stack buffer that goes out of scope).
 
 Prompts can be global (all instances share a prompt), or per-instance (each peripheral gets its own prompt)
 
+Coming from 0.3.x? The callbacks, number functions and C++ wrapper changed in
+0.4.0. See [Migrating to 0.4.0](docs/migration-0.4.md).
+
+## Quick Start (C++)
+
+The C++ wrapper `XelpCLI.h` is plain C++11 with no heap and no standard
+library. Start from the example for your platform in
+[examples/cpp/](examples/cpp/), change the lines marked `PORT:`, and add
+commands to `commands.cpp`.
+
+```cpp
+#include "XelpCLI.h"
+
+static void out(XELP*, char c) { uart_write(c); }       /* PORT: your output */
+
+static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
+    XELPNUM n;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &n) != XELP_S_OK) {
+        c.println("usage: led <n> on|off");
+        return XELP_E_ERR;
+    }
+    led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
+    return XELP_S_OK;
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+XelpCLI cli;
+
+void start()         { cli.init("My Device", &out); cli.commands(kCmds); }
+void on_byte(char c) { cli.parseKey(c); }
+```
+
+On Arduino, `XelpArduino.h` binds a console to a `Stream`:
+
+```cpp
+#include <XelpArduino.h>
+
+XelpArduino cli;
+void setup() { Serial.begin(115200); cli.begin("My Device", Serial); cli.commands(kCmds); }
+void loop()  { cli.poll(); }
+```
+
+See the [C++ guide](docs/cpp-guide.md).
+
 ## Scripting
 
 Anything typed at the CLI can be run as a script. Scripts are const strings
@@ -193,15 +242,20 @@ CLI mode -------> KEY mode -----> THR mode
 - **KEY**: Each keypress triggers a command immediately. For menus.
 - **THR**: All keys pass through to another peripheral. For debugging modems, serial devices.
 
-Mode switch keys are configurable in `xelpcfg.h`.  If any mode is not enabled then the mode switch skips that mode
+Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set; otherwise, or when the mode is not compiled in, the key is ignored.
 
 ## Building and Testing
 
 ### Local development (fast, no Docker)
 
 ```bash
-make validate       # build + run tests + build all examples (the everyday check)
+make validate       # lint + C and C++ tests + profiles + compile tests + symcheck + examples (the everyday check)
+make check          # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
 make tests          # unit tests + coverage only
+make tests-cpp      # C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
+make arduino        # Arduino examples on the pinned board matrix + arduino-lint
+make sdk-examples   # ESP-IDF, Pico SDK and bare-metal C++ examples (Docker)
+make codeql         # CodeQL with the CI configuration
 make examples       # build all examples (no interactive launch)
 make example        # build and run the posix ncurses demo (interactive)
 make coverage       # tests + coverage summary
@@ -212,7 +266,8 @@ make clean          # remove test build artifacts
 make clean-all      # clean tests + all examples
 ```
 
-51 test units, 707 test cases, 100% line coverage of `xelp.c`.
+64 test units, 2428 test cases, 100% line coverage of `xelp.c`. See the
+[Testing Guide](docs/testing.md) for every test target.
 
 Feature profile sizes: `dev/size_profiles.sh` (uses Docker for ARM Cortex-M0, falls back to host GCC).
 
@@ -249,26 +304,28 @@ is under 12 KB.
 <!-- Build Size Table -->
 | CPU | Width | Compiler | KEY (bytes) | CLI (bytes) | FULL (bytes) |
 |-----|------:|----------|------------:|------------:|-------------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 990 | 4302 | 5731 |
-| AVR (ATmega328P) | 8 | avr-gcc | 998 | 4402 | 5859 |
-| Z80 | 8 | SDCC | 1969 | 7378 | 9657 |
-| 6800 (HC08) | 8 | SDCC | 2095 | 8648 | 11535 |
-| MSP430 | 16 | msp430-gcc | 782 | 3532 | 4700 |
-| 68HC11 | 16 | m68hc11-gcc | 2169 | 6918 | 10267 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 600 | 2630 | 3587 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 620 | 2652 | 3645 |
-| m68k | 32 | m68k-linux-gnu-gcc | 746 | 3372 | 4523 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 746 | 3140 | 4250 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 747 | 3003 | 4060 |
-| ARM32 | 32 | arm-none-eabi-gcc | 1008 | 4006 | 5427 |
-| x86-32 | 32 | GCC | 1099 | 4985 | 6341 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1312 | 5288 | 6816 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1536 | 6146 | 7927 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 780 | 3594 | 4752 |
-| x86-64 | 64 | Clang | 1069 | 5355 | 7201 |
-| x86-64 | 64 | GCC | 1084 | 5183 | 6537 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1336 | 5626 | 7099 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1376 | 5928 | 7744 |
+| AVR (ATtiny85) | 8 | avr-gcc | 812 | 5289 | 7485 |
+| AVR (ATmega328P) | 8 | avr-gcc | 814 | 5447 | 7681 |
+| Z80 | 8 | SDCC | 1516 | 9080 | 12855 |
+| 6502 | 8 | cc65 | 1613 | 8626 | 12644 |
+| 6800 (HC08) | 8 | SDCC | 1726 | 10774 | 14842 |
+| MCS-51 (8051) | 8 | SDCC | 2050 | 12401 | 17296 |
+| MSP430 | 16 | msp430-gcc | 588 | 4534 | 6278 |
+| 68HC11 | 16 | m68hc11-gcc | 1612 | 8284 | 12605 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 444 | 3187 | 4562 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 466 | 3189 | 4578 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 533 | 3576 | 5075 |
+| m68k | 32 | m68k-linux-gnu-gcc | 566 | 4043 | 5654 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 580 | 3710 | 5330 |
+| ARM32 | 32 | arm-none-eabi-gcc | 840 | 4817 | 6746 |
+| x86-32 | 32 | GCC | 903 | 5878 | 7895 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1056 | 6208 | 8408 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1284 | 7261 | 9746 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 574 | 4224 | 5992 |
+| x86-64 | 64 | GCC | 890 | 6150 | 8360 |
+| x86-64 | 64 | Clang | 899 | 6671 | 9419 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1120 | 7088 | 9784 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1132 | 6593 | 8910 |
 <!-- Build Size Table -->
 
 x86-64 GCC row is measured directly; others from cross-compilation via
@@ -286,7 +343,7 @@ characters, register count) are controlled via `#define` flags in
 xelp compiles on anything with a C89 compiler. To port:
 
 1. Add `xelp.c`, `xelp.h`, `xelpcfg.h` to your build
-2. Write a `void putc(char c)` function for your output hardware
+2. Write a `void putc(XELP *ths, char c)` function for your output hardware
 3. Call `XELP_SET_FN_OUT()` and `XelpParseKey()` -- that's it
 
 No assembly. No platform `#ifdefs` (except optional SDCC `__reentrant`).
@@ -319,8 +376,9 @@ Docker cross-compilation (`tools/Dockerfile.crossbuild`):
 ```
 xelp/
   src/            xelp.c, xelp.h, xelpcfg.h (the library -- add these to your project)
+                  XelpCLI.h (C++ wrapper), XelpArduino.h (Arduino layer)
   tests/          unit tests (jumpbug framework), fuzz harnesses, 100% coverage
-  examples/       POSIX ncurses, Arduino, C++ wrapper, bare-metal, scripting, ESP32 Wi-Fi/BLE, Pico
+  examples/       cpp/ (C++ per platform), bare-metal, multi-instance, POSIX, scripting, Arduino, ESP32, Pico
   tools/          cross-build scripts, release script, banner generator
   docs/           API reference, configuration guide, porting guide
   pages/          GitHub Pages site
@@ -337,7 +395,8 @@ PRs which affect multi-instance support or require dynamic memory may not be acc
 ```bash
 git checkout -b dev-my-feature master
 # make changes...
-make clean && make tests    # must pass, zero warnings
+make validate    # must pass, zero warnings
+make check       # before pushing: also GitHub settings, Arduino, SDK examples, Cortex-M0 links and CodeQL
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines: coding standards,
@@ -351,6 +410,9 @@ what we welcome, branch model, and the release process.
 - [Build Profiles & Configuration Guide](docs/build-profiles.md) -- feature system and compile-time options
 - [Configuration Quick Reference](docs/configuration.md) -- all `#define` flags at a glance
 - [Porting Guide](docs/porting.md) -- bringing up xelp on a new platform
+- [C++ Guide](docs/cpp-guide.md) -- the `XelpCLI` wrapper and `XelpArduino`
+- [Migrating to 0.4.0](docs/migration-0.4.md) -- every API change from 0.3.x
+- [Testing Guide](docs/testing.md) -- test targets and the JumpBug framework
 - [Release Management](release_management.md) -- versioning, CI, release workflow
 - [Tools](tools/README_TOOLS.md) -- build utilities and code generators
 - [Contributing](CONTRIBUTING.md) -- how to contribute

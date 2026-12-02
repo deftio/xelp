@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [master, main]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
@@ -19,24 +22,30 @@ jobs:
             compiler: gcc  # macOS uses Apple Clang natively
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libncurses-dev cppcheck
+          sudo apt-get install -y libncurses-dev cppcheck g++ clang llvm shellcheck   # llvm: llvm-cov gcov for the clang leg
+          # actionlint for `make lint`: the project's own release, checked
+          # against its published checksum (actionlint_1.7.12_checksums.txt).
+          AL=actionlint_1.7.12_linux_amd64.tar.gz
+          curl -fsSL -o "/tmp/$AL" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$AL"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/$AL" | sha256sum -c -
+          sudo tar -xzf "/tmp/$AL" -C /usr/local/bin actionlint
 
       - name: Install dependencies (macOS)
         if: matrix.os == 'macos-latest'
-        run: brew install cppcheck
+        run: brew install cppcheck gcc shellcheck actionlint   # a real GCC: Apple's gcc/g++ are clang
 
       - name: Set compiler
         run: |
           if [ "${{ matrix.compiler }}" = "gcc" ]; then
-            echo "CC=gcc" >> $GITHUB_ENV
+            echo "CC=gcc" >> "$GITHUB_ENV"
           else
-            echo "CC=clang" >> $GITHUB_ENV
+            echo "CC=clang" >> "$GITHUB_ENV"
           fi
 
       - name: Lint (cppcheck static analysis)
@@ -51,6 +60,14 @@ jobs:
       - name: Unit tests (unsigned char)
         run: make tests-unsigned-char
 
+      # Named steps for the C++ wrapper and the C++ platform examples, so a
+      # failure is attributable at a glance; `make validate` runs them too.
+      - name: C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
+        run: make tests-cpp
+
+      - name: C++ platform examples (shared commands, transcript, BLE handoff)
+        run: make cpp-examples
+
       - name: Validate (tests + examples, -Werror)
         run: make validate
 
@@ -60,3 +77,40 @@ jobs:
           gcov -o build/ src/xelp.c
           echo "--- Coverage Summary ---"
           gcov -o build/ src/xelp.c 2>/dev/null | grep -A 1 "File.*xelp.c"
+
+  # Every Arduino example on the pinned matrix (tools/arduino-matrix.txt) plus
+  # strict arduino-lint: the same `make arduino` the release runs locally.
+  arduino:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02 # v2.0.0
+        with:
+          version: 1.4.1
+
+      - name: Cache pinned cores and libraries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/arduino
+            build/tools
+          key: arduino-${{ hashFiles('tools/arduino-matrix.txt', 'tools/get-arduino-lint.sh') }}
+
+      - name: Pinned arduino-lint (SHA-256 checked)
+        run: test -x build/tools/arduino-lint || bash tools/get-arduino-lint.sh
+
+      - name: Arduino build matrix + library lint
+        run: make arduino
+
+  # ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images.
+  sdk-examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cross-build image (bare-metal toolchain)
+        run: bash tools/crossbuild.sh --build
+
+      - name: SDK examples
+        run: make sdk-examples

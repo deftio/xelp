@@ -20,10 +20,10 @@
 
 /* --- Null-sink callbacks ------------------------------------------------- */
 
-static void fuzz_out(char c)       { (void)c; }
-static void fuzz_thr(char c)       { (void)c; }
-static void fuzz_bksp(void)        { }
-static void fuzz_emchg(int mode)   { (void)mode; }
+static void fuzz_out(XELP *x, char c)     { (void)x; (void)c; }
+static void fuzz_thr(XELP *x, char c)     { (void)x; (void)c; }
+static void fuzz_bksp(XELP *x)            { (void)x; }
+static void fuzz_emchg(XELP *x, int mode) { (void)x; (void)mode; }
 
 static XELPRESULT fuzz_key_fn(XELP *ths, XELPKEYCODE k) {
     (void)ths; (void)k;

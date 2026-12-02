@@ -2,7 +2,7 @@
   fuzz_buf2argv.c — libFuzzer harness for XelpBuf2Argv
 
   Feeds raw fuzz input to XelpBuf2Argv and exercises the
-  XelpArgvInt / XelpArgvStr accessors with fuzz-derived indices.
+  XelpArgvNum / XelpArgvStr accessors with fuzz-derived indices.
   Also calls with restricted maxargs values to exercise error paths.
 
   Build (requires clang with libFuzzer):
@@ -19,8 +19,8 @@
 
 /* --- Null-sink callbacks ------------------------------------------------- */
 
-static void fuzz_out(char c)       { (void)c; }
-static void fuzz_bksp(void)        { }
+static void fuzz_out(XELP *x, char c)     { (void)x; (void)c; }
+static void fuzz_bksp(XELP *x)            { (void)x; }
 
 static XELPRESULT fuzz_cli_fn(XELP *ths, const char *args, int max) {
     (void)ths; (void)args; (void)max;
@@ -38,7 +38,8 @@ static XELPCLIFuncMapEntry fuzz_cli_cmds[] = {
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     XELP x;
     const char *argv[XELP_ARGV_MAX];
-    int argc, val, slen;
+    int argc, slen;
+    XELPNUM val;
     const char *s;
     signed char idx;
 
@@ -55,11 +56,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     /* Full-capacity call */
     if (XelpBuf2Argv(&x, (const char *)data, (int)size, &argc, argv, XELP_ARGV_MAX) == XELP_S_OK) {
         /* Exercise accessor functions with fuzz-derived index */
-        XelpArgvInt(argv, argc, (int)idx, &val);
+        XelpArgvNum(argv, argc, (int)idx, &val);
         XelpArgvStr(argv, argc, (int)idx, &s, &slen);
         /* Also try valid range if argc > 0 */
         if (argc > 0) {
-            XelpArgvInt(argv, argc, 0, &val);
+            XelpArgvNum(argv, argc, 0, &val);
             XelpArgvStr(argv, argc, argc - 1, &s, &slen);
         }
     }

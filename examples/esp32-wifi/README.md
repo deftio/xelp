@@ -9,7 +9,7 @@ keys needed.
 - ESP32 board (any variant: ESP32, ESP32-S2, ESP32-S3, ESP32-C3, etc.)
 - [ESP32 Arduino core](https://docs.espressif.com/projects/arduino-esp32/)
   (ships with WiFi.h and HTTPClient.h)
-- xelp installed via Arduino Library Manager or symlinked from `src/`
+- xelp installed via Arduino Library Manager or, from a clone, `arduino-cli compile --library <path-to-xelp>`
 
 ## Setup
 
