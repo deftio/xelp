@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
-## [0.4.1] - unreleased
+## [0.4.1] - 2026-12-03
 
 **0.4.0, published everywhere.** The library is the same as 0.4.0; only the version macro changed. The v0.4.0 tag was pushed, but its release workflow failed before publishing, so 0.4.0 reached the Arduino Library Manager (which reads tags) and nowhere else. 0.4.1 is the 0.4.0 library on GitHub Releases, PlatformIO and the ESP Component Registry, and the next version on the Arduino Library Manager. The 0.4.0 notes below describe the library changes. The v0.4.0 tag is left in place.
 
