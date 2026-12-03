@@ -13,6 +13,47 @@ serve_json() {
     if [ -n "$expr" ]; then jq -r "$expr" "$file" || { echo "gh stub: jq failed: $expr" >&2; exit 4; }
     else cat "$file"; fi
 }
+# STUB_GH_SIM=1: a small GitHub for a whole release in the sandbox.  PRs
+# live in $STUB_STATE, a squash merge really lands on the sandbox origin,
+# and every v* tag on origin has a successful release.yml run (which
+# "uploads" to both registries) and a GitHub Release.
+og() { "$REAL_GIT" --git-dir="$SANDBOX/origin.git" "$@"; }
+arg_after() { local want="$1" prev=""; shift; for a in "$@"; do [ "$prev" = "$want" ] && { printf '%s' "$a"; return; }; prev="$a"; done; }
+sim_tags() { og for-each-ref --format='%(refname:short) %(*objectname)%(objectname)' 'refs/tags/v*' | awk '{print $1, substr($2, 1, 40)}'; }
+if [ -n "${STUB_GH_SIM:-}" ]; then
+    case "$1 $2" in
+        "pr list") cat "$STUB_STATE/pr" 2>/dev/null; exit 0 ;;
+        "pr create")
+            echo 41 > "$STUB_STATE/pr"; arg_after --head "$@" > "$STUB_STATE/pr-branch"
+            echo "https://github.com/deftio/xelp/pull/41"; exit 0 ;;
+        "pr view")
+            if has number "$@"; then echo 41
+            elif has headRefOid "$@"; then og rev-parse "refs/heads/$(cat "$STUB_STATE/pr-branch")"
+            elif printf '%s\n' "$@" | grep -q 'state,mergeCommit'; then
+                if [ -f "$STUB_STATE/merged" ]; then echo "MERGED $(cat "$STUB_STATE/merged")"; else echo "OPEN "; fi
+            elif [ -f "$STUB_STATE/merged" ]; then echo MERGED
+            else echo OPEN; fi
+            exit 0 ;;
+        "pr merge")
+            branch=$(cat "$STUB_STATE/pr-branch")
+            clone="$SANDBOX/sim-merge"; rm -rf "$clone"
+            "$REAL_GIT" clone -q "$SANDBOX/origin.git" "$clone" || exit 1
+            ( cd "$clone" && "$REAL_GIT" merge -q --squash "origin/$branch" >/dev/null \
+              && "$REAL_GIT" commit -q -m "$(arg_after --subject "$@")" -m "$(arg_after --body "$@")" \
+              && "$REAL_GIT" push -q origin master && "$REAL_GIT" push -q origin --delete "$branch" ) || exit 1
+            "$REAL_GIT" -C "$clone" rev-parse HEAD > "$STUB_STATE/merged"
+            echo "stub: squash-merged #41"; exit 0 ;;
+        "run list")
+            sim_tags | while read -r t sha; do
+                printf '{"databaseId":9%s,"status":"completed","conclusion":"success","headBranch":"%s","headSha":"%s"}\n' "$(printf '%s' "$t" | tr -cd 0-9)" "$t" "$sha"
+                touch "$STUB_STATE/pio.published" "$STUB_STATE/idf.published"
+            done | jq -s . ; exit 0 ;;
+        "release view")
+            tag="$3"
+            if sim_tags | awk '{print $1}' | grep -qxF "$tag"; then echo "https://github.com/deftio/xelp/releases/tag/$tag"; exit 0; fi
+            echo "release not found" >&2; exit 1 ;;
+    esac
+fi
 case "$1 $2" in
     "api user")
         [ -n "${STUB_GH_USER_FAIL:-}" ] && { echo "HTTP 401" >&2; exit 1; }
@@ -35,11 +76,17 @@ case "$1 $2" in
         [ -n "${STUB_GH_RELEASES_FAIL:-}" ] && { echo "HTTP 502" >&2; exit 1; }
         for t in ${STUB_GH_RELEASES:-}; do echo "$t"; done ;;
     "release create") echo "https://github.com/deftio/xelp/releases/tag/stub" ;;
-    "run list") echo "${STUB_GH_RUN:-}" ;;
+    "run list")
+        # Real-shaped: the JSON gh returns for --json (fixture captured from
+        # deftio/xelp).  The script filters it itself; a --branch query is
+        # refused because GitHub's filtered run search came back empty for
+        # the v0.4.0 tag while the run existed.
+        has --branch "$@" && { echo "gh stub: run list --branch is not used for release runs" >&2; exit 3; }
+        [ "${STUB_GH_RUNS:-}" = fail ] && { echo "HTTP 502" >&2; exit 1; }
+        serve_json "${STUB_GH_RUNS_JSON:-$STUB_FIXTURES/release-runs.json}" "$@" ;;
     "run view")
         if has --log-failed "$@"; then echo "stub: ##[error] publish step failed"
-        elif printf '%s\n' "$@" | grep -q 'pio-publish'; then echo "${STUB_GH_JOB_PIO:-}"
-        elif printf '%s\n' "$@" | grep -q 'idf-publish'; then echo "${STUB_GH_JOB_IDF:-}"
+        elif has --json "$@"; then serve_json "${STUB_GH_JOBS_JSON:-$STUB_FIXTURES/release-run-jobs-failed.json}" "$@"
         fi ;;
     "run rerun") echo "stub: rerun requested" ;;
     "pr checks")
@@ -49,6 +96,7 @@ case "$1 $2" in
         exit "${STUB_GH_PR_CHECKS_RC:-0}" ;;
     "pr view")
         if printf '%s\n' "$@" | grep -q 'state,mergeCommit'; then echo "${STUB_GH_PR_VIEW:-OPEN }"
+        elif has headRefOid "$@"; then echo "${STUB_GH_PR_HEAD:-}"
         else v="${STUB_GH_PR_VIEW:-OPEN }"; echo "${v%% *}"; fi ;;
     "pr list") echo "${STUB_GH_PR_LIST:-}" ;;
     "pr merge"|"pr create") echo "stub: $1 $2" ;;

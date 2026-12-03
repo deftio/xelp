@@ -1,6 +1,6 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
-![Version](https://img.shields.io/badge/version-0.4.0-blue.svg)
+![Version](https://img.shields.io/badge/version-0.4.1-blue.svg)
 [![License](https://img.shields.io/badge/License-BSD%202--Clause-blue.svg)](https://opensource.org/licenses/BSD-2-Clause)
 [![CI](https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg)](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
@@ -284,15 +284,16 @@ and pages/index.html. Does not tag, push, or publish.
 ### Full release
 
 ```bash
-bash tools/make_release.sh             # full guided release (includes Docker cross-build)
-bash tools/make_release.sh --validate  # local validation only (no git, no push)
+./tools/release.sh             # release the version in src/xelp.h (one prompt)
+./tools/release.sh --yes       # the same, with no prompt
+./tools/release.sh --validate  # local CI only (no git, no push)
 ```
 
-The release script handles everything end-to-end: validation (tests +
-examples), manifest sync, badge update, Docker cross-compilation, size
-table update, push, PR, CI, merge, tag, and publish. The Docker
-cross-build step is skipped if Docker is not installed. Day-to-day
-development uses `make validate` which takes seconds.
+After the version bump and the notes, the script does the rest: manifest
+sync, badges, size tables (Docker cross-build), local CI, the release PR
+and GitHub CI. It then asks once, and squash-merges, tags and publishes to
+GitHub, PlatformIO, ESP-IDF and (from the tag) the Arduino Library Manager.
+See [tools/release.md](tools/release.md).
 
 ## Compiled Sizes
 

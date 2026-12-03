@@ -1,0 +1,25 @@
+name: Host build tools
+description: >
+  Compilers, linters and checkers for `make lint` and `make validate`.
+  One copy of the tool list and pins, used by every job that runs them.
+runs:
+  using: composite
+  steps:
+    - name: Install (Ubuntu)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        # llvm: llvm-cov gcov for clang builds and llvm-symbolizer for fuzz reports.
+        sudo apt-get install -y libncurses-dev cppcheck g++ clang llvm shellcheck
+        # actionlint for `make lint`: the project's own release, checked
+        # against its published checksum (actionlint_1.7.12_checksums.txt).
+        AL=actionlint_1.7.12_linux_amd64.tar.gz
+        curl -fsSL -o "/tmp/$AL" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$AL"
+        echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/$AL" | sha256sum -c -
+        sudo tar -xzf "/tmp/$AL" -C /usr/local/bin actionlint
+
+    - name: Install (macOS)
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install cppcheck gcc shellcheck actionlint   # a real GCC: Apple's gcc/g++ are clang

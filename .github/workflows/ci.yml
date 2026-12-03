@@ -1,5 +1,9 @@
 name: CI
 
+# Every job runs in parallel; the slowest (an Arduino core) sets the wall
+# time, a few minutes.  `ci-ok` is the one check branch protection and the
+# release script wait for: it passes only when every job below passed or was
+# skipped on purpose, so a job that runs conditionally can still gate merges.
 on:
   push:
     branches: [master, main]
@@ -15,73 +19,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        compiler: [gcc, clang]
-        exclude:
-          - os: macos-latest
-            compiler: gcc  # macOS uses Apple Clang natively
+        include:
+          - os: ubuntu-latest   # GCC: the coverage gate and the reference build
+            compiler: gcc
+          - os: macos-latest    # Apple Clang on ARM64
+            compiler: clang
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install dependencies (Ubuntu)
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libncurses-dev cppcheck g++ clang llvm shellcheck   # llvm: llvm-cov gcov for the clang leg
-          # actionlint for `make lint`: the project's own release, checked
-          # against its published checksum (actionlint_1.7.12_checksums.txt).
-          AL=actionlint_1.7.12_linux_amd64.tar.gz
-          curl -fsSL -o "/tmp/$AL" "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$AL"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/$AL" | sha256sum -c -
-          sudo tar -xzf "/tmp/$AL" -C /usr/local/bin actionlint
-
-      - name: Install dependencies (macOS)
-        if: matrix.os == 'macos-latest'
-        run: brew install cppcheck gcc shellcheck actionlint   # a real GCC: Apple's gcc/g++ are clang
+      - uses: ./.github/actions/host-tools
 
       - name: Set compiler
-        run: |
-          if [ "${{ matrix.compiler }}" = "gcc" ]; then
-            echo "CC=gcc" >> "$GITHUB_ENV"
-          else
-            echo "CC=clang" >> "$GITHUB_ENV"
-          fi
+        env:
+          COMPILER: ${{ matrix.compiler }}
+        run: echo "CC=$COMPILER" >> "$GITHUB_ENV"
 
-      - name: Lint (cppcheck static analysis)
-        run: make lint
-
-      # Plain `char` signedness is implementation-defined.  Every host in this
-      # matrix (x86 and Apple ARM64) defaults to signed, while most ARM Linux
-      # and embedded MCU toolchains default to unsigned -- which is how issue
-      # #18 shipped undetected.  `make validate` runs this too; it is called
-      # out as its own step so a signedness regression is attributable at a
-      # glance instead of buried in the validate log.
-      - name: Unit tests (unsigned char)
-        run: make tests-unsigned-char
-
-      # Named steps for the C++ wrapper and the C++ platform examples, so a
-      # failure is attributable at a glance; `make validate` runs them too.
-      - name: C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
-        run: make tests-cpp
-
-      - name: C++ platform examples (shared commands, transcript, BLE handoff)
-        run: make cpp-examples
-
-      - name: Validate (tests + examples, -Werror)
+      # `make validate` runs everything: lint, unit tests (also with unsigned
+      # char, which is how issue #18 shipped undetected), profiles,
+      # sanitizers, compile tests, C++ wrapper, symcheck, examples, the
+      # release-script tests and the 100% line-coverage gate.
+      - name: Validate (lint, tests, coverage, examples, -Werror)
         run: make validate
 
-      - name: Coverage report (GCC on Ubuntu only)
-        if: matrix.os == 'ubuntu-latest' && matrix.compiler == 'gcc'
-        run: |
-          gcov -o build/ src/xelp.c
-          echo "--- Coverage Summary ---"
-          gcov -o build/ src/xelp.c 2>/dev/null | grep -A 1 "File.*xelp.c"
-
-  # Every Arduino example on the pinned matrix (tools/arduino-matrix.txt) plus
-  # strict arduino-lint: the same `make arduino` the release runs locally.
+  # The Arduino matrix (tools/arduino-matrix.txt), one job per core so they
+  # build in parallel, plus strict arduino-lint on the AVR job.
   arduino:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [avr-1.8.7, esp32-2.0.17, esp32-3.3.8, rp2040-5.6.0]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -89,22 +57,106 @@ jobs:
         with:
           version: 1.4.1
 
-      - name: Cache pinned cores and libraries
+      - name: Cache pinned core and libraries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            build/arduino
+            build/arduino/${{ matrix.env }}
             build/tools
-          key: arduino-${{ hashFiles('tools/arduino-matrix.txt', 'tools/get-arduino-lint.sh') }}
+          key: arduino-${{ matrix.env }}-${{ hashFiles('tools/arduino-matrix.txt', 'tools/get-arduino-lint.sh') }}
 
       - name: Pinned arduino-lint (SHA-256 checked)
         run: test -x build/tools/arduino-lint || bash tools/get-arduino-lint.sh
 
-      - name: Arduino build matrix + library lint
-        run: make arduino
+      - name: Build this core's sketches
+        env:
+          ARDUINO_ENV: ${{ matrix.env }}
+          # arduino-lint once, on the quickest core.
+          ARDUINO_LINT: ${{ matrix.env == 'avr-1.8.7' && '1' || '' }}
+        run: make arduino ARDUINO_FILTER="$ARDUINO_ENV"
+
+  # Fuzz the three parsers on every PR, one minute each in parallel, seeded
+  # from tests/fuzz/corpus_*.  Any crash or sanitizer report fails the PR.
+  # `make fuzz-release` runs the long campaign by hand.
+  fuzz:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        harness: [parse, parsekey, buf2argv]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install clang and llvm (libFuzzer, symbolizer)
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+
+      - name: Fuzz
+        env:
+          HARNESS: ${{ matrix.harness }}
+        run: make fuzz-release FUZZ_CC=clang FUZZ_RELEASE_TIME=60 FUZZ_RELEASE_HARNESSES="$HARNESS"
+
+  # Cortex-M0 in the cross-build image: xelp.o has zero undefined symbols in
+  # every profile, and C and C++ apps link with -nostdlib and no -lgcc.
+  m0-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cross-build image and M0 links
+        run: make m0-check
+
+  # The package the registries receive: PlatformIO and ESP-IDF pack it with
+  # the same pinned tools release.yml publishes with.  On a release tree
+  # (version, manifests and dated notes all agree) the release.yml check runs
+  # here too, so a release PR fails before its tag would.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/registry-tools
+
+      - name: Pack for PlatformIO and ESP-IDF
+        run: |
+          mkdir -p build/pio
+          pio pkg pack . --output build/pio/
+          compote component pack --name xelp
+
+      - name: Release checks (on a release tree)
+        run: bash tools/release_verify.sh --if-release .
+
+  # Which paths changed, for the jobs that only need to run when their
+  # inputs change.  Pushes to master always run everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      sdk: ${{ steps.diff.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "sdk=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "$BASE...HEAD")
+          printf '%s\n' "$files"
+          if printf '%s\n' "$files" | grep -Eq '^(src/|examples/cpp/|tools/sdk-examples\.sh|tools/Dockerfile|tools/crossbuild\.sh|\.github/workflows/ci\.yml)'; then
+            echo "sdk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "sdk=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images.
+  # Only when the library or those examples change (about 8 minutes).
   sdk-examples:
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,3 +166,21 @@ jobs:
 
       - name: SDK examples
         run: make sdk-examples
+
+  # The single required check.  tests/release checks that it needs every
+  # other job in this file.
+  ci-ok:
+    needs: [build-and-test, arduino, fuzz, m0-check, package, changes, sdk-examples]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed (or was skipped on purpose)
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')
+          if [ -n "$bad" ]; then echo "Failed or cancelled: $bad"; exit 1; fi
+          # Only sdk-examples may be skipped (by the path filter).
+          bad=$(echo "$RESULTS" | jq -r 'to_entries[] | select(.value.result == "skipped" and .key != "sdk-examples") | .key')
+          if [ -n "$bad" ]; then echo "Skipped unexpectedly: $bad"; exit 1; fi

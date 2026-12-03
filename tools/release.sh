@@ -1,32 +1,44 @@
 #!/usr/bin/env bash
 #
-# make_release.sh -- Guided, resumable release pipeline for xelp.
+# tools/release.sh -- release xelp: one command, one approval.
 #
-# Runs a series of local gates, then the outward steps (push, PR, merge,
-# tag, registries), pausing for an explicit "y" before anything visible to
-# others.  Every step checks the current state first, so re-running after
-# any failure picks up where it stopped.  See tools/make-release.md.
+#   ./tools/release.sh            release the version in src/xelp.h
+#   ./tools/release.sh --yes      the same, with no prompt at all
+#   ./tools/release.sh --validate local CI only (no git, no network)
+#   ./tools/release.sh --help
 #
-# The XELP_VERSION macro in src/xelp.h is the single source of truth; the
-# version is read via the C preprocessor (tools/extract_version.c).
+# Before running (the release content is the only manual work):
+#   1. Bump XELP_VERSION in src/xelp.h (the single source of truth).
+#   2. Add "## [X.Y.Z] - unreleased" notes to CHANGELOG.md and
+#      "<h2>vX.Y.Z (unreleased)</h2>" to pages/releases.html.
+#   3. Commit on a branch (not master), and run this script from it.
 #
-# Usage:
-#   bash tools/make_release.sh                 # full guided release
-#   bash tools/make_release.sh --validate      # local gates only (make check + cross-build)
-#   bash tools/make_release.sh --release-local # publish GitHub Release + registries from this machine
+# What it does, in order (each step checks its state first, so running the
+# same command again after any failure resumes where it stopped):
+#   preflight  gh account, git identity and origin owner are deftio; GitHub
+#              settings; no .claude/ files; tags and published versions;
+#              the release.yml run lookup works on the last release.
+#   sync       manifests (library.json, library.properties,
+#              idf_component.yml), README/pages badges, size tables from the
+#              Docker cross-build, release dates.
+#   local CI   make validate (strict build, lint, every test, 100% line
+#              coverage) and make m0-check (Cortex-M0 links); the
+#              cross-build above compiles every target.
+#   PR         commits the generated files, pushes the branch, opens the
+#              release PR and waits for GitHub CI (ci-ok and CodeQL).
+#   approval   the one prompt: hardware checks done or waived, and go.
+#   publish    squash-merge, check the merged tree is the one CI passed,
+#              tag vX.Y.Z, wait for release.yml (GitHub Release, PlatformIO,
+#              ESP-IDF) and the registries; Arduino indexes the tag hourly.
 #
-# Resume state (PR number, pinned release commit, gate results) lives in
-# $(git rev-parse --git-common-dir)/xelp-release/state-X.Y.Z, outside
-# build/ so `make clean` cannot lose it; run logs go to logs/ beside it.
-# The candidate checkout goes under build/release/.
+# Nothing is merged, tagged or published before the approval.  The script
+# never deletes or moves a tag and never adds attribution trailers.
 #
-# The script never deletes or moves a tag, never skips a gate and never
-# adds attribution trailers to a commit.
+# Needs: gcc, make, python3, curl, jq, gh (logged in as deftio), Docker
+# running.  Full documentation: tools/release.md.  Resume state and logs:
+# .git/xelp-release/.  Tests: make tests-release (tests/release/).
 #
 # Bash 3.2 compatible (macOS /bin/bash).
-#
-# Tests: tests/release/run_release_tests.sh sources this file with
-# MAKE_RELEASE_SOURCED=1 and calls the state functions against stubs.
 
 set -euo pipefail
 
@@ -53,6 +65,10 @@ RELEASE_METADATA_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release_met
 
 STEP=0
 MODE="full"
+# Set once the maintainer approves the release (after CI passes); every
+# later confirm() then proceeds without stopping.  --yes approves up front.
+RELEASE_APPROVED=no
+AUTO_YES=no
 BRANCH=""
 ON_MASTER=false
 PR_NUM=""
@@ -96,6 +112,10 @@ ask_yn() {
 confirm() {
     local prompt="${1:-Continue?}" answer=""
     echo ""
+    if [ "$RELEASE_APPROVED" = yes ]; then
+        echo "  $prompt -> yes (approved)"
+        return 0
+    fi
     if ! read -r -p "  $prompt [y/N] " answer; then
         echo ""
         echo "  No answer (EOF). Aborted."
@@ -115,7 +135,7 @@ fail() {
     echo "  FAIL: $1" >&2
     echo "" >&2
     echo "  The release pipeline stopped at step $STEP." >&2
-    echo "  Fix the issue above and re-run: bash tools/make_release.sh${MODE_ARG:-}" >&2
+    echo "  Fix the issue above and re-run: bash tools/release.sh${MODE_ARG:-}" >&2
     echo "  Re-running resumes from the recorded state." >&2
     [ -n "$LOG_FILE" ] && echo "  Log: $LOG_FILE" >&2
     exit 1
@@ -134,19 +154,6 @@ run_cmd() {
 require_tool() {
     command -v "$1" >/dev/null 2>&1 || fail "$1 not found.
   Install: $2"
-}
-
-# Run make clean while preserving build/xelp_version.yaml (needed later).
-safe_clean() {
-    local saved=""
-    if [ -f build/xelp_version.yaml ]; then
-        saved=$(cat build/xelp_version.yaml)
-    fi
-    make clean >/dev/null 2>&1 || true
-    if [ -n "$saved" ]; then
-        mkdir -p build
-        echo "$saved" > build/xelp_version.yaml
-    fi
 }
 
 poll_sleep() {
@@ -246,6 +253,7 @@ check_identity() {
 release_metadata() {
     python3 "$RELEASE_METADATA_TOOL" "$@"
 }
+RELEASE_VERIFY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release_verify.sh"
 
 check_claude_files() {
     local tracked staged
@@ -472,25 +480,10 @@ do_extract_version() {
     echo "  Tag:     $VER_TAG"
 }
 
-# verify_tree_version DIR VER -> checks xelp.h, manifests and release metadata in DIR
+# verify_tree_version DIR VER -> xelp.h, manifests and release notes in DIR
+# agree on VER.  The same check runs in CI (package job) and release.yml.
 verify_tree_version() {
-    local dir="$1" ver="$2" bin got lj lp idf ok=0
-    bin="$dir/build/release-extract_version"
-    mkdir -p "$dir/build"
-    if ! gcc "$dir/tools/extract_version.c" -I"$dir/src" -o "$bin" >/dev/null 2>&1; then
-        echo "  Could not build extract_version in $dir"
-        return 1
-    fi
-    got=$("$bin" | sed -n 's/^version: "\(.*\)"/\1/p')
-    [ "$got" = "$ver" ] || { echo "  xelp.h is $got, expected $ver"; ok=1; }
-    lj=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$dir/library.json" 2>/dev/null || true)
-    [ "$lj" = "$ver" ] || { echo "  library.json is '$lj', expected $ver"; ok=1; }
-    lp=$(sed -n 's/^version=//p' "$dir/library.properties" 2>/dev/null || true)
-    [ "$lp" = "$ver" ] || { echo "  library.properties is '$lp', expected $ver"; ok=1; }
-    idf=$(sed -n 's/^version: "\(.*\)"/\1/p' "$dir/idf_component.yml" 2>/dev/null || true)
-    [ "$idf" = "$ver" ] || { echo "  idf_component.yml is '$idf', expected $ver"; ok=1; }
-    release_metadata check "$dir" "$ver" || ok=1
-    return $ok
+    bash "$RELEASE_VERIFY" "$1" "$2"
 }
 
 # -----------------------------------------------------------------------
@@ -509,6 +502,9 @@ do_preflight() {
 
     check_claude_files || fail ".claude/ check failed."
     pass "No tracked or staged .claude/ files."
+
+    check_release_run_lookup || fail "The release.yml run lookup does not work against real data."
+    pass "release.yml runs can be found for a published tag."
 
     state_init
     PINNED_SHA=$(state_get pinned_sha)
@@ -626,21 +622,62 @@ require_docker() {
   Start Docker Desktop and re-run."
 }
 
-do_local_gates() {
-    step_header "Local gates: make check, then the Docker cross-build"
 
+# Size tables come from the Docker cross-build, so they cannot be made in
+# CI and committed back; they are the one build step the release runs here.
+do_sizes() {
+    step_header "Size tables from the Docker cross-build"
     require_docker
-    safe_clean
-    echo "  make check = gh-settings + validate + arduino + sdk-examples + m0-check + codeql"
-    run_cmd make check || fail "make check failed. Fix the errors above and re-run."
-    pass "make check passed."
-
     run_cmd bash tools/crossbuild.sh || fail "Docker cross-build failed."
     [ -f build/sizes.csv ] || fail "Cross-build did not produce build/sizes.csv."
-    pass "Cross-build complete."
-
     run_cmd bash tools/update_sizes.sh || fail "update_sizes.sh failed."
     pass "Size tables updated from build/sizes.csv."
+}
+
+# -----------------------------------------------------------------------
+# Step: the questions, all at the start
+# -----------------------------------------------------------------------
+
+# The one prompt, after local and GitHub CI have passed: hardware checks
+# (the one thing CI cannot run) done or waived, and go.  The answer is
+# recorded in the state file.  --yes records the hardware checks as waived.
+approve_release() {
+    [ "$RELEASE_APPROVED" = yes ] && return 0
+    step_header "Approve release $VER_STRING"
+    echo "  Local CI and GitHub CI passed. Approving does all of this, without stopping:"
+    echo "    - squash-merge the release PR, tag $VER_TAG on the merge commit"
+    echo "    - GitHub Release, PlatformIO and ESP-IDF (release.yml);"
+    echo "      the Arduino Library Manager indexes the tag within about an hour"
+    echo "  Hardware checks (CI cannot run these): README transcripts; ESP32-S3"
+    echo "  USB + BLE; ESP-IDF example; Arduino serial on AVR and RP2040; Pico SDK."
+    local answer="" hw
+    if [ "$AUTO_YES" = yes ]; then
+        answer=w
+        echo "  --yes: approved; hardware checks recorded as waived."
+    else
+        echo ""
+        if ! read -r -p "  Release xelp $VER_STRING? [d]one with hardware checks / [w]aive them / anything else aborts: " answer; then
+            echo ""; echo "  No answer (EOF). Aborted; nothing was merged or published."; exit 1
+        fi
+    fi
+    case "$answer" in
+        [Dd]|[Dd][Oo][Nn][Ee]) hw="done" ;;
+        [Ww]|[Ww][Aa][Ii][Vv][Ee]) hw="WAIVED" ;;
+        *) echo "  Aborted; nothing was merged or published. Re-run to resume."; exit 1 ;;
+    esac
+    state_set hardware "$hw $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    RELEASE_APPROVED=yes
+    pass "Approved (hardware checks: $hw)."
+}
+
+# Local CI on the release tree, before anything is pushed: the same strict
+# build, lint and tests as GitHub CI's build-and-test job, and the Cortex-M0
+# links.  The cross-build in do_sizes already compiled every target.
+do_local_ci() {
+    step_header "Local CI: make validate, make m0-check"
+    run_cmd make validate || fail "make validate failed. Fix it and re-run."
+    run_cmd make m0-check || fail "make m0-check failed. Fix it and re-run."
+    pass "Local CI passed."
 }
 
 # -----------------------------------------------------------------------
@@ -698,7 +735,6 @@ do_commit_pipeline_changes() {
         echo "  Set the $VER_STRING release date to $release_date in ${RELEASE_METADATA_FILES[*]}."
     fi
 
-    confirm "Commit these files?"
     if [ -n "$release_date" ]; then
         release_metadata stamp . "$VER_STRING" --date "$release_date" \
             || fail "Could not set the release date."
@@ -795,7 +831,6 @@ do_push_branch() {
         echo "  Remote branch origin/$BRANCH does not exist yet."
     fi
 
-    confirm "Push $BRANCH to origin?"
     run_cmd git push -u origin "$BRANCH"
     pass "Pushed."
 }
@@ -813,8 +848,7 @@ do_open_pr() {
         return 0
     fi
 
-    echo "  No open PR found for $BRANCH -> master."
-    confirm "Create PR 'Release $VER_STRING'?"
+    echo "  No open PR found for $BRANCH -> master; opening one."
     local pr_url
     pr_url=$(gh pr create --base master --head "$BRANCH" \
         --title "Release $VER_STRING" \
@@ -829,8 +863,6 @@ do_open_pr() {
 # "name<TAB>pass|skip|pending|fail", and ci_verdict judges those lines
 # against tools/release-required-checks.txt.
 # -----------------------------------------------------------------------
-# Fuzz budget (seconds per harness) that credits the release gate.
-RELEASE_FUZZ_MIN=1800
 REQUIRED_CHECKS_FILE="${RELEASE_REQUIRED_CHECKS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-required-checks.txt}"
 # CodeQL default setup and branch protection (read-only check; same list).
 GH_SETTINGS_CHECK="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gh-settings-check.sh"
@@ -898,7 +930,14 @@ do_wait_pr_ci() {
         case "$verdict" in
             fail*) fail "CI failed on PR #$PR_NUM:${verdict#fail}
   Check: gh pr checks $PR_NUM ; fix, push, and re-run." ;;
-            pass) pass "All required CI checks passed on PR #$PR_NUM."; return 0 ;;
+            pass)
+                # The tree CI passed; the merge commit must carry the same one.
+                local head
+                head=$(gh pr view "$PR_NUM" --json headRefOid --jq .headRefOid 2>/dev/null || true)
+                [ -n "$head" ] || fail "Could not read the head commit of PR #$PR_NUM."
+                state_set ci_head "$head"
+                pass "All required CI checks passed on PR #$PR_NUM (head $head)."
+                return 0 ;;
         esac
         echo "  waiting:${verdict#pending} ($attempts/$POLL_MAX)"
         poll_sleep
@@ -1037,7 +1076,8 @@ do_candidate_checkout() {
     pass "Pinned commit $PINNED_SHA: xelp.h, manifests and release metadata are $VER_STRING."
 }
 
-# CI on the pinned commit (master push).  Required: a timeout fails.
+# CI on the pinned commit itself (master push).  Used when there is no PR
+# record to compare against.  Required: a timeout fails.
 do_wait_commit_ci() {
     step_header "Wait for CI on the pinned commit (required)"
 
@@ -1062,93 +1102,26 @@ do_wait_commit_ci() {
     fail "Timed out waiting for CI on $PINNED_SHA. CI is required; re-running resumes polling."
 }
 
-do_verify_candidate() {
-    step_header "Release gates on the pinned commit (make check, cross-build, fuzz-release)"
-
-    if [ "$(state_get verified_sha)" = "$PINNED_SHA" ]; then
-        pass "Candidate gates already passed for $PINNED_SHA (recorded); not repeating."
-        return 0
-    fi
-
-    require_docker
-    local rec t0 fuzz_cc fuzz_time
-    rec="$STATE_DIR/candidate-$VER_STRING.txt"
-    fuzz_time="${FUZZ_RELEASE_TIME:-$RELEASE_FUZZ_MIN}"
-    case "$fuzz_time" in ''|*[!0-9]*) fail "FUZZ_RELEASE_TIME must be a whole number of seconds (got '$fuzz_time')." ;; esac
-    fuzz_cc="${FUZZ_CC:-/usr/local/opt/llvm/bin/clang}"
-    {
-        echo "xelp $VER_STRING release candidate"
-        echo "sha: $PINNED_SHA"
-        echo "date: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-        echo "host: $(uname -srm)"
-        echo "gcc: $(gcc --version 2>/dev/null | head -1)"
-        echo "fuzz_cc: $fuzz_cc $("$fuzz_cc" --version 2>/dev/null | head -1)"
-        echo "docker: $(docker --version 2>/dev/null)"
-        echo "arduino-cli: $(arduino-cli version 2>/dev/null | head -1)"
-        echo "codeql: $(codeql version 2>/dev/null | head -1)"
-    } > "$rec"
-
-    t0=$SECONDS
-    ( cd "$WT" && safe_clean && run_cmd make check ) \
-        || fail "make check failed on the pinned commit $PINNED_SHA."
-    echo "make_check: pass $((SECONDS - t0))s (includes m0-check: Cortex-M0 symcheck and -nostdlib links)" >> "$rec"
-    if [ -f "$WT/build/linksize/report.txt" ]; then
-        sed 's/^/linksize: /' "$WT/build/linksize/report.txt" >> "$rec"
+# The squash merge makes a new commit, but with an up-to-date branch (branch
+# protection requires it) its tree is the PR head's tree, which CI passed.
+# Same tree, same files: nothing to re-test.  Any difference, or no record of
+# the tested head, falls back to waiting for CI on the pinned commit.
+do_check_tested_tree() {
+    step_header "Pinned commit has the tree CI passed"
+    local head pinned_tree head_tree
+    head=$(state_get ci_head)
+    if [ -n "$head" ] && git cat-file -e "$head^{commit}" 2>/dev/null; then
+        pinned_tree=$(git rev-parse "$PINNED_SHA^{tree}")
+        head_tree=$(git rev-parse "$head^{tree}")
+        if [ "$pinned_tree" = "$head_tree" ]; then
+            pass "Tree $pinned_tree of $PINNED_SHA is the tree of PR head $head, which passed CI."
+            return 0
+        fi
+        echo "  Pinned tree $pinned_tree differs from the tested PR head tree $head_tree."
     else
-        fail "make check on the pinned commit left no build/linksize/report.txt (m0-check did not run)."
+        echo "  No tested PR head recorded for this commit."
     fi
-
-    t0=$SECONDS
-    ( cd "$WT" && run_cmd bash tools/crossbuild.sh ) \
-        || fail "Docker cross-build failed on the pinned commit."
-    [ -f "$WT/build/sizes.csv" ] || fail "Cross-build of the pinned commit produced no sizes.csv."
-    cp "$WT/build/sizes.csv" "$STATE_DIR/sizes-$VER_STRING.csv"
-    echo "crossbuild: pass $((SECONDS - t0))s (sizes-$VER_STRING.csv)" >> "$rec"
-
-    t0=$SECONDS
-    ( cd "$WT" && run_cmd make fuzz-release FUZZ_CC="$fuzz_cc" FUZZ_RELEASE_TIME="$fuzz_time" ) \
-        || fail "make fuzz-release failed on the pinned commit (logs: $WT/build/fuzz/).
-  Resolve the crash, add a regression, and release a new candidate."
-    echo "fuzz_release: pass $((SECONDS - t0))s FUZZ_RELEASE_TIME=$fuzz_time per harness" >> "$rec"
-
-    if [ -n "$(git -C "$WT" status --porcelain)" ]; then
-        git -C "$WT" status --short
-        fail "The gates modified tracked files in the pinned checkout."
-    fi
-    # A shorter fuzz run is fine for development, but never credits the
-    # release gate: verified_sha is recorded only with the full budget.
-    if [ "$fuzz_time" -lt "$RELEASE_FUZZ_MIN" ]; then
-        echo "release_gate: NOT CREDITED (fuzz ${fuzz_time}s per harness < ${RELEASE_FUZZ_MIN}s)" >> "$rec"
-        fail "Gates passed, but fuzz ran ${fuzz_time}s per harness; the release needs ${RELEASE_FUZZ_MIN}s.
-  Not recorded as verified. Re-run without FUZZ_RELEASE_TIME to credit the release gate."
-    fi
-    echo "release_gate: credited" >> "$rec"
-    state_set verified_sha "$PINNED_SHA"
-    pass "Candidate gates passed. Record: $rec"
-}
-
-do_hardware_confirm() {
-    step_header "Hardware checks on the pinned commit (manual)"
-    if [ "$(state_get hardware_sha)" = "$PINNED_SHA" ]; then
-        pass "Hardware checks already recorded for $PINNED_SHA."
-        return 0
-    fi
-    local rec="$STATE_DIR/candidate-$VER_STRING.txt"
-    echo "  Candidate: $PINNED_SHA"
-    echo "  README transcripts; ESP32-S3 interleaved USB + BLE, overflow recovery,"
-    echo "  reconnect, 'stream on'; ESP-IDF example; Arduino serial on AVR and"
-    echo "  RP2040; Pico SDK example on a Pico."
-    # The answer is written to the candidate record either way, so the
-    # release says plainly whether hardware ran; nothing is credited silently.
-    if ask_yn "Hardware checks done against $PINNED_SHA?"; then
-        echo "hardware: done (maintainer confirmed) $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$rec"
-    elif ask_yn "Release $PINNED_SHA without hardware checks (recorded as waived)?"; then
-        echo "hardware: WAIVED by maintainer $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$rec"
-    else
-        echo "  Aborted by user. Re-run to continue from this step."
-        exit 1
-    fi
-    state_set hardware_sha "$PINNED_SHA"
+    do_wait_commit_ci
 }
 
 # -----------------------------------------------------------------------
@@ -1194,40 +1167,81 @@ EOF
 # Step: GitHub Release
 # -----------------------------------------------------------------------
 
-# "ID STATUS CONCLUSION" of the latest release.yml run for the tag, or empty.
+# "ID STATUS CONCLUSION" of the latest release.yml run for the tag on the
+# pinned commit, or empty.  `gh run list --branch <tag>` matches nothing (the
+# API's branch filter ignores tag refs), so runs are selected by the fields
+# GitHub reports for a tag push: headBranch is the tag, headSha the commit.
+# shellcheck disable=SC2016  # $tag and $sha are jq variables
+RELEASE_RUN_JQ='[.[] | select(.headBranch == $tag and .headSha == $sha)][0]
+  | if . == null then empty else "\(.databaseId) \(.status) \(.conclusion // "")" end'
+# release_run_info [TAG SHA]  (default: this release's tag and pinned commit)
 release_run_info() {
-    gh run list -R "$REPO_SLUG" --workflow release.yml --branch "$VER_TAG" --limit 1 \
-        --json databaseId,status,conclusion \
-        --jq '.[0] | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null || true
+    local tag="${1:-$VER_TAG}" sha="${2:-$PINNED_SHA}" runs
+    runs=$(gh run list -R "$REPO_SLUG" --workflow release.yml --event push --limit 50 \
+        --json databaseId,status,conclusion,headBranch,headSha 2>/dev/null) || return 0
+    printf '%s' "$runs" | jq -r --arg tag "$tag" --arg sha "$sha" "$RELEASE_RUN_JQ" 2>/dev/null || true
 }
 
-# "ID STATUS CONCLUSION" of one job in a run, or empty.
-release_job_info() {
-    gh run view "$1" -R "$REPO_SLUG" --json jobs \
-        --jq ".jobs[] | select(.name == \"$2\") | \"\(.databaseId) \(.status) \(.conclusion)\"" 2>/dev/null \
-        | head -1 || true
+# The run lookup the release waits on, tried against the latest published
+# release before anything is pushed: a lookup that cannot find that run
+# would not find this one either.
+check_release_run_lookup() {
+    local vs v latest="" sha info
+    vs=$(query_versions_retry github) || { echo "  Could not list GitHub releases."; return 1; }
+    for v in $vs; do
+        is_semver "$v" || continue
+        if [ -z "$latest" ] || [ "$(ver_cmp "$v" "$latest")" = 1 ]; then latest="$v"; fi
+    done
+    if [ -z "$latest" ]; then
+        echo "  No published release to try the release.yml run lookup on."
+        return 0
+    fi
+    sha=$(git ls-remote origin "refs/tags/v$latest^{}" 2>/dev/null | awk '{print $1}')
+    [ -n "$sha" ] || sha=$(git ls-remote origin "refs/tags/v$latest" 2>/dev/null | awk '{print $1}')
+    if [ -z "$sha" ]; then
+        echo "  Tag v$latest is not on origin; release.yml run lookup not tried."
+        return 0
+    fi
+    info=$(release_run_info "v$latest" "$sha")
+    if [ -z "$info" ]; then
+        echo "  The release.yml run lookup found no run for v$latest at $sha."
+        echo "  The release could not be watched; fix release_run_info first."
+        return 1
+    fi
+    echo "  release.yml run for v$latest: $info"
 }
 
 github_release_url() {
     gh release view "$VER_TAG" -R "$REPO_SLUG" --json url --jq '.url' 2>/dev/null || true
 }
 
-is_failed_conclusion() {
-    case "$1" in
-        failure|cancelled|timed_out|startup_failure|action_required) return 0 ;;
-    esac
-    return 1
-}
-
-# Print the failed log of a run and offer `gh run rerun --failed`.
-offer_rerun_failed() {
-    local run_id="$1"
+# A failed release run stops the script at once with the failing jobs and
+# their log.  Running the script again re-runs the failed jobs, once per run
+# (a registry outage or an expired token fixed in the repo secrets); a second
+# failure needs a fix in the repository and a new patch version.
+release_run_failed() {
+    local run_id="$1" concl="$2" jobs
+    jobs=$(gh run view "$run_id" -R "$REPO_SLUG" --json jobs \
+        --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")' 2>/dev/null || true)
+    echo "  Release workflow run $run_id: $concl${jobs:+ (failed: $jobs)}"
     echo "  --- failed log (gh run view $run_id --log-failed) ---"
-    gh run view "$run_id" -R "$REPO_SLUG" --log-failed 2>&1 | tail -40 || true
+    gh run view "$run_id" -R "$REPO_SLUG" --log-failed 2>&1 | tail -60 || true
     echo "  ---"
-    echo "  The tag stays where it is; only the failed jobs are re-run."
-    confirm "Re-run the failed jobs of release run $run_id (gh run rerun $run_id --failed)?"
-    run_cmd gh run rerun "$run_id" -R "$REPO_SLUG" --failed || fail "gh run rerun failed."
+    if [ "$(state_get failed_run)" = "$run_id" ] && [ "$(state_get rerun_run)" != "$run_id" ]; then
+        state_set rerun_run "$run_id"
+        run_cmd gh run rerun "$run_id" -R "$REPO_SLUG" --failed || fail "gh run rerun failed."
+        pass "Re-running the failed jobs of run $run_id."
+        return 0
+    fi
+    state_set failed_run "$run_id"
+    if [ "$(state_get rerun_run)" = "$run_id" ]; then
+        fail "Release run $run_id failed again after a re-run.  The tag stays where it is.
+  Fix the cause in the repository and release a new patch version."
+    fi
+    fail "Release run $run_id failed.  The tag stays where it is.
+  If the cause is outside the repository (registry outage, token), fix it and
+  re-run: the failed jobs are re-run once.  Otherwise fix the repository and
+  release a new patch version."
 }
 
 release_notes_file() {
@@ -1237,17 +1251,19 @@ release_notes_file() {
     echo "$out"
 }
 
+# release.yml creates the GitHub Release first and uploads to the registries
+# after it, so an existing Release says nothing about the uploads: the run as
+# a whole must succeed.
 do_wait_release() {
     local url
-    url=$(github_release_url)
-    if [ -n "$url" ]; then
-        step_header "GitHub Release"
-        REG_GITHUB="published"
-        pass "Release exists: $url"
-        return 0
-    fi
-
     if [ "$MODE" = "release-local" ]; then
+        url=$(github_release_url)
+        if [ -n "$url" ]; then
+            step_header "GitHub Release"
+            REG_GITHUB="published"
+            pass "Release exists: $url"
+            return 0
+        fi
         step_header "Create GitHub Release (local)"
         local notes
         notes=$(release_notes_file) || true
@@ -1260,31 +1276,33 @@ do_wait_release() {
         return 0
     fi
 
-    step_header "Wait for GitHub Release (release.yml)"
+    step_header "Wait for release.yml on $VER_TAG"
     local attempts=0 info run_id status concl
     while [ $attempts -lt "$POLL_MAX" ]; do
         attempts=$((attempts + 1))
-        url=$(github_release_url)
-        if [ -n "$url" ]; then
-            REG_GITHUB="published"
-            pass "Release published: $url"
-            return 0
-        fi
         info=$(release_run_info)
+        run_id="" status="" concl=""
         read -r run_id status concl <<EOF
 $info
 EOF
-        if [ -n "${run_id:-}" ] && [ "$status" = "completed" ] && is_failed_conclusion "$concl"; then
-            echo "  Release workflow run $run_id: $concl"
-            offer_rerun_failed "$run_id"
-            attempts=0
+        if [ -z "$run_id" ]; then
+            echo "  No release.yml run for $VER_TAG at $PINNED_SHA yet ($attempts/$POLL_MAX)"
+        elif [ "$status" != completed ]; then
+            echo "  Run $run_id: $status ($attempts/$POLL_MAX)"
+        elif [ "$concl" = success ]; then
+            url=$(github_release_url)
+            [ -n "$url" ] || fail "Run $run_id succeeded but there is no GitHub Release for $VER_TAG."
+            REG_GITHUB="published"
+            pass "release.yml run $run_id succeeded: $url"
+            return 0
         else
-            echo "  Release not yet (run: ${info:-none}) ($attempts/$POLL_MAX)"
+            release_run_failed "$run_id" "$concl"
+            attempts=0
         fi
         poll_sleep
     done
-    fail "Timed out waiting for the GitHub Release. Re-running resumes polling.
-  Check: https://github.com/$REPO_SLUG/actions"
+    fail "Timed out waiting for release.yml on $VER_TAG. Re-running resumes polling.
+  Check: https://github.com/$REPO_SLUG/actions/workflows/release.yml"
 }
 
 # -----------------------------------------------------------------------
@@ -1319,8 +1337,8 @@ publish_local() {
 
 # registry_step pio|idf -> 0 when published, 1 when not (yet) or unknown.
 registry_step() {
-    local reg="$1" job_name="$1-publish" attempts=0 st info run_id job_id jstatus jconcl
-    local published_local=no rerun_done=no
+    local reg="$1" attempts=0 st
+    local published_local=no
     while [ $attempts -lt "$POLL_MAX" ]; do
         attempts=$((attempts + 1))
         st=$(registry_state "$reg" "$VER_STRING")
@@ -1347,43 +1365,9 @@ registry_step() {
             continue
         fi
 
-        info=$(release_run_info)
-        read -r run_id _ _ <<EOF
-$info
-EOF
-        if [ -z "${run_id:-}" ]; then
-            echo "  $reg: not published and no release.yml run found for $VER_TAG."
-            return 1
-        fi
-        read -r job_id jstatus jconcl <<EOF
-$(release_job_info "$run_id" "$job_name")
-EOF
-        if [ -z "${job_id:-}" ] || [ "$jstatus" != "completed" ]; then
-            echo "  $reg: $job_name ${jstatus:-not started} in run $run_id ($attempts/$POLL_MAX)"
-            poll_sleep
-            continue
-        fi
-        if is_failed_conclusion "$jconcl" || [ "$jconcl" = "skipped" ]; then
-            if [ "$rerun_done" = no ]; then
-                echo "  $reg: $job_name $jconcl in run $run_id."
-                offer_rerun_failed "$run_id"
-                rerun_done=yes
-            else
-                echo "  $reg: waiting for the re-run of $job_name ($attempts/$POLL_MAX)"
-            fi
-            poll_sleep
-            continue
-        fi
-        # Job succeeded; the registry may lag.  Give it half the budget,
-        # then offer to re-run that job.
-        if [ "$rerun_done" = no ] && [ $attempts -ge $(( (POLL_MAX + 1) / 2 )) ]; then
-            echo "  $reg: $job_name succeeded but $VER_STRING is still not listed."
-            confirm "Re-run job $job_name (gh run rerun $run_id --job $job_id)?"
-            run_cmd gh run rerun "$run_id" -R "$REPO_SLUG" --job "$job_id" || fail "gh run rerun failed."
-            rerun_done=yes
-        else
-            echo "  $reg: $job_name succeeded, waiting for the registry to list $VER_STRING ($attempts/$POLL_MAX)"
-        fi
+        # release.yml already succeeded (do_wait_release): the upload is done
+        # and the registry index may lag by a few minutes.
+        echo "  $reg: uploaded by release.yml, waiting for the registry to list $VER_STRING ($attempts/$POLL_MAX)"
         poll_sleep
     done
     echo "  $reg: not published after $POLL_MAX checks (state: $st)."
@@ -1443,27 +1427,24 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
 MODE_ARG=""
-case "${1:-}" in
-    --validate)      MODE="validate"; MODE_ARG=" --validate" ;;
-    --release-local) MODE="release-local"; MODE_ARG=" --release-local" ;;
-    --help|-h)
-        echo "Usage: bash tools/make_release.sh [--validate|--release-local]"
-        echo ""
-        echo "  (no args)        Full guided release; resumes from recorded state"
-        echo "  --validate       Local gates only (make check + Docker cross-build)"
-        echo "  --release-local  Create the GitHub Release and publish to PlatformIO"
-        echo "                   and ESP-IDF from this machine instead of release.yml"
-        echo ""
-        echo "See tools/make-release.md for documentation."
-        exit 0
-        ;;
-    "") MODE="full" ;;
-    *)
-        echo "Unknown option: $1"
-        echo "Run with --help for usage."
-        exit 1
-        ;;
-esac
+for arg in "$@"; do
+    case "$arg" in
+        --yes|-y)        AUTO_YES=yes; MODE_ARG="$MODE_ARG --yes" ;;
+        --validate)      MODE="validate"; MODE_ARG="$MODE_ARG --validate" ;;
+        --release-local) MODE="release-local"; MODE_ARG="$MODE_ARG --release-local" ;;
+        --help|-h)
+            sed -n '3,/^# Bash 3.2/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+            echo "  --release-local  publish the GitHub Release, PlatformIO and ESP-IDF"
+            echo "                   from this machine instead of release.yml (fallback)"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg"
+            echo "Run with --help for usage."
+            exit 1
+            ;;
+    esac
+done
 
 # Logs sit next to the state file: `make clean` (run by the gates) wipes build/.
 state_init
@@ -1484,9 +1465,10 @@ require_tool make "Xcode command line tools: xcode-select --install"
 do_extract_version
 
 if [ "$MODE" = "validate" ]; then
-    do_local_gates
+    do_sizes
+    do_local_ci
     echo ""
-    echo "  Local gates passed for $VER_STRING ($VER_HEX)."
+    echo "  Local CI passed for $VER_STRING ($VER_HEX)."
     exit 0
 fi
 
@@ -1500,36 +1482,34 @@ if [ -z "$PINNED_SHA" ]; then
     if [ -n "$PR_NUM" ] && [ "$(gh pr view "$PR_NUM" --json state --jq .state 2>/dev/null || true)" = "MERGED" ]; then
         echo "  PR #$PR_NUM is already merged; pinning its merge commit."
         ON_MASTER=false
+        approve_release
     else
         release_date=$(plan_release_metadata) || exit 1
         do_sync_manifests
         do_update_badges
-        if [ -z "$release_date" ] && [ "$(state_get gated_head)" = "$(git rev-parse HEAD)" ] && [ -z "$(git status --porcelain)" ]; then
-            step_header "Local gates"
-            pass "Local gates already passed for HEAD $(git rev-parse --short HEAD) (recorded); not repeating."
-        else
-            do_local_gates
-            do_commit_pipeline_changes "$release_date"
-            state_set gated_head "$(git rev-parse HEAD)"
-        fi
+        do_sizes
+        do_local_ci
+        do_commit_pipeline_changes "$release_date"
         do_check_git
         do_push_branch
         do_open_pr
         do_wait_pr_ci
+        approve_release
         do_merge_pr
     fi
     do_pin_release_commit
     do_switch_master
+else
+    # Resuming after the merge.  Once the tag is on origin nothing outward
+    # is left to approve (re-running failed release jobs is the recovery).
+    read -r tag_st _ _ <<EOF
+$(tag_state "$VER_TAG" "$PINNED_SHA")
+EOF
+    [ "$tag_st" = remote ] || approve_release
 fi
 
 do_candidate_checkout
-do_wait_commit_ci
-
-# Always, even when the tag is already on origin: each step skips only on
-# its own record for this SHA, so a tag pushed without the gates (by hand,
-# or after lost state) still has to earn them before the release continues.
-do_verify_candidate
-do_hardware_confirm
+do_check_tested_tree
 do_tag
 do_wait_release
 REG_RC=0

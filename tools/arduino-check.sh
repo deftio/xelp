@@ -164,7 +164,9 @@ done
 [ -n "$FILTER" ] && [ "$ran" -eq 0 ] && die "filter '$FILTER' matched no matrix rows"
 
 # --- library lint ------------------------------------------------------------
-if [ -z "$FILTER" ]; then
+# A full run always lints; a filtered run (one CI job per core) lints when
+# ARDUINO_LINT=1, so exactly one of the parallel jobs does it.
+if [ -z "$FILTER" ] || [ -n "${ARDUINO_LINT:-}" ]; then
     echo "--- arduino-lint $ARDUINO_LINT_VERSION (library-manager update, strict) ---"
     # Lint the tracked files only, in a folder named like the library, the
     # same view the Library Manager indexer gets from a tag.  Untracked build

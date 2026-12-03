@@ -4,7 +4,7 @@
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
 > standard library dependencies. Under 1 KB (key dispatch only) to ~5 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
-> through 64-bit (ARM64, x86-64) targets. Version 0.4.0.
+> through 64-bit (ARM64, x86-64) targets. Version 0.4.1.
 
 xelp gives bare-metal firmware a real interactive CLI with scriptable
 commands, single-key menus, and pass-through mode. Three source files
@@ -84,7 +84,7 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 
 - [CMakeLists.txt](https://github.com/deftio/xelp/blob/master/CMakeLists.txt): CMake configuration (ESP-IDF component + plain CMake library)
 - [Makefile](https://github.com/deftio/xelp/blob/master/makefile): Development makefile. `make validate` (lint incl. ShellCheck and actionlint, tests, tests-cpp, tests-profiles, tests-sanitize, tests-compile, symcheck, examples, cpp-examples, tests-release); `make check` (run before pushing) adds gh-settings, arduino, sdk-examples, m0-check and codeql; coverage, fuzz, sizes
-- [Release script](https://github.com/deftio/xelp/blob/master/tools/make_release.sh): Full guided release pipeline
+- [Release script](https://github.com/deftio/xelp/blob/master/tools/release.sh): The release, one command: local CI, PR, GitHub CI, one approval, publish
 - [Cross-build script](https://github.com/deftio/xelp/blob/master/tools/crossbuild.sh): Docker cross-compilation for 18+ architectures
 - [Dockerfile](https://github.com/deftio/xelp/blob/master/tools/Dockerfile.crossbuild): Docker image with 18 cross-compilation toolchains
 - [Size profiles](https://github.com/deftio/xelp/blob/master/dev/size_profiles.sh): Feature profile sizing tool

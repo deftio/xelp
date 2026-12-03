@@ -1,0 +1,1 @@
+{"jobs":[{"conclusion":"success","name":"arduino","status":"completed"},{"conclusion":"failure","name":"validate","status":"completed"},{"conclusion":"skipped","name":"release","status":"completed"},{"conclusion":"skipped","name":"pio-publish","status":"completed"},{"conclusion":"skipped","name":"idf-publish","status":"completed"}]}

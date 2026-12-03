@@ -1,5 +1,10 @@
 name: Release
 
+# Publishes a tag; it does not test it.  The tagged commit must be on master,
+# where branch protection already required ci-ok (every test, the Arduino
+# matrix, fuzzing, the M0 links and both registry packs) on an up-to-date
+# branch.  ci.yml's package job runs the same release_verify.sh on the
+# release PR, so a check that fails here has already failed there.
 on:
   push:
     tags:
@@ -9,119 +14,50 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libncurses-dev cppcheck g++ clang
-
-      - name: Extract version from xelp.h
-        id: version
-        run: |
-          mkdir -p build
-          gcc tools/extract_version.c -Isrc -o build/extract_version
-          build/extract_version build/xelp_version.yaml
-          cat build/xelp_version.yaml
-          echo "src_version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
-          echo "src_tag=$(sed -n 's/^tag: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
-
-      - name: Verify tag matches XELP_VERSION
-        run: |
-          SRC_VER="${{ steps.version.outputs.src_version }}"
-          TAG_VER="${GITHUB_REF#refs/tags/v}"
-          echo "Source version: $SRC_VER"
-          echo "Tag version:    $TAG_VER"
-          if [ "$SRC_VER" != "$TAG_VER" ]; then
-            echo "ERROR: Tag $TAG_VER does not match XELP_VERSION $SRC_VER in src/xelp.h"
-            exit 1
-          fi
-
-      - name: Verify release date and notes
+      - name: Tag, version, manifests and notes agree; commit is on master
         env:
-          VERSION: ${{ steps.version.outputs.src_version }}
-        run: python3 tools/release_metadata.py check . "$VERSION"
-
-      - name: Lint (cppcheck static analysis)
-        run: make lint
-
-      - name: Validate (tests + examples, -Werror)
-        run: make validate
-
-      - name: Coverage check
-        run: |
-          gcov -o build/ src/xelp.c
-          echo "--- Coverage Summary ---"
-          gcov -o build/ src/xelp.c 2>/dev/null | grep -A 1 "File.*xelp.c"
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: bash tools/release_verify.sh --tag "$TAG" .
 
   release:
-    needs: validate
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Extract version
-        id: version
-        run: |
-          mkdir -p build
-          gcc tools/extract_version.c -Isrc -o build/extract_version
-          build/extract_version build/xelp_version.yaml
-          TAG="${GITHUB_REF#refs/tags/}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$(sed -n 's/^version: "\(.*\)"/\1/p' build/xelp_version.yaml)" >> "$GITHUB_OUTPUT"
-
-      - name: Extract changelog for this version
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: python3 tools/release_metadata.py notes . "$VERSION" > /tmp/release_notes.md
-
       # gh is preinstalled on GitHub-hosted runners, so this job runs no
       # third-party action while it holds contents: write.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ github.ref_name }}
         run: |
+          VERSION="${TAG#v}"
+          python3 tools/release_metadata.py notes . "$VERSION" > "$RUNNER_TEMP/notes.md"
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; leaving it unchanged."
           else
             gh release create "$TAG" --verify-tag \
-              --title "xelp $VERSION" --notes-file /tmp/release_notes.md
+              --title "xelp $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
-  # The registries publish only after the same Arduino gate as CI passes for
-  # this tag.  (The Arduino Library Manager reads the tag itself, which is why
-  # the release script runs `make arduino` locally before tagging.)
-  arduino:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: arduino/setup-arduino-cli@81d310742121c928ea9c8bbd407b4217b432ae02 # v2.0.0
-        with:
-          version: 1.4.1
-      - name: Pinned arduino-lint (SHA-256 checked)
-        run: bash tools/get-arduino-lint.sh
-      - name: Arduino build matrix + library lint
-        run: make arduino
-
   pio-publish:
-    needs: [release, arduino]
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.x'
-
-      - name: Install PlatformIO
-        run: pip install platformio==6.1.19
+      - uses: ./.github/actions/registry-tools
 
       - name: Publish to PlatformIO registry
         run: pio pkg publish . --no-interactive
@@ -129,17 +65,12 @@ jobs:
           PLATFORMIO_AUTH_TOKEN: ${{ secrets.PLATFORMIO_AUTH_TOKEN }}
 
   idf-publish:
-    needs: [release, arduino]
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.x'
-
-      - name: Install idf-component-manager
-        run: pip install idf-component-manager==2.5.2
+      - uses: ./.github/actions/registry-tools
 
       # --namespace is required.  compote defaults to the "espressif" namespace;
       # locally the right one comes from default_namespace in

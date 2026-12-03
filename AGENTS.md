@@ -16,7 +16,7 @@ for embedded systems. Pure C, zero dynamic memory, no OS, no stdlib.
 Three files: `xelp.c`, `xelp.h`, `xelpcfg.h`. Compiles on 8-bit
 through 64-bit targets with any C89+ compiler. An optional C++ wrapper
 (`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
-Version 0.4.0.
+Version 0.4.1.
 
 ## Critical constraints
 
@@ -960,10 +960,10 @@ typedef struct XELP_tag {
 ## Version information
 
 The version is one 32-bit hex value in `src/xelp.h`, packed as
-`0x00MMmmpp`. For 0.4.0 it is `0x00000400UL`.
+`0x00MMmmpp`. For 0.4.1 it is `0x00000401UL`.
 
 ```c
-#define XELP_VERSION      (0x00000400UL)  /* 0x00MMmmpp: 0.4.0 */
+#define XELP_VERSION      (0x00000401UL)  /* 0x00MMmmpp: 0.4.1 */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)

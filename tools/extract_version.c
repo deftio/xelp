@@ -10,7 +10,7 @@
  *   build/extract_version                      # YAML to stdout
  *   build/extract_version build/version.yaml   # YAML to file
  *
- * The output is consumed by make_release.sh and CI workflows.
+ * The output is consumed by release.sh and CI workflows.
  */
 
 #include <stdio.h>
