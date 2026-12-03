@@ -8,6 +8,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.1] - unreleased
+
+**0.4.0, published everywhere.** The library is the same as 0.4.0; only the version macro changed. The v0.4.0 tag was pushed, but its release workflow failed before publishing, so 0.4.0 reached the Arduino Library Manager (which reads tags) and nowhere else. 0.4.1 is the 0.4.0 library on GitHub Releases, PlatformIO and the ESP Component Registry, and the next version on the Arduino Library Manager. The 0.4.0 notes below describe the library changes. The v0.4.0 tag is left in place.
+
+### Fixed
+- **The release workflow could not pass.** `release.yml` ran `make lint` without installing actionlint, which `make lint` requires. The release workflow now runs no tests: it checks that the tag, `xelp.h`, the manifests and the dated notes agree and that the tagged commit is on master, then publishes. Every commit on master already passed CI on an up-to-date branch.
+- **The release script could not see the release run.** It looked the run up with `gh run list --branch <tag>`, which came back empty during the 0.4.0 release, and waited 20 minutes without reporting the failure. Runs are now matched by tag and commit, the lookup is tried against the last published release before anything is pushed, and the release tests serve the script real `gh` output.
+- **A failed release run now stops the release at once**, naming the failed jobs and printing their log. Running the script again re-runs the failed jobs once (for a registry outage or a token fixed in the repository secrets); a second failure needs a new patch version.
+- **An existing GitHub Release no longer counts as done.** `release.yml` creates the Release before it uploads to the registries, so the script now waits for the whole run to succeed.
+
+### Changed
+- **CI runs in a few minutes, and is the only test gate.** Every job runs in parallel: the unit and coverage suite on Ubuntu GCC and macOS Clang, one job per Arduino core, the three fuzz harnesses (one minute each, on every PR), the Cortex-M0 symbol and `-nostdlib` link checks, and a PlatformIO and ESP-IDF pack of the library. The ESP-IDF, Pico SDK and bare-metal C++ examples (about 8 minutes) build when `src/`, `examples/cpp/` or their build files change. Ubuntu Clang is dropped; macOS covers Clang. One summary job, `ci-ok`, passes only when every job passed, and branch protection requires it with the three CodeQL analyses.
+- **The release script no longer repeats CI.** The local `make check`, the second `make check` and cross-build on the merged commit, and the 90-minute fuzz campaign are gone. The squash-merge commit is checked to have the same tree as the PR head that passed CI. The Docker cross-build still runs locally, because the size tables are committed with the release. A release takes about 20 minutes, most of it waiting for CI.
+- **One command, one approval.** `tools/make_release.sh` is now `tools/release.sh` (also `make release`), documented in `tools/release.md` and `--help`. It runs local CI (`make validate`, `make m0-check`, after the cross-build) before anything is pushed, opens the release PR and waits for GitHub CI, then asks once: hardware checks done or waived. Nothing is merged, tagged or published before that answer, and nothing stops after it. `--yes` skips the prompt.
+- **One release check everywhere.** `tools/release_verify.sh` is the version, manifest and notes check used by the release script, by CI on a release PR and by `release.yml` on the tag. The tool setup for CI is in two shared actions (`.github/actions/host-tools`, `.github/actions/registry-tools`), so the workflows cannot drift apart again.
+- **Release tests rehearse a whole release.** A sandboxed run goes from preflight to published against a simulated GitHub: PR, squash merge on the sandbox origin, tag, release run and registries.
+
+### Credits
+- The diagnosis and the CI and release changes were done with Anthropic's Claude (Claude Code), under the maintainer's direction and review.
+
 ## [0.4.0] - 2026-12-02
 
 **One release for every channel.** GitHub Releases, the Arduino Library Manager, PlatformIO and the ESP Component Registry all get 0.4.0. The Arduino Library Manager never indexed 0.3.1 to 0.3.5, so Arduino users move from 0.3.0 straight to 0.4.0. See [docs/migration-0.4.md](docs/migration-0.4.md); almost every change is a compile error that points at the line to fix.

@@ -72,15 +72,14 @@ and pages/index.html. Does not tag, push, or publish.
 
 | Command | Purpose |
 | --- | --- |
-| `bash tools/make_release.sh` | Full guided release pipeline (includes Docker cross-build) |
-| `bash tools/make_release.sh --validate` | Local validation only (no git, no push) |
-| `bash tools/make_release.sh --release-local` | Full flow, creates GH release locally (fallback) |
+| `./tools/release.sh` | Full release: local CI, PR, GitHub CI, one approval, then published (`--yes`: no prompt) |
+| `./tools/release.sh --validate` | Local CI only: Docker cross-build, `make validate`, `make m0-check` (no git, no push) |
+| `bash tools/release.sh --release-local` | Full flow, creates GH release locally (fallback) |
 | `bash tools/crossbuild.sh` | Docker cross-compile only (standalone, writes `build/sizes.csv`) |
 
-The cross-build step is expensive (~minutes, requires Docker). It runs
-automatically during `make_release.sh` and is skipped gracefully if Docker
-is unavailable. Day-to-day development uses `make validate` which takes
-seconds.
+The release needs Docker for the cross-build that produces the size tables;
+it stops if Docker is not running. Day-to-day development uses
+`make validate`.
 
 ## Development Workflow
 
@@ -95,35 +94,35 @@ make check                      # before pushing: gh-settings + validate + ardui
 ## Release Workflow
 
 1. Bump `XELP_VERSION` in `src/xelp.h`
-2. Update `CHANGELOG.md` with release notes
-3. Commit on your working branch
-4. Run the guided release script:
+2. Add `## [X.Y.Z] - unreleased` notes to `CHANGELOG.md` and
+   `<h2>vX.Y.Z (unreleased)</h2>` to `pages/releases.html`
+3. Commit on a release branch
+4. Run the release script:
    ```bash
-   bash tools/make_release.sh
+   ./tools/release.sh
    ```
 
-The script handles everything end-to-end: extract version, validate
-(tests + examples + warnings + coverage), sync manifests, update
-badges, Docker cross-compilation, size table update, push branch,
-open PR, wait for CI, merge, tag, and wait for the GitHub Release.
-It pauses for confirmation before anything that affects the remote.
-
-If Docker is not installed, the cross-build step is skipped and
-existing size tables are preserved.
+The script checks identity, settings and published versions; syncs
+manifests, badges and size tables (Docker cross-build); runs local CI
+(`make validate`, `make m0-check`); commits, pushes and opens the PR; and
+waits for GitHub CI. Then it asks once (hardware checks done or waived).
+After the approval it squash-merges, checks the merged tree is the one CI
+passed, tags, and waits for `release.yml` and the registries. About 20
+minutes, most of it CI.
 
 For local validation only (no git, no PR):
 
 ```bash
-bash tools/make_release.sh --validate
+bash tools/release.sh --validate
 ```
 
 For manual fallback (e.g. GitHub Actions unavailable):
 
 ```bash
-bash tools/make_release.sh --release-local
+bash tools/release.sh --release-local
 ```
 
-See `tools/make-release.md` for full documentation and troubleshooting.
+See `tools/release.md` for full documentation and troubleshooting.
 
 ## Branching Model
 
@@ -136,23 +135,33 @@ See `tools/make-release.md` for full documentation and troubleshooting.
 Rules:
 - `master` is always buildable with all tests passing
 - All changes reach `master` through pull requests
-- PRs require passing CI before merge
+- PRs require passing CI (`ci-ok` and CodeQL) on an up-to-date branch before merge
 - Tag releases on `master` after merge
 
 ## CI / GitHub Actions
 
 ### Build CI (`.github/workflows/ci.yml`)
 
-Runs on every push and PR to `master`:
+Runs on every push and PR to `master`. All jobs run in parallel, so CI
+takes a few minutes:
 
-- **Build matrix**: Ubuntu + macOS, GCC + Clang, each runs `make validate`
-- **Coverage**: gcov report on Ubuntu/GCC
-- **Arduino**: `make arduino` on the pinned board matrix
-- **SDK examples**: `make sdk-examples` (ESP-IDF, Pico SDK, bare metal)
-- `make validate` includes `tests-unsigned-char`, so both `char` signedness
-  conventions are covered on every CI job without extra matrix entries.
+- **build-and-test** - `make validate` on Ubuntu GCC and macOS Clang,
+  including the coverage gate and `tests-unsigned-char`.
+- **arduino** - `make arduino`, one job per core in the pinned matrix;
+  the AVR job also runs arduino-lint.
+- **fuzz** - `make fuzz-release`, one minute per parser harness.
+- **m0-check** - Cortex-M0 symcheck and `-nostdlib` links.
+- **package** - PlatformIO and ESP-IDF packs with the release's pinned
+  tools, and `tools/release_verify.sh` on a release tree.
+- **sdk-examples** - ESP-IDF, Pico SDK and bare metal, only when `src/`,
+  `examples/cpp/` or their build files change.
+- **ci-ok** - passes only when every job above passed (sdk-examples may be
+  skipped). Branch protection requires it, so a conditional job can still
+  gate merges.
 
-Every job runs a make target, and `make check` runs them all locally.
+The tool setup is shared through `.github/actions/host-tools` and
+`.github/actions/registry-tools`. Every job runs a make target, and
+`make check` runs them locally.
 
 ### CodeQL (`.github/workflows/codeql.yml`)
 
@@ -172,38 +181,35 @@ script's preflight both read them and fail before anything is pushed:
 
 - **CodeQL default setup** - must be off (Settings > Code security).
 - **Branch protection on `master`** - the required status checks must be
-  exactly the jobs in `tools/release-required-checks.txt`, the same list
-  the release script waits for. A required name that no job produces
-  blocks every merge, and a job left out can fail unnoticed.
+  exactly the checks in `tools/release-required-checks.txt` (`ci-ok` and
+  the three CodeQL analyses), the same list the release script waits for,
+  with "require branches to be up to date" on.
 
-When a CI job is added, renamed or removed, change the workflow,
-`tools/release-required-checks.txt` and branch protection together.
-`make tests-release` checks the list against the workflows.
+When a CI job is added or removed, add it to `ci-ok`'s `needs` list;
+`make tests-release` fails if a ci.yml job is missing there, and checks
+the required list against the workflows.
 
 ### Release CI (`.github/workflows/release.yml`)
 
-Runs automatically when a version tag (`v*`) is pushed:
+Runs when a version tag (`v*`) is pushed. It publishes and does not
+re-test: the tagged commit is on `master`, where CI already passed.
 
-1. Verifies the tag matches `XELP_VERSION` in `src/xelp.h`
-2. Builds and runs full test suite
-3. Checks for zero compiler warnings
-4. Runs coverage report
-5. Extracts release notes from `CHANGELOG.md`
-6. Creates a GitHub Release with the tag and notes
-7. Runs `make arduino`; publishing to the PlatformIO and ESP-IDF
-   registries waits for it
+1. `tools/release_verify.sh --tag`: the tag matches `XELP_VERSION`, the
+   manifests and dated notes agree, and the commit is on `master`
+2. Creates the GitHub Release with the notes from `CHANGELOG.md`
+3. Publishes to PlatformIO and the ESP-IDF registry
 
 This means the release flow is:
 
 ```bash
-bash tools/make_release.sh               # full guided release (includes tag + push)
-# GitHub Actions takes over: validates, creates release
+bash tools/release.sh               # full release (includes tag + push)
+# release.yml publishes; the script waits for the run and the registries
 ```
 
 Or for full local control (if GitHub Actions is unavailable):
 
 ```bash
-bash tools/make_release.sh --release-local   # creates tag + release via gh CLI
+bash tools/release.sh --release-local   # creates tag + release via gh CLI
 ```
 
 ## Cross-Compilation
@@ -213,5 +219,5 @@ bash tools/crossbuild.sh                    # Docker-based, all targets -> build
 bash tools/crossbuild.sh --build            # force rebuild the Docker image
 ```
 
-The cross-build is also run automatically as part of `make_release.sh`.
+The cross-build is also run automatically as part of `release.sh`.
 See `tools/README_TOOLS.md` for details.

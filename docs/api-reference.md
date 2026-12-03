@@ -1,7 +1,7 @@
 # API Reference
 
 All public types, functions, and macros defined in `xelp.h`, plus the C++
-wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.0.
+wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.1.
 For changes from 0.3.x, see [migration-0.4.md](migration-0.4.md).
 
 ## Types
@@ -657,13 +657,13 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Constants
 
-`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.0 is
-`0x00000400`. Settings in this table are described in
+`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.1 is
+`0x00000401`. Settings in this table are described in
 [configuration.md](configuration.md).
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `XELP_VERSION` | 0x00000400 | Library version (32-bit hex: `0x00MMmmpp`) |
+| `XELP_VERSION` | 0x00000401 | Library version (32-bit hex: `0x00MMmmpp`) |
 | `XELP_VER_MAJOR(v)` | | Extract major version byte |
 | `XELP_VER_MINOR(v)` | | Extract minor version byte |
 | `XELP_VER_PATCH(v)` | | Extract patch version byte |

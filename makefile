@@ -37,7 +37,7 @@ BUILD_DIR=build
 INCLUDES=\
     -I$(LIB_DIR)\
 
-.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings
+.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release
 
 #=======================================================================
 # Default target: print available targets
@@ -309,11 +309,16 @@ m0-check:
 # Use this for day-to-day development before pushing.
 
 #=======================================================================
-# Release-script resume tests: tools/make_release.sh state logic against
+# Release-script resume tests: tools/release.sh state logic against
 # stub gh/curl/make/docker/pio/compote and a throwaway local origin.
 # Offline, a few seconds; never touches this repository's refs.
 tests-release:
 	@bash tests/release/run_release_tests.sh
+
+# The release (tools/release.md): questions first, then unattended
+# from the release branch to published.
+release:
+	@bash tools/release.sh
 
 validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release
 	@echo ""
@@ -373,10 +378,12 @@ $(eval $(call FUZZ_RULE,buf2argv))
 
 fuzz: fuzz-parsekey fuzz-parse fuzz-buf2argv
 
-# Release fuzz campaign (run by tools/make_release.sh on the pinned commit):
-# each harness for FUZZ_RELEASE_TIME seconds, sanitizer reports fatal
+# Fuzz campaign: each harness in FUZZ_RELEASE_HARNESSES for
+# FUZZ_RELEASE_TIME seconds, sanitizer reports fatal
 # (-fno-sanitize-recover=all), logs in build/fuzz/release-<harness>.log.
-# Fails on a crash, timeout, leak or any sanitizer report.
+# Fails on a crash, timeout, leak or any sanitizer report.  CI runs it on
+# every PR, one minute per harness (ci.yml, fuzz job); run the default
+# 30-minute campaign by hand after a parser change.
 FUZZ_RELEASE_TIME ?= 1800
 FUZZ_RELEASE_HARNESSES = parse parsekey buf2argv
 fuzz-release: | $(BUILD_DIR)
@@ -395,7 +402,7 @@ fuzz-release: | $(BUILD_DIR)
 		fi; \
 		echo "  fuzz-$$h: clean, $$(( $$(date +%s) - start ))s, $$(ls $(FUZZ_OUT)/corpus_$$h | wc -l | tr -d ' ') corpus files"; \
 	done
-	@echo "=== fuzz-release passed: parse, parsekey, buf2argv ==="
+	@echo "=== fuzz-release passed: $(FUZZ_RELEASE_HARNESSES) ==="
 
 #=======================================================================
 # Per-function compiled sizes (x86-32 and ARM32 if available)

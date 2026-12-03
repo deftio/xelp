@@ -141,8 +141,8 @@ Before pushing, run `make check`. It first runs `gh-settings`, which
 reads the GitHub settings CI depends on (CodeQL default setup off,
 branch protection requiring the CI jobs) so a settings problem fails
 locally instead of in CI. Then it runs `validate`, `arduino`,
-`sdk-examples`, `m0-check` and `codeql`, which are the other jobs CI runs
-(`m0-check` runs locally and in the release gates). They need extra
+`sdk-examples`, `m0-check` and `codeql`, which are the other jobs CI runs.
+They need extra
 tools (gh, Arduino board cores, Docker, the CodeQL CLI), so they are
 kept out of `validate`. See [docs/testing.md](docs/testing.md).
 
@@ -200,9 +200,9 @@ Workflow:
 3. Make your changes. Ensure `make validate` passes with zero warnings
    and coverage doesn't drop.
 4. Push your branch and open a PR against `master`.
-5. CI will run automatically (`make validate` on Ubuntu + macOS with
-   GCC + Clang, plus the Arduino, SDK example and CodeQL jobs).
-   All checks must pass.
+5. CI will run automatically, in a few minutes (`make validate` on
+   Ubuntu GCC and macOS Clang, plus the Arduino, fuzz, M0, package, SDK
+   example and CodeQL jobs). All checks must pass.
 6. A maintainer will review and merge.
 
 ## Release process
@@ -214,19 +214,19 @@ single source of truth for the version number. The hex format encodes
 Only maintainers create releases. The process is:
 
 1. Bump `XELP_VERSION` in `src/xelp.h`
-2. Move the `[Unreleased]` section in `CHANGELOG.md` to a versioned
-   heading (e.g. `## [0.3.1] - 2025-07-01`)
-3. Commit on your working branch
-4. Run the guided release script:
+2. Add the notes under `## [X.Y.Z] - unreleased` in `CHANGELOG.md`, and
+   `<h2>vX.Y.Z (unreleased)</h2>` in `pages/releases.html`
+3. Commit on a release branch
+4. Run the release script:
    ```bash
-   bash tools/make_release.sh              # full guided release
-   bash tools/make_release.sh --validate   # local validation only
+   ./tools/release.sh              # full release
+   ./tools/release.sh --validate   # local CI only
    ```
-   The script handles everything end-to-end: validation (tests +
-   examples), manifest sync, badge update, Docker cross-compilation,
-   size table update, push, PR, CI, merge, tag, and publish.
-5. GitHub Actions picks up the tag push, validates again in CI, and
-   creates a GitHub Release with notes from `CHANGELOG.md`.
+   It syncs manifests, badges and size tables (Docker), runs local CI,
+   pushes and opens the PR, waits for GitHub CI, and asks once. After
+   that it merges, tags and publishes without stopping.
+5. The tag push runs `release.yml`, which checks the tag and publishes
+   the GitHub Release, PlatformIO and ESP-IDF packages.
 
 See `release_management.md` for full details.
 
@@ -235,19 +235,22 @@ See `release_management.md` for full details.
 Every push and PR to `master` triggers GitHub Actions
 (`.github/workflows/ci.yml`):
 
-- **Build matrix**: Ubuntu + macOS, GCC + Clang, runs `make validate`
-- **Coverage report**: gcov on Ubuntu/GCC
-- **Arduino**: `make arduino` on the pinned board matrix
-- **SDK examples**: `make sdk-examples` in pinned Docker images
+- **build-and-test**: `make validate` (with the coverage gate) on Ubuntu GCC and macOS Clang
+- **arduino**: `make arduino`, one job per core in the pinned matrix
+- **fuzz**: each parser harness for one minute
+- **m0-check**: Cortex-M0 symcheck and `-nostdlib` links
+- **package**: PlatformIO and ESP-IDF packs of the library
+- **sdk-examples**: `make sdk-examples` in pinned Docker images, when `src/` or `examples/cpp/` change
+- **ci-ok**: the one required CI check; passes only when every job above did
 - **CodeQL** (`.github/workflows/codeql.yml`): C/C++, Actions and Python, same configuration as `make codeql`. It is an advanced setup, so GitHub's CodeQL default setup must stay off (`make gh-settings` checks).
 
 Each job runs a make target you can run locally, and `make check` runs
 them all.
 
 Tag pushes (`v*`) trigger the release workflow
-(`.github/workflows/release.yml`) which validates and creates a
-GitHub Release automatically. Publishing to the PlatformIO and ESP-IDF
-registries waits for the same `make arduino` gate.
+(`.github/workflows/release.yml`). It checks that the tag, version,
+manifests and notes agree and that the commit is on `master`, then
+creates the GitHub Release and publishes to PlatformIO and ESP-IDF.
 
 ## License
 

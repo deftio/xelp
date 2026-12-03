@@ -217,7 +217,7 @@ version: "0.2.1"
 tag: "v0.2.1"
 ```
 
-Used by `make_release.sh` and the GitHub Actions release workflow.  Any
+Used by `release.sh` and the GitHub Actions release workflow.  Any
 CI/CD step that needs the version should compile and run this tool rather
 than parsing `xelp.h` directly.
 
@@ -225,25 +225,16 @@ than parsing `xelp.h` directly.
 
 ## Release Script
 
-**`make_release.sh`** -- Guided release pipeline. Walks through every step
-from local validation to published GitHub Release, pausing for confirmation
-before anything visible to others. Uses `extract_version.c` to read the
-version from `xelp.h` via the C preprocessor.
+**`release.sh`** -- The release, one command. Runs local CI, opens the
+release PR, waits for GitHub CI, asks once, then squash-merges, tags and
+publishes. Uses `extract_version.c` to read the version from `xelp.h` via
+the C preprocessor. `./tools/release.sh --help` prints the steps.
 
 ```
-# Full guided release (recommended)
-bash tools/make_release.sh
-
-# Local validation only (build, tests, coverage)
-bash tools/make_release.sh --validate
-
-# Full flow but create GH release locally (fallback if CI unavailable)
-bash tools/make_release.sh --release-local
+./tools/release.sh                  # release (one prompt, after CI)
+./tools/release.sh --yes            # no prompt
+./tools/release.sh --validate       # local CI only
+./tools/release.sh --release-local  # publish from this machine (fallback)
 ```
 
-The full flow: extract version, validate build, check git state, push
-branch, open PR, wait for CI, merge, switch to master, verify, tag, wait
-for release.  Each step prints what it's doing and prompts before actions
-that affect the remote.
-
-See `tools/make-release.md` for detailed documentation and troubleshooting.
+See `tools/release.md` for detailed documentation and troubleshooting.

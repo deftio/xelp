@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# run_release_tests.sh -- resume tests for tools/make_release.sh.
+# run_release_tests.sh -- resume tests for tools/release.sh.
 #
 # Each case builds a throwaway sandbox: a temp git repo whose "origin" is a
 # local bare repository, with stub gh, curl, make, docker, pio and compote
 # (and a logging git wrapper) first on PATH.  The case sources
-# make_release.sh with MAKE_RELEASE_SOURCED=1 and drives the same state
+# release.sh with MAKE_RELEASE_SOURCED=1 and drives the same state
 # functions the real flow uses.  Offline, a few seconds, and it never
 # touches this repository's refs: GIT_ALLOW_PROTOCOL=file blocks every
 # network transport and the git wrapper refuses to run outside the sandbox.
@@ -24,7 +24,7 @@ set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
-SCRIPT="$REPO/tools/make_release.sh"
+SCRIPT="$REPO/tools/release.sh"
 REAL_GIT="$(command -v git)"
 export REAL_GIT
 
@@ -199,7 +199,7 @@ t_syntax_bash32() {
 
 t_no_skip_paths() {
     local pat
-    for pat in "Continue without CI" "tag -d" "push origin :refs" "--delete \"\$VER_TAG\"" \
+    for pat in "Continue without CI" "tag -d" "push origin :refs" "--delete \"\$VER_TAG\"" "--branch \"\$VER_TAG\"" \
                "Skipping." "skipping cross" "Nothing to do" "ran before it was pushed"; do
         if grep -qF -- "$pat" "$SCRIPT"; then die_case "script still contains '$pat'"; fi
     done
@@ -252,11 +252,7 @@ t_prepare_release_metadata() {
     date=$(plan_release_metadata) || die_case "the committed draft is ready"
     assert_eq "$date" "$(date -u +%F)" "propose today's UTC date"
     if release_metadata check . 0.4.0; then die_case "cannot tag a draft"; fi
-    rc=0
-    ( do_commit_pipeline_changes "$date" < /dev/null ) || rc=$?
-    assert_ne "$rc" 0 "date changes require confirmation"
-    g diff HEAD --exit-code || die_case "declining preparation must leave files alone"
-    do_commit_pipeline_changes "$date" <<< y
+    do_commit_pipeline_changes "$date" < /dev/null
     assert_eq "$(g status --porcelain)" "" "prep leaves a clean tree"
     assert_eq "$(g diff HEAD~ HEAD --numstat | wc -l | tr -d ' ')" 2 "commit exactly the two release files"
     assert_eq "$(g diff HEAD~ HEAD --format= -U0 | sed -n 's/^+\([^+]\)/\1/p')" \
@@ -444,6 +440,8 @@ t_preflight_resume_with_remote_tag() {
     g tag -a v0.4.0 -m "Release 0.4.0" "$C2" && g push -q origin refs/tags/v0.4.0
     export STUB_PIO_VERSIONS="0.3.5 0.4.0" STUB_IDF_VERSIONS="0.3.5" STUB_ARDUINO_VERSIONS="0.3.4"
     export STUB_GH_RELEASES="v0.3.5 v0.4.0"
+    fixture_variant release-runs.json "(.[0].headSha = \"$C2\")" "$SANDBOX/runs.json"
+    export STUB_GH_RUNS_JSON="$SANDBOX/runs.json"
     PINNED_SHA=""
     do_preflight < /dev/null || die_case "resume preflight failed"
     assert_eq "$PINNED_SHA" "$C2" "pinned commit loaded from state"
@@ -481,18 +479,18 @@ t_rerun_after_one_registry_published_local() {
     assert_eq "$REG_ARDUINO" pending "Arduino not indexed yet is pending"
 }
 
-t_rerun_after_one_registry_published_ci() {
+# release.yml succeeded (the uploads ran); a registry that does not list the
+# version yet is waited on, bounded, with no re-run and no local publish.
+t_registry_waits_after_release_run() {
     load_script
     export STUB_PIO_VERSIONS="0.3.5 0.4.0" STUB_IDF_VERSIONS="0.3.5" STUB_ARDUINO_VERSIONS="0.3.5 0.4.0"
-    export STUB_GH_RUN="123 completed failure"
-    export STUB_GH_JOB_PIO="801 completed success" STUB_GH_JOB_IDF="802 completed failure"
     local rc=0
-    do_registries <<< $'y\ny' || rc=$?
+    do_registries < /dev/null > "$SANDBOX/reg.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "IDF still absent after the bounded wait"
-    assert_log "gh run view 123 -R deftio/xelp --log-failed"
-    assert_log "gh run rerun 123 -R deftio/xelp --failed"
-    assert_eq "$(grep -c 'gh run rerun' "$STUB_LOG")" 1 "offered once"
+    grep -q "idf: uploaded by release.yml, waiting for the registry" "$SANDBOX/reg.out" || die_case "no wait report"
+    assert_nolog "gh run rerun"
     assert_nolog "pio pkg publish"
+    assert_nolog "compote"
     assert_nolog "git tag"
     assert_eq "$REG_PIO" published
     assert_eq "$REG_IDF" absent
@@ -514,25 +512,82 @@ t_registry_query_failure_is_unknown() {
     assert_nolog "gh run rerun"
 }
 
-t_release_workflow_failure_offers_rerun() {
+# The run lookup against real gh output (fixtures/release-runs.json, captured
+# from deftio/xelp): runs are matched by tag and commit, never by --branch.
+t_release_run_lookup() {
     load_script
-    export STUB_GH_RUN="77 completed failure"
+    assert_eq "$(release_run_info v0.3.5 86fb2b10e296a20d1906851bfe962220f6d7acdc)" "30695278563 completed success"
+    assert_eq "$(release_run_info v0.4.0 7c1d5bfcf87ba2a34dc4d5644dd3a603d5cacd51)" "46932713957 completed failure"
+    assert_eq "$(release_run_info)" "" "v0.4.0 on another commit is not this release"
+    assert_eq "$(release_run_info v0.3.5 7c1d5bfcf87ba2a34dc4d5644dd3a603d5cacd51)" "" "tag and commit must both match"
+    assert_eq "$(STUB_GH_RUNS=fail release_run_info)" "" "query failure finds nothing"
+    assert_nolog "--branch"
+    # no run for the pinned commit: waits, then times out (never success)
     local rc=0
-    ( printf 'y\ny\ny\n' | do_wait_release ) > "$SANDBOX/rel.out" 2>&1 || rc=$?
-    assert_ne "$rc" 0 "no release appears in the stub"
-    assert_log "gh run view 77 -R deftio/xelp --log-failed"
-    assert_log "gh run rerun 77 -R deftio/xelp --failed"
-    assert_nolog "git tag"
-    assert_nolog "git push"
-    grep -q "publish step failed" "$SANDBOX/rel.out" || die_case "failed log not printed"
+    ( do_wait_release < /dev/null ) > "$SANDBOX/rel.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0
+    grep -q "No release.yml run for v0.4.0 at $C2 yet" "$SANDBOX/rel.out" || die_case "no wait report"
+    grep -q "Timed out waiting for release.yml" "$SANDBOX/rel.out" || die_case "no timeout"
+    # a successful run without a GitHub Release is a failure
+    fixture_variant release-runs.json "(.[0].headSha = \"$C2\") | (.[0].conclusion = \"success\")" "$SANDBOX/runs.json"
+    rc=0; ( STUB_GH_RUNS_JSON="$SANDBOX/runs.json" do_wait_release < /dev/null ) > "$SANDBOX/rel.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0
+    grep -q "succeeded but there is no GitHub Release" "$SANDBOX/rel.out" || die_case "missing release not reported"
 }
 
+# Preflight tries the lookup on the latest published release before any push.
+t_release_run_lookup_preflight() {
+    load_script
+    g tag -a v0.3.5 -m t "$C1" && g push -q origin refs/tags/v0.3.5
+    export STUB_GH_RELEASES="v0.3.4 v0.3.5"
+    fixture_variant release-runs.json "(.[1].headSha = \"$C1\")" "$SANDBOX/runs.json"
+    STUB_GH_RUNS_JSON="$SANDBOX/runs.json" check_release_run_lookup > "$SANDBOX/lk.out" 2>&1 \
+        || { cat "$SANDBOX/lk.out"; die_case "lookup finds the v0.3.5 run"; }
+    grep -q "release.yml run for v0.3.5: 30695278563 completed success" "$SANDBOX/lk.out" || die_case "run not reported"
+    local rc=0
+    check_release_run_lookup > "$SANDBOX/lk.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "a lookup that finds no run for a published tag stops the release"
+}
+
+# A failed release run stops the script at once with the failed jobs and log.
+# The next run of the script re-runs the failed jobs once; a second failure
+# stops for good.  Nothing is moved or re-tagged.
+t_release_run_failed() {
+    load_script
+    STATE_DIR="$RELEASE_STATE_DIR"
+    fixture_variant release-runs.json "(.[0].headSha = \"$C2\")" "$SANDBOX/runs.json"
+    export STUB_GH_RUNS_JSON="$SANDBOX/runs.json"
+    local rc=0
+    ( do_wait_release < /dev/null ) > "$SANDBOX/rel.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "a failed release run stops"
+    grep -q "Release workflow run 46932713957: failure (failed: validate)" "$SANDBOX/rel.out" || die_case "failed job not named"
+    grep -q "publish step failed" "$SANDBOX/rel.out" || die_case "failed log not printed"
+    assert_nolog "gh run rerun"
+    assert_eq "$(state_get failed_run)" 46932713957
+    rc=0; ( do_wait_release < /dev/null ) > "$SANDBOX/rel.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "the stub run stays failed"
+    assert_eq "$(grep -c 'gh run rerun 46932713957 -R deftio/xelp --failed' "$STUB_LOG")" 1 "re-run once on the next invocation"
+    grep -q "failed again after a re-run" "$SANDBOX/rel.out" || die_case "second failure not final"
+    rc=0; ( do_wait_release < /dev/null ) > /dev/null 2>&1 || rc=$?
+    assert_ne "$rc" 0
+    assert_eq "$(grep -c 'gh run rerun' "$STUB_LOG")" 1 "never re-run twice"
+    assert_nolog "git tag"
+    assert_nolog "git push"
+}
+
+# A finished, successful run with its Release: nothing to create or re-run.
+# The Release alone is not enough: the uploads run after it in release.yml.
 t_release_exists_skips() {
     load_script
     export STUB_GH_RELEASE_URL="https://github.com/deftio/xelp/releases/tag/v0.4.0"
-    do_wait_release < /dev/null || die_case "existing release must be skipped"
+    local rc=0
+    ( do_wait_release < /dev/null ) > /dev/null 2>&1 || rc=$?
+    assert_ne "$rc" 0 "a Release without a finished run is not done"
+    fixture_variant release-runs.json "(.[0].headSha = \"$C2\") | (.[0].conclusion = \"success\")" "$SANDBOX/runs.json"
+    STUB_GH_RUNS_JSON="$SANDBOX/runs.json" do_wait_release < /dev/null || die_case "finished run with its Release"
     assert_eq "$REG_GITHUB" published
     assert_nolog "gh release create"
+    assert_nolog "gh run rerun"
 }
 
 t_done_arduino_pending_ok() {
@@ -556,19 +611,24 @@ t_pr_ci_timeout_fails() {
     load_script
     PR_NUM=30
     local rc f="$SANDBOX/pr.json"
-    # green, real-shaped: passes
-    ( do_wait_pr_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || { cat "$SANDBOX/ci.out"; die_case "green PR checks"; }
+    # green, real-shaped (sdk-examples skipped by its path filter): passes and
+    # records the head commit CI tested
+    ( STUB_GH_PR_HEAD="$C2" do_wait_pr_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || { cat "$SANDBOX/ci.out"; die_case "green PR checks"; }
+    assert_eq "$(state_get ci_head)" "$C2" "tested head recorded"
+    # green but the head cannot be read: not success
+    rc=0; ( do_wait_pr_ci < /dev/null ) > /dev/null 2>&1 || rc=$?
+    assert_ne "$rc" 0 "no head commit, no record"
     # one required job still running (gh exits 8): times out, never passes
-    fixture_variant pr-checks-green.json '(.[] | select(.name == "arduino")) |= (.bucket = "pending" | .state = "IN_PROGRESS")' "$f"
+    fixture_variant pr-checks-green.json '(.[] | select(.name == "ci-ok")) |= (.bucket = "pending" | .state = "IN_PROGRESS")' "$f"
     rc=0; ( STUB_GH_PR_CHECKS_JSON="$f" STUB_GH_PR_CHECKS_RC=8 do_wait_pr_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "pending required check"
     grep -q "Timed out" "$SANDBOX/ci.out" || die_case "no timeout failure"
-    grep -q "arduino: pending" "$SANDBOX/ci.out" || die_case "pending job not named"
+    grep -q "ci-ok: pending" "$SANDBOX/ci.out" || die_case "pending job not named"
     # a required job that never started (missing): times out
-    fixture_variant pr-checks-green.json 'map(select(.name != "sdk-examples"))' "$f"
+    fixture_variant pr-checks-green.json 'map(select(.name != "ci-ok"))' "$f"
     rc=0; ( STUB_GH_PR_CHECKS_JSON="$f" do_wait_pr_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "missing required check"
-    grep -q "sdk-examples: missing" "$SANDBOX/ci.out" || die_case "missing job not named"
+    grep -q "ci-ok: missing" "$SANDBOX/ci.out" || die_case "missing job not named"
     # a failed job: fails at once, named
     fixture_variant pr-checks-green.json '(.[] | select(.name == "Analyze (c-cpp)")) |= (.bucket = "fail" | .state = "FAILURE")' "$f"
     rc=0; ( STUB_GH_PR_CHECKS_JSON="$f" STUB_GH_PR_CHECKS_RC=1 do_wait_pr_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
@@ -586,19 +646,19 @@ t_commit_ci() {
     ( do_wait_commit_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || { cat "$SANDBOX/ci.out"; die_case "green CI passes"; }
     grep -q "gh api repos/deftio/xelp/commits/$C2/check-runs?filter=latest" "$STUB_LOG" || die_case "query not sent for the pinned SHA"
     # a required job failed
-    fixture_variant check-runs-green.json '(.check_runs[] | select(.name == "arduino")).conclusion = "failure"' "$f"
+    fixture_variant check-runs-green.json '(.check_runs[] | select(.name == "arduino (avr-1.8.7)")).conclusion = "failure"' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "a failed check run fails"
-    grep -q "\[arduino\]" "$SANDBOX/ci.out" || die_case "failed job not named"
+    grep -q "\[arduino (avr-1.8.7)\]" "$SANDBOX/ci.out" || die_case "failed job not named"
     # a job outside the list failed: still a failure
     fixture_variant check-runs-green.json '.check_runs += [.check_runs[0] | .name = "extra-job" | .conclusion = "timed_out"]' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > /dev/null 2>&1 || rc=$?
     assert_ne "$rc" 0 "an unlisted failed check fails"
     # a required job skipped: fails
-    fixture_variant check-runs-green.json '(.check_runs[] | select(.name == "sdk-examples")).conclusion = "skipped"' "$f"
+    fixture_variant check-runs-green.json '(.check_runs[] | select(.name == "ci-ok")).conclusion = "skipped"' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "a skipped required check fails"
-    grep -q "sdk-examples: skipped" "$SANDBOX/ci.out" || die_case "skipped job not named"
+    grep -q "ci-ok: skipped" "$SANDBOX/ci.out" || die_case "skipped job not named"
     # a required job still running: times out
     fixture_variant check-runs-green.json '(.check_runs[] | select(.name == "Analyze (actions)")) |= (.status = "in_progress" | .conclusion = null | .completed_at = null)' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
@@ -608,7 +668,7 @@ t_commit_ci() {
     fixture_variant check-runs-green.json '.check_runs |= map(select(.name == "CodeQL")) | .total_count = 1' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > "$SANDBOX/ci.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "missing required checks"
-    grep -q "build-and-test (ubuntu-latest, gcc): missing" "$SANDBOX/ci.out" || die_case "missing job not named"
+    grep -q "ci-ok: missing" "$SANDBOX/ci.out" || die_case "missing job not named"
     # no check runs at all
     fixture_variant check-runs-green.json '.check_runs = [] | .total_count = 0' "$f"
     rc=0; ( STUB_GH_CHECKRUNS_JSON="$f" do_wait_commit_ci < /dev/null ) > /dev/null 2>&1 || rc=$?
@@ -641,6 +701,15 @@ t_required_checks_match_workflows() {
             unset IFS
         fi
     done < "$REPO/tools/release-required-checks.txt"
+    # ci-ok gates merges for all of ci.yml: it needs every other job there and
+    # runs even when one fails (if: always()), or a failure would skip it.
+    local ci="$REPO/.github/workflows/ci.yml" jobs needs
+    jobs=$(awk '/^jobs:/ { f = 1; next } f && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { sub(/^  /, ""); sub(/:.*/, ""); print }' "$ci" \
+        | grep -vx ci-ok | sort)
+    needs=$(sed -n '/^  ci-ok:/,/^  [^ ]/p' "$ci" | sed -n 's/^    needs: \[\(.*\)\]/\1/p' | tr ',' '\n' | tr -d ' ' | sort)
+    [ -n "$jobs" ] || die_case "no jobs parsed from ci.yml"
+    assert_eq "$needs" "$jobs" "ci-ok needs every ci.yml job"
+    sed -n '/^  ci-ok:/,/^  [^ ]/p' "$ci" | grep -q '^    if: always()' || die_case "ci-ok must run with if: always()"
 }
 
 # GitHub settings that would make CI fail or block: CodeQL default setup on
@@ -653,10 +722,10 @@ t_gh_settings() {
     rc=0; STUB_GH_DEFAULT_SETUP_JSON="$f" bash "$chk" deftio/xelp > "$SANDBOX/gs.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "default setup on"
     grep -q "default setup is 'configured'" "$SANDBOX/gs.out" || die_case "default setup not named"
-    fixture_variant required-status-checks.json '.contexts -= ["arduino"]' "$f"
+    fixture_variant required-status-checks.json '.contexts -= ["ci-ok"]' "$f"
     rc=0; STUB_GH_PROTECTION_JSON="$f" bash "$chk" deftio/xelp > "$SANDBOX/gs.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "required job missing from protection"
-    grep -q "^ *arduino$" "$SANDBOX/gs.out" || die_case "missing job not named"
+    grep -q "^ *ci-ok$" "$SANDBOX/gs.out" || die_case "missing job not named"
     fixture_variant required-status-checks.json '.contexts += ["build (old)"]' "$f"
     rc=0; STUB_GH_PROTECTION_JSON="$f" bash "$chk" deftio/xelp > "$SANDBOX/gs.out" 2>&1 || rc=$?
     assert_ne "$rc" 0 "protection requires an unknown check"
@@ -674,38 +743,46 @@ t_gh_settings() {
     assert_nolog "git push"
 }
 
-# Release evidence: the gate is credited (verified_sha) only with the full
-# fuzz budget, and the hardware answer is recorded either way.  A remote
-# tag no longer skips these steps (t_no_skip_paths checks the old text).
-t_release_evidence() {
+# The one prompt comes after CI: hardware done or waived, and go.  Anything
+# else aborts with nothing merged.  --yes approves and records a waiver.
+t_hardware_and_approval() {
     load_script
     STATE_DIR="$RELEASE_STATE_DIR"
-    mkdir -p tools
-    printf '#!/bin/bash\nmkdir -p build && echo "t,a,b" > build/sizes.csv\n' > tools/crossbuild.sh
-    g add tools/crossbuild.sh && g commit -q -m "crossbuild stub"
-    PINNED_SHA=$(g rev-parse HEAD)
-    WT="$SANDBOX/wt"
-    g worktree add -q --detach "$WT" "$PINNED_SHA" || die_case "worktree"
-    mkdir -p "$WT/build/linksize" && echo "c-this flash=1" > "$WT/build/linksize/report.txt"
-    local rc rec="$STATE_DIR/candidate-0.4.0.txt"
+    local rc=0
+    ( printf 'n\n' | approve_release ) > "$SANDBOX/a.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "any other answer aborts"
+    assert_eq "$(state_get hardware)" "" "nothing recorded after abort"
+    rc=0; ( approve_release < /dev/null ) > "$SANDBOX/a.out" 2>&1 || rc=$?
+    assert_ne "$rc" 0 "EOF aborts"
+    ( printf 'd\n' | { approve_release && confirm "Merge?" && confirm "Tag?"; } ) > "$SANDBOX/a.out" 2>&1 \
+        || die_case "after approval every confirm proceeds without input"
+    grep -q "Tag? -> yes (approved)" "$SANDBOX/a.out" || die_case "auto-approval not shown"
+    case "$(state_get hardware)" in done*) ;; *) die_case "hardware done not recorded" ;; esac
+    ( printf 'w\n' | approve_release ) > "$SANDBOX/a.out" 2>&1 || die_case "waiver approves"
+    case "$(state_get hardware)" in WAIVED*) ;; *) die_case "waiver not recorded" ;; esac
+    ( AUTO_YES=yes; approve_release < /dev/null ) > "$SANDBOX/a.out" 2>&1 || die_case "--yes approves without input"
+    grep -q -- "--yes: approved" "$SANDBOX/a.out" || die_case "--yes not reported"
+}
+
+# The squash merge commit is not re-tested when its tree is the PR head tree
+# CI passed; any other tree waits for CI on the pinned commit.
+t_tested_tree() {
+    load_script
+    STATE_DIR="$RELEASE_STATE_DIR"
+    g checkout -qb release-test "$C2"
+    g commit -q --allow-empty -m "PR head, same tree as the merge"
+    state_set ci_head "$(g rev-parse HEAD)"
     : > "$STUB_LOG"
-    rc=0; ( FUZZ_RELEASE_TIME=60 do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || rc=$?
-    assert_ne "$rc" 0 "short fuzz run must not credit the release"
-    assert_log "FUZZ_RELEASE_TIME=60"
-    grep -q "release_gate: NOT CREDITED" "$rec" || die_case "record does not say not credited"
-    assert_eq "$(state_get verified_sha)" "" "verified_sha after a short run"
-    rc=0; ( FUZZ_RELEASE_TIME=abc do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || rc=$?
-    assert_ne "$rc" 0 "non-numeric fuzz time"
-    ( do_verify_candidate ) > "$SANDBOX/v.out" 2>&1 || { cat "$SANDBOX/v.out"; die_case "full budget"; }
-    assert_log "FUZZ_RELEASE_TIME=1800"
-    grep -q "release_gate: credited" "$rec" || die_case "record does not say credited"
-    assert_eq "$(state_get verified_sha)" "$PINNED_SHA" "verified_sha after the full run"
-    rc=0; ( printf 'n\nn\n' | do_hardware_confirm ) > "$SANDBOX/h.out" 2>&1 || rc=$?
-    assert_ne "$rc" 0 "no hardware and no waiver aborts"
-    assert_eq "$(state_get hardware_sha)" "" "hardware_sha after abort"
-    ( printf 'n\ny\n' | do_hardware_confirm ) > "$SANDBOX/h.out" 2>&1 || die_case "waiver accepted"
-    grep -q "hardware: WAIVED by maintainer" "$rec" || die_case "waiver not recorded"
-    assert_eq "$(state_get hardware_sha)" "$PINNED_SHA" "hardware_sha after waiver"
+    do_check_tested_tree > "$SANDBOX/t.out" 2>&1 || { cat "$SANDBOX/t.out"; die_case "same tree passes"; }
+    assert_nolog "check-runs"
+    echo x > extra && g add extra && g commit -qm "different tree"
+    state_set ci_head "$(g rev-parse HEAD)"
+    do_check_tested_tree > "$SANDBOX/t.out" 2>&1 || { cat "$SANDBOX/t.out"; die_case "fallback to CI on the commit"; }
+    grep -q "differs from the tested PR head tree" "$SANDBOX/t.out" || die_case "difference not reported"
+    assert_log "commits/$C2/check-runs"
+    local rc=0
+    ( STUB_GH_CHECKRUNS=fail do_check_tested_tree < /dev/null ) > /dev/null 2>&1 || rc=$?
+    assert_ne "$rc" 0 "a different tree with no CI result never passes"
 }
 
 t_pin_release_commit() {
@@ -749,6 +826,8 @@ t_confirm_eof_aborts() {
     assert_ne "$rc" 0 "EOF must not authorize"
     rc=0; ( printf '\n' | confirm "Go?" ) > /dev/null 2>&1 || rc=$?
     assert_ne "$rc" 0 "bare Enter must not authorize"
+    rc=0; ( ask_yn "Go?" < /dev/null ) > /dev/null 2>&1 || rc=$?
+    assert_ne "$rc" 0 "ask_yn: EOF must not authorize"
     ( printf 'y\n' | confirm "Go?" ) > /dev/null 2>&1 || die_case "'y' authorizes"
 }
 
@@ -758,7 +837,7 @@ t_full_rerun_when_published() {
     mkdir -p tools src
     cp "$SCRIPT" "$REPO/tools/check_published_versions.sh" "$REPO/tools/extract_version.c" \
        "$REPO/tools/release-required-checks.txt" "$REPO/tools/gh-settings-check.sh" \
-       "$REPO/tools/release_metadata.py" tools/
+       "$REPO/tools/release_metadata.py" "$REPO/tools/release_verify.sh" tools/
     cp "$REPO"/src/*.h src/
     local v sha rc=0
     v=$(gcc tools/extract_version.c -Isrc -o "$SANDBOX/ev" && "$SANDBOX/ev" | sed -n 's/^version: "\(.*\)"/\1/p')
@@ -770,12 +849,14 @@ t_full_rerun_when_published() {
     g add -A && g commit -q -m "Release $v (#40)" && g push -q origin master
     sha=$(g rev-parse HEAD)
     g tag -a "v$v" -m "Release $v" "$sha" && g push -q origin "refs/tags/v$v"
-    printf 'pr=40\npinned_sha=%s\nverified_sha=%s\nhardware_sha=%s\n' "$sha" "$sha" "$sha" > "$RELEASE_STATE_DIR/state-$v"
+    printf 'pr=40\npinned_sha=%s\nhardware=done\n' "$sha" > "$RELEASE_STATE_DIR/state-$v"
+    fixture_variant release-runs.json "(.[1].headBranch = \"v$v\") | (.[1].headSha = \"$sha\") | [.[1]]" "$SANDBOX/runs.json"
+    export STUB_GH_RUNS_JSON="$SANDBOX/runs.json"
     export STUB_PUBLISH_VERSION="$v"
     export STUB_PIO_VERSIONS="0.3.5 $v" STUB_IDF_VERSIONS="0.3.5 $v" STUB_ARDUINO_VERSIONS="0.3.5"
     export STUB_GH_RELEASES="v0.3.5 v$v" STUB_GH_RELEASE_URL="https://github.com/deftio/xelp/releases/tag/v$v"
     : > "$STUB_LOG"
-    bash tools/make_release.sh < /dev/null > "$SANDBOX/full.out" 2>&1 || rc=$?
+    bash tools/release.sh < /dev/null > "$SANDBOX/full.out" 2>&1 || rc=$?
     [ $rc -eq 0 ] || { tail -30 "$SANDBOX/full.out"; die_case "full re-run exited $rc"; }
     grep -q "Arduino Library Mgr:   pending" "$SANDBOX/full.out" || die_case "Arduino pending not reported"
     grep -q "released: v$v on $sha" "$SANDBOX/full.out" || die_case "no final report"
@@ -790,9 +871,71 @@ t_full_rerun_when_published() {
     cat "$SANDBOX/full.out"
 }
 
+# Full script, a new release from start to published, against the gh
+# simulator (STUB_GH_SIM): one answer, after CI, and no other input.
+# The squash merge, the tag and the release run happen on the sandbox origin.
+t_full_new_release() {
+    mkdir -p tools src pages
+    cp "$SCRIPT" "$REPO/tools/check_published_versions.sh" "$REPO/tools/extract_version.c" \
+       "$REPO/tools/release-required-checks.txt" "$REPO/tools/gh-settings-check.sh" \
+       "$REPO/tools/release_metadata.py" "$REPO/tools/release_verify.sh" "$REPO/tools/update_badges.py" tools/
+    cp "$REPO"/src/*.h src/
+    # The Docker cross-build and the size-table update, as stubs that change
+    # only what the real ones change.
+    printf '#!/bin/bash\nmkdir -p build && echo "target,key,cli,full" > build/sizes.csv\n' > tools/crossbuild.sh
+    printf '#!/bin/bash\nsed -i.bak "s/sizes: old/sizes: new/" README.md && rm -f README.md.bak\n' > tools/update_sizes.sh
+    local v sha rc=0 today
+    v=$(gcc tools/extract_version.c -Isrc -o "$SANDBOX/ev" && "$SANDBOX/ev" | sed -n 's/^version: "\(.*\)"/\1/p')
+    today=$(date -u +%F)
+    printf '{\n    "version": "0.3.5"\n}\n' > library.json
+    printf 'version=0.3.5\n' > library.properties
+    printf 'version: "0.3.5"\n' > idf_component.yml
+    printf '# Changelog\n\n## [%s] - unreleased\n\n- new\n\n## [0.3.5] - 2026-08-01\n\n- old\n' "$v" > CHANGELOG.md
+    printf '<h2>v%s (unreleased)</h2>\n<h2>v0.3.5 (2026-08-01)</h2>\n' "$v" > pages/releases.html
+    printf '![v](https://img.shields.io/badge/version-0.3.5-blue.svg)\nsizes: old\n' > README.md
+    printf '<img src="https://img.shields.io/badge/version-0.3.5-blue.svg">\n' > pages/index.html
+    g add -A && g commit -q -m "Prepare $v" && g push -q origin master
+    g checkout -qb "release-$v"
+    export STUB_GH_SIM=1 STUB_PUBLISH_VERSION="$v"
+    export STUB_PIO_VERSIONS="0.3.5" STUB_IDF_VERSIONS="0.3.5" STUB_ARDUINO_VERSIONS="0.3.5"
+    export STUB_GH_RELEASES="v0.3.5"
+    : > "$STUB_LOG"
+    printf 'd\n' | bash tools/release.sh > "$SANDBOX/full.out" 2>&1 || rc=$?
+    [ $rc -eq 0 ] || { tail -40 "$SANDBOX/full.out"; die_case "new release exited $rc"; }
+    sha=$(g -C "$SANDBOX/work" rev-parse origin/master)
+    assert_eq "$(remote_tag "v$v")" "$sha" "tag on the squash-merge commit"
+    assert_eq "$(g log -1 --format=%s "$sha")" "Release $v (#41)"
+    if has_trailer=$(g log -1 --format=%B "$sha" | grep -iE 'co-authored-by|generated with'); then
+        die_case "attribution on the release commit: $has_trailer"
+    fi
+    g show "$sha:CHANGELOG.md" | grep -qxF "## [$v] - $today" || die_case "notes not dated $today"
+    g show "$sha:pages/releases.html" | grep -qxF "<h2>v$v ($today)</h2>" || die_case "release page not dated"
+    g show "$sha:library.properties" | grep -qxF "version=$v" || die_case "manifest not synced"
+    g show "$sha:README.md" | grep -q "version-$v-blue" || die_case "badge not updated"
+    g show "$sha:README.md" | grep -q "sizes: new" || die_case "size tables not updated"
+    grep -q "Tree .* of $sha is the tree of PR head" "$SANDBOX/full.out" || die_case "tested tree not confirmed"
+    grep -q "release.yml run 9.* succeeded" "$SANDBOX/full.out" || die_case "release run not seen"
+    grep -q "released: v$v on $sha" "$SANDBOX/full.out" || die_case "no final report"
+    assert_eq "$(grep -c -- '-> yes (approved)' "$SANDBOX/full.out")" 2 "merge and tag ran on the one approval"
+    # order: local CI before the push, the approval after GitHub CI and before the merge
+    local order
+    order=$(grep -n -e '\$ make validate' -e 'git push -u origin' -e 'Approve release' -e 'gh pr merge' "$SANDBOX/full.out" | cut -d: -f1 | tr '\n' ' ')
+    assert_eq "$(echo "$order" | tr ' ' '\n' | grep -c .)" 4 "each step appears once: $order"
+    [ "$(echo "$order" | tr ' ' '\n' | grep . | sort -n | tr '\n' ' ')" = "$order" ] || die_case "out of order: $order"
+    assert_log "make validate"
+    assert_log "make m0-check"
+    assert_nolog "--branch"
+    assert_nolog "make check"
+    assert_nolog "make arduino"
+    assert_nolog "fuzz"
+    assert_nolog "gh run rerun"
+    assert_nolog "check-runs"
+    cat "$SANDBOX/full.out"
+}
+
 # -----------------------------------------------------------------------
 
-echo "make_release.sh resume tests ($(basename "$BASH"), $BASH_VERSION)"
+echo "release.sh resume tests ($(basename "$BASH"), $BASH_VERSION)"
 BASE_PATH="$PATH"
 build_template || { echo "FAIL  fixture setup"; exit 1; }
 RESULTS="$ROOT/results"
@@ -820,20 +963,24 @@ run_case "preflight resume with remote tag"               t_preflight_resume_wit
 run_case "preflight: tag on wrong commit stops"           t_preflight_wrong_tag_stops
 run_case "preflight: newer published version stops"      t_preflight_newer_published_stops
 run_case "re-run after one registry published (local)"    t_rerun_after_one_registry_published_local
-run_case "re-run after one registry published (CI job)"   t_rerun_after_one_registry_published_ci
+run_case "registries: wait after release.yml, no re-run"  t_registry_waits_after_release_run
 run_case "registry query failing: unknown, not published" t_registry_query_failure_is_unknown
-run_case "release.yml failed: log + rerun --failed"       t_release_workflow_failure_offers_rerun
-run_case "GitHub Release exists: skipped"                 t_release_exists_skips
+run_case "release.yml run found by tag + commit (real)"  t_release_run_lookup
+run_case "preflight tries the run lookup on a release"   t_release_run_lookup_preflight
+run_case "release.yml failed: stop with log, re-run once" t_release_run_failed
+run_case "Release exists: done only when the run is"      t_release_exists_skips
 run_case "done: Arduino pending is not a failure"         t_done_arduino_pending_ok
 run_case "PR CI timeout fails, no continue prompt"        t_pr_ci_timeout_fails
 run_case "CI on pinned commit required"                   t_commit_ci
+run_case "merged tree is the tree CI passed"              t_tested_tree
 run_case "required checks match the workflows"            t_required_checks_match_workflows
 run_case "GitHub settings: default setup, protection"     t_gh_settings
-run_case "release gate credited only with full evidence"  t_release_evidence
+run_case "hardware answer and one approval up front"     t_hardware_and_approval
 run_case "pinned commit recorded from PR merge"           t_pin_release_commit
 run_case "pinned tree version and manifests verified"     t_verify_tree_version
 run_case "confirm needs an explicit y"                    t_confirm_eof_aborts
 run_case "full script re-run when all is published"     t_full_rerun_when_published
+run_case "full script: new release, start to published"  t_full_new_release
 
 collect_results
 

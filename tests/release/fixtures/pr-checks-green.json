@@ -7,13 +7,6 @@
     "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
   },
   {
-    "name": "build-and-test (ubuntu-latest, clang)",
-    "bucket": "pass",
-    "state": "SUCCESS",
-    "workflow": "CI",
-    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
-  },
-  {
     "name": "build-and-test (macos-latest, clang)",
     "bucket": "pass",
     "state": "SUCCESS",
@@ -21,7 +14,70 @@
     "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
   },
   {
-    "name": "arduino",
+    "name": "arduino (avr-1.8.7)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "arduino (esp32-2.0.17)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "arduino (esp32-3.3.8)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "arduino (rp2040-5.6.0)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "fuzz (parse)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "fuzz (parsekey)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "fuzz (buf2argv)",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "m0-check",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "package",
+    "bucket": "pass",
+    "state": "SUCCESS",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "changes",
     "bucket": "pass",
     "state": "SUCCESS",
     "workflow": "CI",
@@ -29,6 +85,13 @@
   },
   {
     "name": "sdk-examples",
+    "bucket": "skipping",
+    "state": "SKIPPED",
+    "workflow": "CI",
+    "link": "https://github.com/deftio/xelp/actions/runs/1/job/1"
+  },
+  {
+    "name": "ci-ok",
     "bucket": "pass",
     "state": "SUCCESS",
     "workflow": "CI",

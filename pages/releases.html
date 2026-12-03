@@ -29,6 +29,31 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
+<h2>v0.4.1 (unreleased)</h2>
+<p><strong>0.4.0, published everywhere.</strong> The library is the same as 0.4.0;
+only the version macro changed. The v0.4.0 tag was pushed, but its release
+workflow failed before publishing, so 0.4.0 reached the Arduino Library Manager
+and nowhere else. 0.4.1 brings the 0.4.0 library to GitHub Releases, PlatformIO and
+the ESP Component Registry. See the 0.4.0 notes below for the library changes.</p>
+
+<h3>Fixed and changed</h3>
+<ul>
+  <li><strong>Release workflow:</strong> it now publishes without re-running the
+      tests, after checking that the tag, version, manifests and notes agree and
+      that the commit is on master, where CI already passed.</li>
+  <li><strong>Release script:</strong> it finds the release run by tag and commit,
+      stops at once on a failed run with its log, and waits for the uploads, not
+      just the GitHub Release.</li>
+  <li><strong>CI:</strong> all jobs run in parallel in a few minutes, including
+      fuzzing on every PR and a registry pack of the library. The release
+      script (now <code>tools/release.sh</code>) runs local CI, opens the PR, waits
+      for GitHub CI and asks once; nothing is merged or published before that.</li>
+</ul>
+
+<p><strong>Credits:</strong> the diagnosis and the CI and release changes were done
+with Anthropic's Claude (Claude Code), under the maintainer's direction and
+review.</p>
+
 <h2>v0.4.0 (2026-12-02)</h2>
 <p><strong>One release for every channel.</strong> GitHub Releases, the Arduino
 Library Manager, PlatformIO and the ESP Component Registry all get 0.4.0. The
