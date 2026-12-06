@@ -5,6 +5,7 @@ Detailed documentation for the xelp embedded CLI/script interpreter library.
 ## Contents
 
 - [Tutorial](tutorial.md) -- Step-by-step introduction to xelp
+- [Using a xelp terminal](terminal.md) -- Draft 0.4.2 guide to typing, editing, history, and mode switches over serial or BLE
 - [Examples](examples.md) -- Annotated examples for various platforms
 - [API Reference](api-reference.md) -- Types, functions, macros, and return codes
 - [C++ Guide](cpp-guide.md) -- The `XelpCLI` wrapper, the `XelpArduino` layer and the `examples/cpp/` platform examples
