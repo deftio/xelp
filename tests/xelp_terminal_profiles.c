@@ -1,100 +1,189 @@
-/* Terminal conformance tests for builds that cannot run the full CLI suite. */
-#include <assert.h>
+/* Terminal conformance for every mode combination (TIO-17), including the
+   builds without CLI that cannot run the full unit suite.  Each check prints
+   "PASS TIO-xx: ..." or "FAIL TIO-xx: ..."; `make io-contract` reads the
+   logs, and the program exits nonzero on any failure. */
+#include <stdio.h>
 #include "xelp.h"
 
 typedef struct {
-    char bytes[16];
+    char bytes[32];
     int count;
 } Capture;
+
+static int failures;
+
+static void check(int ok, const char *msg)
+{
+    printf("%s %s\n", ok ? "PASS" : "FAIL", msg);
+    if (!ok) failures++;
+}
 
 static void put(XELP *x, char c)
 {
     Capture *out = (Capture *)XELP_GET_APP_PTR(*x);
-    assert(out->count < (int)sizeof(out->bytes));
-    out->bytes[out->count++] = c;
+    if (out->count < (int)sizeof(out->bytes)) out->bytes[out->count++] = c;
 }
 
-#ifdef XELP_ENABLE_KEY
-static XELPRESULT key(XELP *x, XELPKEYCODE k)
+#ifdef XELP_ENABLE_THR
+static Capture passed;
+static void thr(XELP *x, char c)
 {
-    put(x, (char)k);
-    return XELP_W_WARN;
+    (void)x;
+    if (passed.count < (int)sizeof(passed.bytes)) passed.bytes[passed.count++] = c;
 }
 #endif
 
-/* TIO-03, TIO-04, TIO-05, TIO-06, TIO-17, TIO-18 */
+#ifdef XELP_ENABLE_KEY
+static XELPKEYCODE lastKey;
+static int keyCount;
+static XELPRESULT key(XELP *x, XELPKEYCODE k)
+{
+    (void)x;
+    lastKey = k;
+    keyCount++;
+    return XELP_W_WARN;
+}
+static const XELPKeyFuncMapEntry keys[] = {
+    { &key, '1', "one" },
+    XELP_FUNC_ENTRY_LAST
+};
+#endif
+
+static void feed(XELP *x, const char *s, int n)
+{
+    int i;
+    for (i = 0; i < n; i++) XelpParseKey(x, s[i]);
+}
+#define FEED(x, lit) feed((x), (lit), (int)sizeof(lit) - 1)
+
+static void setup(XELP *x, Capture *out, const char *about)
+{
+    XelpInit(x, about);
+    out->count = 0;
+    XELP_SET_APP_PTR(*x, out);
+    XELP_SET_FN_OUT(*x, &put);
+}
+
 int main(void)
 {
     XELP x;
-    Capture out = {{0}, 0};
-    XelpInit(&x, "terminal profiles");
-    XELP_SET_APP_PTR(x, &out);
-    XELP_SET_FN_OUT(x, &put);
+    Capture out;
+
+    /* TIO-17: the starting mode is the first compiled of CLI, KEY, THR. */
+    setup(&x, &out, "terminal profiles");
+#if defined(XELP_ENABLE_CLI)
+    check(x.mCurMode == XELP_MODE_CLI, "TIO-17: starts in CLI");
+#elif defined(XELP_ENABLE_KEY)
+    check(x.mCurMode == XELP_MODE_KEY, "TIO-17: KEY-only and KEY+THR builds start in KEY");
+#else
+    check(x.mCurMode == XELP_MODE_THR, "TIO-17: THR-only build starts in THR");
+#endif
+
 #ifdef XELP_ENABLE_KEY
-    XELP_SET_FN_DEF_KEY(x, &key);
+    XELP_SET_FN_KEY(x, keys);
 #endif
 #ifdef XELP_ENABLE_THR
-    XELP_SET_FN_THR(x, &put);
+    XELP_SET_FN_THR(x, &thr);
 #endif
 
 #ifdef XELP_ENABLE_CLI
+    /* TIO-03: the Enter bytes this build accepts. */
     XelpParseKey(&x, 'a');
-    assert(out.count == 1 && out.bytes[0] == 'a');
+    check(out.count == 1 && out.bytes[0] == 'a', "TIO-01: CLI echoes a typed character");
     out.count = 0;
     XelpParseKey(&x, '\r');
 #ifdef XELP_ENTER_CR
-    assert(out.count != 0 && out.bytes[0] == '\n');
+    check(out.count != 0 && out.bytes[0] == '\n', "TIO-03: CR is Enter");
 #else
-    assert(out.count == 0);
+    check(out.count == 0, "TIO-03: CR is not Enter in an LF-only build");
 #endif
     out.count = 0;
     XelpParseKey(&x, '\n');
-#ifdef XELP_ENTER_CR
-    assert(out.count == 0);
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+    check(out.count == 0, "TIO-03: the LF after a CLI CR is the same Enter");
+#elif defined(XELP_ENTER_CR)
+    check(out.count == 0, "TIO-03: LF is not Enter in a CR-only build");
 #else
-    assert(out.count != 0 && out.bytes[0] == '\n');
+    check(out.count != 0 && out.bytes[0] == '\n', "TIO-03: LF is Enter");
 #endif
-#elif defined(XELP_ENABLE_KEY)
-    XelpParseKey(&x, 'a');
-    assert(out.count == 1 && out.bytes[0] == 'a' && XELP_R0(x) == XELP_W_WARN);
-#else
-    XelpParseKey(&x, 'a');
-    assert(out.count == 1 && out.bytes[0] == 'a' && XELP_R0(x) == XELP_S_OK);
+#if !defined(XELP_ENABLE_KEY) || !defined(XELP_ENABLE_THR)
+    /* a switch key for a compiled-out mode is an ordinary (ignored) control */
+    XelpDiscardInput(&x);
+    out.count = 0;
+    FEED(&x, "\x1b" "b\x14" "c");
+    check(x.mCurMode == XELP_MODE_CLI || x.mCurMode == XELP_MODE_KEY || x.mCurMode == XELP_MODE_THR,
+          "TIO-04: mode stays valid");
+#if !defined(XELP_ENABLE_KEY) && !defined(XELP_ENABLE_THR)
+    check(x.mCurMode == XELP_MODE_CLI && out.count == 2 && out.bytes[0] == 'b' && out.bytes[1] == 'c',
+          "TIO-17: Esc and Ctrl+T are ordinary keys when KEY and THR are compiled out");
+#endif
+#endif
+#endif
+
+#ifdef XELP_ENABLE_KEY
+    /* TIO-05: KEY dispatch, unbound keys, sequences. */
+#ifdef XELP_ENABLE_CLI
+    FEED(&x, "\x1b");               /* Esc waits; the next byte resolves it */
+#endif
+    XELP_SET_R0(x, 41);
+    keyCount = 0;
+    XelpParseKey(&x, '1');
+    check(x.mCurMode == XELP_MODE_KEY && keyCount == 1 && lastKey == '1' && XELP_R0(x) == XELP_W_WARN,
+          "TIO-05: a bound key runs its handler and r0 holds the result");
+    out.count = 0;
+    XelpParseKey(&x, '9');
+    check(XELP_R0(x) == XELP_S_NOTFOUND && out.count == 0, "TIO-05: unbound key with no default sets XELP_S_NOTFOUND");
+    XELP_SET_FN_DEF_KEY(x, &key);
+    FEED(&x, "\x1bOA");
+    check(lastKey == XELP_KEYCODE_UP, "TIO-02: SS3 Up arrives in KEY as XELP_KEYCODE_UP");
+    keyCount = 0;
+    FEED(&x, "\x1b[15~\x1b[1;5A");
+    check(keyCount == 0, "TIO-02: long CSI keys are consumed without dispatch");
+    FEED(&x, "\x1b" "q");
+    check(keyCount == 2 && lastKey == 'q' && x.mCurMode == XELP_MODE_KEY,
+          "TIO-04: Esc in KEY is an ordinary key, then q, once each");
+    FEED(&x, "\r\n");
+    check(lastKey == '\n' && keyCount == 4, "TIO-03: KEY receives CR and LF separately");
 #endif
 
 #ifdef XELP_ENABLE_THR
+    /* TIO-18: THR forwards single bytes unchanged. */
 #if defined(XELP_ENABLE_CLI) || defined(XELP_ENABLE_KEY)
     XelpParseKey(&x, XELPKEY_THR);
 #endif
-    out.count = 0;
-    XelpParseKey(&x, '\r');
-    XelpParseKey(&x, '\n');
-    assert(out.count == 2 && out.bytes[0] == '\r' && out.bytes[1] == '\n');
+    check(x.mCurMode == XELP_MODE_THR, "TIO-04: Ctrl+T reaches THR when a pass-through is set");
+    XELP_SET_R0(x, 41);
+    passed.count = 0;
+    FEED(&x, "\r\n\0\xff\x1b[A\x14");
+    check(passed.count == 5 && passed.bytes[0] == '\r' && passed.bytes[1] == '\n' && passed.bytes[2] == 0 &&
+          (unsigned char)passed.bytes[3] == 0xff && passed.bytes[4] == 0x14,
+          "TIO-18: CR, LF, NUL, 0xff and Ctrl+T forwarded, arrows consumed");
+    check(XELP_R0(x) == 41, "TIO-18: forwarding leaves r0 alone");
 #endif
-#ifdef XELP_ENABLE_KEY
-    XelpParseKey(&x, XELPKEY_KEY);
+
+    /* TIO-06: recovery.  With CLI, discard; without it, initialize again. */
+    FEED(&x, "\x1b[");
+#ifdef XELP_ENABLE_CLI
+    XelpDiscardInput(&x);
     out.count = 0;
-    XelpParseKey(&x, 'b');
-#if !defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_THR)
-    /* Esc is an ordinary key when KEY is already active. */
-    assert(out.count == 2 && (unsigned char)out.bytes[0] == XELPKEY_ESC && out.bytes[1] == 'b');
-#else
-    assert(out.count == 1 && out.bytes[0] == 'b');
-#endif
-#endif
-#ifndef XELP_ENABLE_CLI
-    XelpParseKey(&x, XELPKEY_ESC);
-    XelpParseKey(&x, '[');
-    XelpInit(&x, "fresh session");
-    out.count = 0;
-    XELP_SET_APP_PTR(x, &out);
-#ifdef XELP_ENABLE_KEY
-    XELP_SET_FN_DEF_KEY(x, &key);
-#else
-    XELP_SET_FN_THR(x, &put);
+#if defined(XELP_ENABLE_KEY) || defined(XELP_ENABLE_THR)
+    XelpParseKey(&x, XELPKEY_CLI);
 #endif
     XelpParseKey(&x, 'A');
-    assert(out.count == 1 && out.bytes[0] == 'A');
+    check(out.count == 1 && out.bytes[0] == 'A', "TIO-06: discard drops a pending sequence");
+#else
+    setup(&x, &out, "fresh session");
+#ifdef XELP_ENABLE_KEY
+    XELP_SET_FN_DEF_KEY(x, &key);
+    XelpParseKey(&x, 'A');
+    check(lastKey == 'A', "TIO-06: reinitializing starts a fresh decoder (KEY)");
+#else
+    XELP_SET_FN_THR(x, &thr);
+    passed.count = 0;
+    XelpParseKey(&x, 'A');
+    check(passed.count == 1 && passed.bytes[0] == 'A', "TIO-06: reinitializing starts a fresh decoder (THR)");
 #endif
-    return 0;
+#endif
+
+    return failures ? 1 : 0;
 }

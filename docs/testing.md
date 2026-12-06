@@ -13,8 +13,8 @@ last group, and also enforces 100% line coverage of `xelp.c`.
 | `make tests` | C unit tests (JumpBug) with gcov coverage |
 | `make tests-unsigned-char` | The unit tests rebuilt with `-funsigned-char` (see below) |
 | `make tests-profiles` | The unit tests rebuilt in each feature profile under `tests/profiles/`, plus terminal profile checks |
-| `make tests-terminal-profiles` | Every CLI/KEY/THR combination and CR-only, LF-only, and fallback Enter settings |
-| `make io-contract` | One indexed rule ID per terminal rule and a fixture reference for each ID |
+| `make tests-terminal-profiles` | Every CLI/KEY/THR combination (including the builds without CLI) and the CR-only, LF-only and default Enter settings, with labelled checks logged to `build/terminal-profiles/` |
+| `make io-contract` | Every rule in [the terminal contract](terminal.md) is indexed, and an assertion labelled with its ID ran and passed in each build that must test it (read from the test logs, so it runs last) |
 | `make tests-sanitize` | The C suite (default, unsigned char, every profile) and the C++ suite under AddressSanitizer and UndefinedBehaviorSanitizer, every report fatal |
 | `make tests-compile` | Files in `tests/compile/` that must compile, and files that must fail to compile |
 | `make tests-cpp` | The C++ wrapper with g++ and clang++, C++11 and C++17, freestanding, and against an Arduino stub |
@@ -35,6 +35,7 @@ they are not part of `validate`. `make check` runs `gh-settings`, then
 | `make sdk-examples` | The ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images |
 | `make codeql` | CodeQL with the same configuration as CI, failing on any finding |
 | `make m0-check` | Cortex-M0 in the cross-build image: `symcheck --m0`, and C and C++ apps linked with `-nostdlib` and no libgcc (fails if this checkout does not link) |
+| `make size-report` | Code and RAM on every cross-build architecture, compared with the previous release; fails if ARM Thumb FULL is over 5 KB. See [Size report](#size-report) |
 | `make check` | `gh-settings` + `validate` + `arduino` + `sdk-examples` + `m0-check` + `codeql`; run it before pushing |
 
 ### Feature profiles
@@ -44,15 +45,66 @@ directory holds an `xelp_ovr.h`, and the suite's `#ifdef`s pick the test cases
 that apply.
 
 - **append-only** - no line editing and no history (the small-target CLI)
+- **append-no-kill** - append-only, with Ctrl+U clearing turned off
+- **cli-only** - KEY and THR compiled out
+- **cr-only** - CR is the only Enter byte
+- **edit-no-history** - line editing without history
 - **err-fallback** - `XELP_ERR_FALLBACK` set to 1
 - **help-maxstr** - `XELP_HELP_MAXSTR` set to 64
 - **hist-depth3** - a history depth that is not a power of two
+- **lf-only** - LF is the only Enter byte
 - **no-help-cmd** - built-in `help` command turned off
+- **no-key** - KEY compiled out
+- **no-kill** - Ctrl+U clearing turned off (`XELPKEY_KILL` undefined)
 - **no-numout** - number output compiled out
+- **no-thr** - THR compiled out
 - **num-int** - `XELPNUM` set to `int`
 
 To add a profile, create a new directory with an `xelp_ovr.h`. `make
 tests-profiles` picks it up.
+
+Builds without CLI (KEY only, THR only, KEY and THR) cannot run the unit
+suite, which is mostly CLI tests. `tests/xelp_terminal_profiles.c` covers
+them, and every other mode combination, in `make tests-terminal-profiles`.
+
+Tests that need a mode use the suite's `T_SET_KEY`, `T_SET_DEF_KEY` and
+`T_SET_THR` setters (no-ops when the mode is compiled out) and `#ifdef`
+the assertions that need it. In the cr-only profile a small shim sends CR
+wherever a fixture types LF for Enter, so the whole suite runs there too;
+tests that check which byte is Enter call `(XelpParseKey)` to bypass it.
+
+### Terminal contract tests
+
+Each rule in [the terminal contract](terminal.md) has an ID such as
+`TIO-07`. A test that checks a rule starts its assertion message with the
+ID (`"TIO-07: Home and Delete"`) and compares output byte for byte through
+the output callback. `REQUIRED` in `tools/check_terminal_rules.py` lists
+the builds each rule must pass in. `make io-contract` reads the logs of
+the runs `make validate` just made and fails when a rule has no passing
+assertion in one of its builds, when any rule assertion failed, or when
+the contract and `REQUIRED` disagree. A comment naming a rule does not
+count. When you add a rule, add its tests and its `REQUIRED` entry in the
+same change.
+
+### Size report
+
+`make size-report` cross-compiles `xelp.c` for every architecture in
+`tools/compactbuilds-docker.sh` (Docker) in three configurations: KEY only,
+CLI (KEY, CLI, line editing, help) and FULL (every feature). For each it
+records:
+
+- **Code** - `.text` bytes of `xelp.o` at `-Os`, read-only tables included
+- **RAM** - `sizeof(XELP)`, the bytes of one console instance, found by a
+  compile-time probe so it works with every compiler
+- **Static RAM** - `.data` + `.bss` of `xelp.o`, which is 0: xelp keeps no
+  globals
+
+`tools/size_tables.py` writes `build/sizes.json` and `build/sizes.md`,
+compares FULL with the newest earlier release in `dev/sizes/`, and with
+`--check` fails if ARM Thumb FULL is over 5 KB (`--budget`,
+`--budget-target`). `tools/update_sizes.sh` puts the same table in
+README.md and `pages/index.html` and records this release's
+`dev/sizes/xelp-X.Y.Z-sizes.json`. Stack use is not measured.
 
 ### Compile tests
 

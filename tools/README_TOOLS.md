@@ -82,7 +82,13 @@ Targets compiled:
 | PowerPC | powerpc-linux-gnu-gcc |
 
 The report also writes `build/sizes.csv` (CSV with columns:
-`cpu,width,compiler,key,cli,full`).
+`cpu,width,compiler,key,cli,full,key_ram,cli_ram,full_ram,static_ram`) and
+`build/sizes-config.txt` (the buffer sizes behind the RAM columns), then
+runs `size_tables.py`. The `*_ram` columns are `sizeof(XELP)` in each
+configuration, found by a compile-time binary search that works with every
+compiler; `static_ram` is `.data` + `.bss` of `xelp.o` where GNU `size` can
+read it. `XELP_SRC_DIR=<dir>` measures another copy of `src/` (for example
+an older release checked out with `git worktree`) with these tools.
 
 Supporting files:
 
@@ -132,8 +138,17 @@ Without Docker, shows host GCC sizes only.
 
 ## Size Table Updater
 
+**`size_tables.py`** -- Turn `build/sizes.csv` into `build/sizes.json` and
+`build/sizes.md` (code and RAM per target, the change in FULL code since
+the newest earlier release in `dev/sizes/`, and the 5 KB budget line).
+`--md` and `--html` print just the table; `--check` fails if the budget
+target (default ARM Thumb) is over `--budget` (default 5120 bytes).
+`make size-report` runs the cross-build and then `--check`.
+
 **`update_sizes.sh`** -- Read `build/sizes.csv` and patch the compiled-size
-tables in `README.md` and `pages/index.html`.
+tables in `README.md` and `pages/index.html` (tables from
+`size_tables.py`), and record the release's sizes as
+`dev/sizes/xelp-X.Y.Z-sizes.json`, the next release's baseline.
 
 Tables are delimited by a pair of `<!-- Build Size Table -->` markers.
 Rows are sorted by CPU width ascending (8 → 16 → 32 → 64), then KEY size

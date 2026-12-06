@@ -671,7 +671,7 @@ flag to remove it.
 | `XELP_ENABLE_KEY` | Single keypress mode | ~200-500 bytes |
 | `XELP_ENABLE_THR` | Pass-through mode | ~50-125 bytes |
 | `XELP_ENABLE_HELP` | Built-in help (`XelpHelp` and the `help` command) | ~180-350 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv) | ~530-700 bytes + XELP_ARGVBUFSZ RAM |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv); needs CLI | ~530-700 bytes + XELP_ARGVBUFSZ RAM |
 | `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing is always in) | small |
 | `XELP_ENABLE_FULL` | Forces CLI, KEY, THR and HELP on | All combined |
 
@@ -727,6 +727,10 @@ These control the built-in help and where `XelpErr` text goes.
 | `XELPKEY_CLI` | CTRL-P | Switch to CLI mode |
 | `XELPKEY_KEY` | ESC | Switch to KEY mode |
 | `XELPKEY_THR` | CTRL-T | Switch to THR mode |
+| `XELPKEY_KILL` | CTRL-U | Clear the pending CLI line (undefine to turn off) |
+
+Use control bytes for overrides, so printable text stays available to the
+editor.
 
 ### Escape characters
 
@@ -990,7 +994,8 @@ xelp code.
 8. Using `//` comments in core source files (must use `/* */` for C89).
 9. Mixed declarations and code in core source files.
 10. Assuming `int` is a specific size (varies 16-bit to 64-bit).
-11. Using `XELP_ENABLE_HISTORY` without `XELP_ENABLE_LINE_EDIT`.
+11. Expecting history without line editing, or line editing or argv
+    without CLI. `xelpcfg.h` turns a dependent option off with its base.
 12. Forgetting the `(char*)` cast in `XELP_XB_INIT(b, (char*)args, len)`.
 13. Passing `0` to an `XELP_SET_FN_*` callback setter. It does not
     compile; use `XELP_CLR_FN_*` (in C++, `setOutput(nullptr)` etc.).
@@ -1177,7 +1182,8 @@ make validate     # everyday check: lint, unit tests (+ unsigned char, profiles)
 make check        # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
 make tests        # unit tests + gcov coverage
 make tests-cpp    # C++ wrapper: g++ and clang++, C++11/17, freestanding, Arduino stub
-make tests-profiles # unit tests rebuilt in each tests/profiles/*/xelp_ovr.h
+make tests-profiles # unit tests in each tests/profiles/*/xelp_ovr.h, plus every mode combination
+make io-contract  # every terminal rule (TIO-xx) passed in each build that must test it
 make tests-sanitize # C and C++ suites (and every profile) under ASan + UBSan
 make tests-compile  # must-build and must-fail compile tests (tests/compile/)
 make symcheck     # zero undefined symbols in standalone xelp.o
@@ -1239,7 +1245,8 @@ make validate       # lint + tests + compile/C++/profile tests + symcheck + exam
 make check          # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (before pushing)
 make tests          # unit tests + coverage
 make tests-cpp      # C++ wrapper tests
-make tests-profiles # unit tests in other feature profiles
+make tests-profiles # unit tests in other feature profiles + mode combinations
+make io-contract    # terminal rules: a passing test per rule per required build
 make tests-sanitize # unit suites under ASan + UBSan
 make m0-check      # Cortex-M0: symcheck --m0 and -nostdlib C/C++ links (Docker)
 make tests-compile  # positive and negative compile tests
@@ -1253,7 +1260,8 @@ make example        # build and run posix ncurses demo (interactive)
 make coverage       # coverage summary
 make fuzz           # libFuzzer fuzz testing
 make funcsizes      # per-function compiled sizes
-make sizes          # feature profile sizes
+make sizes          # feature profile sizes (Cortex-M0)
+make size-report    # code + RAM on every architecture vs last release (Docker)
 make version        # extract version as YAML
 make prerelease     # validate + Docker cross-compile + size table update
 make clean          # remove build artifacts (keeps pinned tool caches)
@@ -1367,17 +1375,23 @@ platform, and the C examples.
 
 ---
 
-## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.0)
+## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.2)
 
-| Configuration | .text (bytes) |
-|--------------|-------------:|
-| KEY only | 424 |
-| CLI only | 1928 |
-| CLI + line edit | 2368 |
-| CLI + line edit + help + key | 3045 |
-| + THR | 3085 |
-| + argv + number output | 3818 |
-| + history (everything on) | 4390 |
+| Configuration | .text (bytes) | 0.4.1 |
+|--------------|-------------:|------:|
+| KEY only | 484 | 424 |
+| CLI only | 2164 | 1928 |
+| CLI + line edit | 2708 | 2368 |
+| CLI + line edit + help + key | 3385 | 3045 |
+| + THR | 3429 | 3085 |
+| + argv + number output | 4166 | 3818 |
+| + history (everything on) | 4770 | 4390 |
+
+One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
+only, 160 bytes with CLI, line edit and help, and 564 bytes with everything
+on (default buffers: 64-byte line, 4 history lines, 64-byte argv scratch).
+xelp itself keeps no static variables. `make size-report` measures every
+architecture.
 
 Full size tables for 20+ architectures in [README.md](README.md).
 

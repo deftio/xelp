@@ -9,6 +9,7 @@
 # Tables are delimited by a pair of <!-- Build Size Table --> markers.
 # The script wipes everything between them and inserts fresh rows.
 # Rows are sorted by width (8→16→32→64), then KEY size ascending.
+# Also writes build/sizes.json and build/sizes.md (tools/size_tables.py).
 #
 # Usage:
 #   bash tools/update_sizes.sh                      # default: build/sizes.csv
@@ -37,43 +38,14 @@ fi
 
 echo "Reading $CSV ..."
 
-# --- Parse CSV and sort: width ascending (8→16→32→64), then KEY size ------
-# Skip header, skip FAIL rows.
+# --- Generate the tables (tools/size_tables.py owns the format) -----------
+# Rows are sorted by width (8, 16, 32, 64), then KEY code size.
 
-SORTED=$(tail -n +2 "$CSV" | grep -v "FAIL" | sort -t',' -k2 -n -k4 -n)
-
-if [ -z "$SORTED" ]; then
-    echo "Error: no valid rows in CSV (all FAIL?)."
-    exit 1
-fi
-
-ROW_COUNT=$(echo "$SORTED" | wc -l | tr -d ' ')
-echo "Found $ROW_COUNT valid targets."
-
-# --- Generate Markdown table ----------------------------------------------
-
-MD_TABLE="| CPU | Width | Compiler | KEY (bytes) | CLI (bytes) | FULL (bytes) |
-|-----|------:|----------|------------:|------------:|-------------:|"
-
-while IFS=',' read -r cpu width compiler key cli full; do
-    MD_TABLE="${MD_TABLE}
-| ${cpu} | ${width} | ${compiler} | ${key} | ${cli} | ${full} |"
-done <<< "$SORTED"
-
-# --- Generate HTML table -------------------------------------------------
-
-HTML_TABLE='<table>
-<thead><tr><th>CPU</th><th style="text-align:right">Width</th><th>Compiler</th><th style="text-align:right">KEY (bytes)</th><th style="text-align:right">CLI (bytes)</th><th style="text-align:right">FULL (bytes)</th></tr></thead>
-<tbody>'
-
-while IFS=',' read -r cpu width compiler key cli full; do
-    HTML_TABLE="${HTML_TABLE}
-<tr><td>${cpu}</td><td style=\"text-align:right\">${width}</td><td>${compiler}</td><td style=\"text-align:right\">${key}</td><td style=\"text-align:right\">${cli}</td><td style=\"text-align:right\">${full}</td></tr>"
-done <<< "$SORTED"
-
-HTML_TABLE="${HTML_TABLE}
-</tbody>
-</table>"
+MD_TABLE=$(python3 "$SCRIPT_DIR/size_tables.py" "$CSV" --md) || { echo "Error: size_tables.py failed."; exit 1; }
+HTML_TABLE=$(python3 "$SCRIPT_DIR/size_tables.py" "$CSV" --html) || { echo "Error: size_tables.py failed."; exit 1; }
+ROW_COUNT=$(($(echo "$MD_TABLE" | wc -l) - 2))
+echo "Found $ROW_COUNT targets."
+python3 "$SCRIPT_DIR/size_tables.py" "$CSV"
 
 # --- Helper: replace content between markers ------------------------------
 
@@ -133,6 +105,17 @@ echo ""
 echo "Patching size tables ..."
 patch_file "$REPO_ROOT/README.md"         "$MD_TABLE"
 patch_file "$REPO_ROOT/pages/index.html"  "$HTML_TABLE"
+
+# --- Record this release's sizes (the baseline for the next release) -------
+JSON="$(dirname "$CSV")/sizes.json"
+VER=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$JSON")
+mkdir -p "$REPO_ROOT/dev/sizes"
+if [ $DRY_RUN -eq 1 ]; then
+    echo "  DRY-RUN dev/sizes/xelp-$VER-sizes.json (would write)"
+else
+    cp "$JSON" "$REPO_ROOT/dev/sizes/xelp-$VER-sizes.json"
+    echo "  UPDATED dev/sizes/xelp-$VER-sizes.json"
+fi
 
 echo ""
 echo "Done."

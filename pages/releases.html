@@ -36,6 +36,23 @@ CRLF and cursor keys consistent across packet boundaries. Arduino consoles
 can opt in to CRLF output with <code>crlf(true)</code>. See the
 <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md">terminal contract</a>.</p>
 
+<h3>Fixed</h3>
+<ul>
+  <li><strong>KEY-only and THR-only builds</strong> with the default settings now
+  compile (argv parsing is turned off without CLI) and start in their own mode.</li>
+</ul>
+
+<h3>Tests and tooling</h3>
+<ul>
+  <li><strong>Every mode combination is tested:</strong> the unit suite runs in 15
+  profiles, and builds without CLI have their own labelled checks.</li>
+  <li><strong><code>make io-contract</code></strong> requires every terminal rule to
+  have a passing, labelled test in each build that must cover it.</li>
+  <li><strong><code>make size-report</code></strong> reports code and RAM per console
+  instance on every architecture, as JSON and Markdown, compared with the previous
+  release.</li>
+</ul>
+
 <h2>v0.4.1 (2026-12-03)</h2>
 <p><strong>0.4.0, published everywhere.</strong> The library is the same as 0.4.0;
 only the version macro changed. The v0.4.0 tag was pushed, but its release

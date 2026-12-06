@@ -37,7 +37,7 @@ BUILD_DIR=build
 INCLUDES=\
     -I$(LIB_DIR)\
 
-.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release
+.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes size-report lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release
 
 #=======================================================================
 # Default target: print available targets
@@ -59,6 +59,7 @@ help:
 	@echo "  make coverage     Tests + coverage summary"
 	@echo "  make funcsizes    Per-function compiled sizes (x86-32, ARM32)"
 	@echo "  make sizes        Feature profile compiled sizes (ARM + host)"
+	@echo "  make size-report  Every architecture: code and RAM, build/sizes.json + .md (Docker)"
 	@echo "  make version      Extract and print library version"
 	@echo "  make fuzz         Run fuzz tests (requires clang + libFuzzer)"
 	@echo "  make fuzz-release Release fuzz campaign: each harness FUZZ_RELEASE_TIME s (default 1800)"
@@ -171,7 +172,8 @@ tests-terminal-profiles:
 		} > $$dir/xelp_ovr.h; \
 		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -DXELP_CONFIG_OVERRIDE -I$$dir $(INCLUDES) \
 			$(LIB_DIR)/xelp.c $(TEST_DIR)/xelp_terminal_profiles.c -o $$dir/$$profile; \
-		$$dir/$$profile; echo "--- terminal profile $$profile: passed ---"; \
+		$$dir/$$profile > $$dir/$$profile.log || { cat $$dir/$$profile.log; echo "FAIL: terminal profile $$profile"; exit 1; }; \
+		echo "--- terminal profile $$profile: $$(grep -c '^PASS' $$dir/$$profile.log) checks passed ---"; \
 	done
 
 #-----------------------------------------------------------------------
@@ -437,6 +439,13 @@ funcsizes:
 # Feature profile compiled sizes (ARM Cortex-M0 via Docker + host GCC)
 sizes:
 	@bash dev/size_profiles.sh
+
+# Code and RAM for every cross-compiled architecture, compared with the
+# previous release in dev/sizes/.  Writes build/sizes.csv, build/sizes.json
+# and build/sizes.md, and fails if ARM Thumb FULL is over 5 KB.
+size-report:
+	@bash tools/crossbuild.sh
+	@python3 tools/size_tables.py build/sizes.csv --check
 
 #=======================================================================
 # clean -- wipe build artifacts (src/ stays clean).  Keeps the downloaded,

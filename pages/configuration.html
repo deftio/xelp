@@ -51,7 +51,7 @@ ENTER needed. Suited to debug menus and hardware test jigs.</p>
 #undef XELP_ENABLE_HELP
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Representative size: <strong>~420 bytes</strong> on ARM Thumb, <strong>~810 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~520 bytes</strong> on ARM Thumb, <strong>~1000 bytes</strong> on AVR.</p>
 
 <h3 id="cli-3-5-kb">CLI (~4-7 KB)</h3>
 
@@ -62,7 +62,7 @@ the typical interactive configuration.</p>
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_HISTORY   /* optional: keep it for UP/DOWN recall (~550 bytes) */
 </code></pre>
-<p>Representative size: <strong>~3800 bytes</strong> on ARM Thumb, <strong>~6650 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~4300 bytes</strong> on ARM Thumb, <strong>~7250 bytes</strong> on AVR.</p>
 
 <h3 id="full-3-5-kb">Full (~4.5-8 KB)</h3>
 
@@ -70,7 +70,7 @@ the typical interactive configuration.</p>
 keystrokes to another peripheral (a modem, radio module, or debug port),
 plus history, argv parsing and number output. These are the defaults, so
 no <code>xelp_ovr.h</code> is needed.</p>
-<p>Representative size: <strong>~4400 bytes</strong> on ARM Thumb, <strong>~7700 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~5000 bytes</strong> on ARM Thumb, <strong>~8400 bytes</strong> on AVR.</p>
 <p>Every flag is independent, so you can mix and match. See the
 <a href="https://github.com/deftio/xelp/blob/master/docs/build-profiles.md">Build Profiles &amp; Configuration Guide</a> for full details.</p>
 
@@ -87,7 +87,7 @@ no <code>xelp_ovr.h</code> is needed.</p>
 <tr><td><code>XELP_ENABLE_THR</code></td><td>Pass-through mode (redirect keys to another peripheral)</td><td>~50--125 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_HELP</code></td><td>Built-in help: <code>XelpHelp()</code> and the <code>help</code> command</td><td>~180--350 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_HISTORY</code></td><td>Command history (UP/DOWN arrow recall). Requires <code>XELP_ENABLE_CLI</code> + <code>XELP_ENABLE_LINE_EDIT</code>.</td><td>~550 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_ARGV</code></td><td>Structured argc/argv parsing (<code>XelpBuf2Argv</code>, <code>XelpArgvNum</code>, <code>XelpArgvStr</code>, <code>XELP_PARSE_ARGV</code>). Adds a scratch buffer per instance. Needed by the C++ <code>cmd&lt;&amp;fn&gt;</code> adapters.</td><td>~530--700 bytes + <code>XELP_ARGVBUFSZ</code> RAM</td></tr>
+<tr><td><code>XELP_ENABLE_ARGV</code></td><td>Structured argc/argv parsing (<code>XelpBuf2Argv</code>, <code>XelpArgvNum</code>, <code>XelpArgvStr</code>, <code>XELP_PARSE_ARGV</code>). Adds a scratch buffer per instance. Needed by the C++ <code>cmd&lt;&amp;fn&gt;</code> adapters. Requires <code>XELP_ENABLE_CLI</code> (turned off without it).</td><td>~530--700 bytes + <code>XELP_ARGVBUFSZ</code> RAM</td></tr>
 <tr><td><code>XELP_ENABLE_NUMOUT</code></td><td>Integer output: <code>XelpOutNum</code>, <code>XelpOutUNum</code>, and C++ <code>print(int)</code> / <code>printNum</code>. Number parsing is always compiled in.</td><td>small (division-free)</td></tr>
 <tr><td><code>XELP_ENABLE_FULL</code></td><td>Forces KEY, CLI, THR, and HELP on. It does not turn anything else off.</td><td>Core modes combined</td></tr>
 </tbody>
@@ -96,6 +96,10 @@ no <code>xelp_ovr.h</code> is needed.</p>
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
+<p>An option whose base is off is turned off with it: line editing and argv
+without CLI, history without line editing. Any mix of CLI, KEY and THR
+builds cleanly and starts in the first compiled of CLI, KEY, THR.
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#build-options">Building with modes on or off</a></p>
 
 <h2 id="command-tables">Command Tables</h2>
 

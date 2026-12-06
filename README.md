@@ -13,7 +13,7 @@
 A tiny extensible command interpreter with scripting support for embedded systems. 
 Add an interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
 from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
-under 3-5 KB fully featured on 32-bit targets (larger on 8/16-bit).
+about 5 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
 
 Xelp is instance based so it's possible to run distinct copies on different ports. Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
@@ -297,36 +297,39 @@ See [tools/release.md](tools/release.md).
 
 ## Compiled Sizes
 
-Compiled `.text` section sizes with `-Os`. Three configurations: KEY
+Compiled `.text` section sizes with `-Os`, and RAM for one console
+instance (`sizeof(XELP)`, default buffers). Three configurations: KEY
 (single-key dispatch only), CLI (typical interactive use), FULL (all
-features including history, argv, and THR). Even the largest full build
-is under 12 KB.
+features including history, argv, and THR). xelp keeps no static
+variables, so RAM grows only with the instances you create. The largest
+builds are on 8-bit compilers without stack-relative addressing (8051).
+`make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
-| CPU | Width | Compiler | KEY (bytes) | CLI (bytes) | FULL (bytes) |
-|-----|------:|----------|------------:|------------:|-------------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 812 | 5289 | 7485 |
-| AVR (ATmega328P) | 8 | avr-gcc | 814 | 5447 | 7681 |
-| Z80 | 8 | SDCC | 1516 | 9080 | 12855 |
-| 6502 | 8 | cc65 | 1613 | 8626 | 12644 |
-| 6800 (HC08) | 8 | SDCC | 1726 | 10774 | 14842 |
-| MCS-51 (8051) | 8 | SDCC | 2050 | 12401 | 17296 |
-| MSP430 | 16 | msp430-gcc | 588 | 4534 | 6278 |
-| 68HC11 | 16 | m68hc11-gcc | 1612 | 8284 | 12605 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 444 | 3187 | 4562 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 466 | 3189 | 4578 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 533 | 3576 | 5075 |
-| m68k | 32 | m68k-linux-gnu-gcc | 566 | 4043 | 5654 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 580 | 3710 | 5330 |
-| ARM32 | 32 | arm-none-eabi-gcc | 840 | 4817 | 6746 |
-| x86-32 | 32 | GCC | 903 | 5878 | 7895 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1056 | 6208 | 8408 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1284 | 7261 | 9746 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 574 | 4224 | 5992 |
-| x86-64 | 64 | GCC | 890 | 6150 | 8360 |
-| x86-64 | 64 | Clang | 899 | 6671 | 9419 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1120 | 7088 | 9784 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1132 | 6593 | 8910 |
+| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.1 | KEY RAM | CLI RAM | FULL RAM |
+|-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
+| AVR (ATtiny85) | 8 | avr-gcc | 1002 | 5877 | 8133 | +648 | 33 | 113 | 507 |
+| AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6061 | 8359 | +678 | 33 | 113 | 507 |
+| Z80 | 8 | SDCC | 1752 | 10036 | 13442 | +587 | 33 | 113 | 507 |
+| 6502 | 8 | cc65 | 1806 | 9296 | 13295 | +651 | 33 | 113 | 507 |
+| 6800 (HC08) | 8 | SDCC | 2041 | 11625 | 15713 | +871 | 33 | 113 | 507 |
+| MCS-51 (8051) | 8 | SDCC | 2244 | 13159 | 17820 | +524 | 37 | 122 | 516 |
+| MSP430 | 16 | msp430-gcc | 774 | 5136 | 6890 | +612 | 34 | 114 | 508 |
+| 68HC11 | 16 | m68hc11-gcc | 1802 | 9238 | 13465 | +860 | 43 | 123 | 525 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 524 | 3529 | 4962 | +384 | 64 | 160 | 564 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3531 | 4926 | +364 | 64 | 160 | 564 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 649 | 3988 | 5491 | +416 | 64 | 160 | 564 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4146 | 5772 | +442 | 64 | 160 | 564 |
+| m68k | 32 | m68k-linux-gnu-gcc | 702 | 4529 | 6232 | +578 | 60 | 154 | 558 |
+| ARM32 | 32 | arm-none-eabi-gcc | 924 | 5357 | 7310 | +564 | 64 | 160 | 564 |
+| x86-32 | 32 | GCC | 1010 | 6466 | 8568 | +673 | 64 | 160 | 564 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1184 | 6736 | 8984 | +576 | 64 | 160 | 564 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1384 | 7825 | 10354 | +608 | 64 | 160 | 564 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4660 | 6458 | +466 | 104 | 232 | 640 |
+| x86-64 | 64 | GCC | 1024 | 6791 | 9100 | +740 | 104 | 232 | 640 |
+| x86-64 | 64 | Clang | 1045 | 7031 | 9739 | +320 | 104 | 232 | 640 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7696 | 10472 | +688 | 104 | 232 | 640 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7185 | 9506 | +596 | 104 | 232 | 640 |
 <!-- Build Size Table -->
 
 x86-64 GCC row is measured directly; others from cross-compilation via

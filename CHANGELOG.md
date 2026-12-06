@@ -18,7 +18,39 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 - A CLI CR claims its paired LF even when the command switches modes. KEY and THR receive independent CR and LF bytes. A command that leaves CLI gets no trailing CLI prompt (TIO-03, TIO-04, TIO-05, TIO-12, TIO-18).
 - `XelpArduino::crlf(true)` normalizes normal output to CRLF at the bound stream. Conversion is opt-in and preserves existing CRLF across split writes (TIO-14, #28).
 
+- Ctrl+U (`XELPKEY_KILL`, new in `xelpcfg.h`) clears the pending line in both CLI builds without running anything. Undefine it to turn the key off (TIO-16).
+- `XelpDiscardInput` also drops a history draft saved by Up, along with the mask mark (TIO-06, TIO-10, TIO-11).
+- `XelpArduino::begin()` no longer installs its own Backspace eraser. The core's `\b \b` fallback sends the same bytes (TIO-09).
+
 See the [terminal contract](docs/terminal.md) for exact byte transcripts, the recovery rules, and porting examples.
+
+### Fixed
+- **KEY-only and THR-only builds with the default settings did not compile in 0.4.1.** Argv parsing stayed on without CLI and called the CLI number parser. `xelpcfg.h` now turns `XELP_ENABLE_ARGV` off without CLI, as it already did for line editing and history (TIO-17).
+- **`docs/api-reference.md` and its page still said 0.4.1.**
+
+### Tests and tooling
+- **Every mode combination is tested.** The unit suite now builds and runs in 15 profiles, including CLI only, no KEY, no THR, line editing without history, Ctrl+U off (with and without line editing), CR-only and LF-only Enter. Builds without CLI run `tests/xelp_terminal_profiles.c`, which now has labelled checks for KEY only, THR only and KEY plus THR.
+- **Terminal conformance tests.** New tests compare output byte for byte for the Enter transcript in each echo setting, the editing walkthrough in both editors, history order and drafts, mode switching, KEY and THR dispatch, escape sequences, the error channel, and two consoles fed alternately.
+- **`make io-contract` checks results, not names.** It reads the test logs and requires every rule in the terminal contract to have a passing assertion, labelled with its ID, in each build that must test it. Before, a comment naming the rule was enough.
+- **Size report with RAM.** `make size-report` cross-compiles every architecture and writes `build/sizes.json` and `build/sizes.md`: code for KEY, CLI and FULL, RAM per console instance (`sizeof(XELP)`), static RAM (zero), and the change in FULL code since the previous release (`dev/sizes/`). It fails if ARM Thumb FULL is over 5 KB. The README and site tables gain the RAM columns.
+
+### Size notes
+Measured against 0.4.1 on every cross-build target (`.text` bytes, `-Os`; RAM is `sizeof(XELP)` with default buffers, the same in both releases). The full table is in `build/sizes.md` after `make size-report`.
+
+| Target | KEY | CLI | FULL | RAM KEY / CLI / FULL |
+|---|---|---|---|---|
+| ARM Thumb | 466 -> 524 | 3189 -> 3529 | 4578 -> 4962 | 64 / 160 / 564 |
+| Xtensa LX7 (ESP32-S3) | 444 -> 541 | 3187 -> 3531 | 4562 -> 4926 | 64 / 160 / 564 |
+| RISC-V (rv32) | 580 -> 668 | 3710 -> 4146 | 5330 -> 5772 | 64 / 160 / 564 |
+| AVR (ATmega328P) | 814 -> 1004 | 5447 -> 6061 | 7681 -> 8359 | 33 / 113 / 507 |
+| MSP430 | 588 -> 774 | 4534 -> 5136 | 6278 -> 6890 | 34 / 114 / 508 |
+
+- **ARM Thumb FULL grows 8%** (+384 bytes), more than the 5% planned. The growth is the new behavior: the merged editor with Ctrl+U and the mask mark, SS3 and long-CSI decoding, the Home and End aliases, and the CR LF and prompt rules. Each was measured; compacting the decoder saved 16 bytes.
+- **Under 5 KB on ARM Thumb and ESP32-S3 with everything on.** Other 32-bit ISAs were over 5 KB in 0.4.1 too (RISC-V rv32 5330, ESP8266 5075, ARM32 6746); the budget is enforced on ARM Thumb, the reference target.
+- **RAM is unchanged** with CLI: the mask mark uses a spare bit of an existing field. KEY-only instances are 1 byte smaller on 8- and 16-bit targets (the CR LF flag now exists only with CLI). xelp has no static variables.
+
+### Credits
+- The review, design, implementation and tests of this release were done with substantial help from Anthropic's Claude (Claude Code), under the maintainer's direction and review. The terminal contract (`docs/terminal.md`) was written by the maintainer with Claude's edits.
 
 ## [0.4.1] - 2026-12-03
 

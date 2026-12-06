@@ -151,46 +151,41 @@ static void _xelp_memmove(char *dst, const char *src, int n) {
  */
 static int _xelpKeyAccum(XELP *ths, char byte, int *reprocess) {
     unsigned char ub = (unsigned char)byte;
+    XELPKEYCODE k = ths->mKeyAccum;
     int state = ths->mKeyLen;
     ths->mKeyLen = 0;
 
-    if (state == 1) {
+    if (state == 1) {                           /* ESC seen */
         if (ub == '[' || ub == 'O') {
-            ths->mKeyAccum |= (XELPKEYCODE)ub << 8;
+            ths->mKeyAccum = k | ((XELPKEYCODE)ub << 8);
             ths->mKeyLen = 2;
             return 0;
         }
-        *reprocess = 1;
+        *reprocess = 1;                         /* bare ESC, then this byte */
         return 1;
     }
-    if (state == 2 && ths->mKeyAccum == 0x4F1BUL) {
-        switch (ub) {
-        case 'A': case 'B': case 'C': case 'D': case 'H': case 'F':
+    if (state == 2 && k == 0x4F1BUL) {          /* SS3: one printable suffix */
+        if ((ub >= 'A' && ub <= 'D') || ub == 'H' || ub == 'F') {
             ths->mKeyAccum = 0x5B1BUL | ((XELPKEYCODE)ub << 16);
             return 1;
-        default:
-            if (ub >= 0x20 && ub <= 0x7E) return 0;
-            break;
         }
-    } else if (state >= 2) {
-        if (ub >= 0x40 && ub <= 0x7E) {
-            if (state == 4) return 0;
-            ths->mKeyAccum |= (XELPKEYCODE)ub << (state * 8);
+        if (ub >= 0x20 && ub <= 0x7E) return 0;
+    } else if (state >= 2) {                    /* CSI */
+        if (ub >= 0x40 && ub <= 0x7E) {         /* final byte */
+            if (state == 4) return 0;           /* too long: consumed */
+            ths->mKeyAccum = k | ((XELPKEYCODE)ub << (state == 2 ? 16 : 24));
             return 1;
         }
-        if (ub >= 0x20 && ub <= 0x3F) {
-            if (state == 2) ths->mKeyAccum |= (XELPKEYCODE)ub << 16;
+        if (ub >= 0x20 && ub <= 0x3F) {         /* parameter or intermediate */
+            if (state == 2) ths->mKeyAccum = k | ((XELPKEYCODE)ub << 16);
             ths->mKeyLen = (char)(state == 2 ? 3 : 4);
             return 0;
         }
     }
-
-    ths->mKeyAccum = ub;
-    if (ub == XELPKEY_ESC) {
-        ths->mKeyLen = 1;
-        return 0;
-    }
-    return 1;
+    ths->mKeyAccum = ub;                        /* a fresh key */
+    if (ub != XELPKEY_ESC) return 1;
+    ths->mKeyLen = 1;
+    return 0;
 }
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)

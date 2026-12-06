@@ -52,8 +52,8 @@ Each mode can be compiled in or out on its own, and every combination behaves ac
 | Option | Turns on | Notes |
 | --- | --- | --- |
 | `XELP_ENABLE_CLI` | CLI mode | the line, Enter, the prompt |
-| `XELP_ENABLE_LINE_EDIT` | cursor keys, insert, Delete | requires CLI. Turn it off for append-only CLI. |
-| `XELP_ENABLE_HISTORY` | Up and Down recall | needs line editing |
+| `XELP_ENABLE_LINE_EDIT` | cursor keys, insert, Delete | requires CLI; turned off without it. Turn it off for append-only CLI. |
+| `XELP_ENABLE_HISTORY` | Up and Down recall | needs line editing; turned off without it |
 | `XELP_ENABLE_HELP` | the built-in `help` command and `XelpHelp` | lists CLI and KEY tables |
 | `XELP_ENABLE_KEY` | KEY mode | single-key commands |
 | `XELP_ENABLE_THR` | THR mode | pass-through to a peripheral |
@@ -61,7 +61,8 @@ Each mode can be compiled in or out on its own, and every combination behaves ac
 * **Any combination compiles** - CLI, KEY and THR in any mix, with at least one of them on, builds cleanly with no warnings at the project's lint settings.
 * **Starting mode** — In 0.4.2, `XelpInit()` (or the wrapper's initialization) selects the first compiled mode in the order CLI, KEY, THR. For a KEY-only device, initialize the instance, bind its key table or default handler, and feed the first real key. It is already in KEY. A THR-only device starts in THR and forwards input once its pass-through callback is bound.
 * **A mode that is compiled out** - its switch key is an ordinary key, handled by the current mode.
-* **Tested in every combination** - each rule's tests run in every build that contains the mode the rule covers, not only in the default build.
+* **Dependent options** - `xelpcfg.h` turns off `XELP_ENABLE_LINE_EDIT` and `XELP_ENABLE_ARGV` when CLI is off, and `XELP_ENABLE_HISTORY` when line editing is off, so an override that removes a base option still builds.
+* **Tested in every combination** - each rule's tests run in every build that contains the mode the rule covers, not only in the default build. `make io-contract` fails if a rule has no passing test in one of those builds.
 
 ## Modes (CLI, KEY, and THR)
 
@@ -403,8 +404,8 @@ These rules are for the port code that feeds xelp.
 This page is the public reference for terminal behavior. The [implementation plan](../dev/0.4.2-notes/xelp-0.4.2-plan.md) tracks the work to bring 0.4.2 into conformance.
 
 * **Stable IDs** - a rule's ID never changes and is never reused. A rule that is dropped stays here, marked with the version that retired it.
-* **Tests by ID** — Every active rule maps to a test or build fixture. Verify the applicable profiles and public wrapper entry points, using exact input and output bytes, callback order, and `r0` where relevant. Check transport chunking at ingress and line-ending conversion at the sink.
-* **Change the page and the code together** - a pull request that changes terminal behaviour updates this page in the same change. CHANGELOG.md lists the change under "Behaviour change" with the rule ID.
+* **Tests by ID** — Every active rule maps to a test or build fixture. Test assertions start with the rule ID, and `REQUIRED` in `tools/check_terminal_rules.py` names the builds each rule must pass in. Verify the applicable profiles and public wrapper entry points, using exact input and output bytes, callback order, and `r0` where relevant. Check transport chunking at ingress and line-ending conversion at the sink.
+* **Change the page and the code together** - a pull request that changes terminal behavior updates this page in the same change. CHANGELOG.md lists the change under "Behavior changes" with the rule ID.
 * **One copy** - other docs link here instead of restating these rules.
 
 ## Rule index
