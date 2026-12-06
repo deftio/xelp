@@ -100,7 +100,8 @@ single loop or task.</p>
 
 <h2>Optional: backspace handler</h2>
 
-<p>If using CLI mode, provide a destructive backspace handler:</p>
+<p>Both CLI builds erase a visible tail cell with <code>\b \b</code> by default.
+Install a callback if your display needs a different operation.</p>
 
 <pre><code>void handle_bksp(XELP *ths) {
     uart_putc(ths, '\b');
@@ -111,10 +112,9 @@ single loop or task.</p>
 XELP_SET_FN_BKSP(myXelp, &amp;handle_bksp);
 </code></pre>
 
-<p>In append-only builds (no <code>XELP_ENABLE_LINE_EDIT</code>), both BS
-(0x08) and DEL (0x7F) act as backspace. DEL is what most terminals send for
-the Backspace key. The backspace callback is not called while output is
-muted.</p>
+<p>BS and DEL both erase backward. Echo-off and mute suppress the callback.
+The line editor redraws mid-line changes itself. See the
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md">terminal contract</a>.</p>
 
 <h2>Optional: other callbacks</h2>
 

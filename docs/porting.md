@@ -67,9 +67,32 @@ or task.
 - **Several instances** - different instances are independent, so each can
   have its own owner.
 
+## Optional: CRLF Output
+
+Use this output callback when a terminal needs CR LF. Keep its previous-byte
+state in the port context and initialize it to zero when binding the port or
+starting a new session. Attach the context with `XELP_SET_APP_PTR` after
+`XelpInit`. `uart_putc` is the byte writer from the example above.
+
+```c
+typedef struct { int previous_cr; } Port;
+
+void terminal_putc(XELP *ths, char c) {
+    Port *port = (Port *)XELP_GET_APP_PTR(*ths);
+    if (c == '\n' && !port->previous_cr) uart_putc(ths, '\r');
+    uart_putc(ths, c);
+    port->previous_cr = (c == '\r');
+}
+```
+
+A bare LF sends `\r\n`. An existing CR LF stays `\r\n` even if written in
+separate calls. Two consecutive LFs send `\r\n\r\n`. Backspace bytes
+`\b \b` pass through unchanged. [Line-ending contract](terminal.md#line-endings)
+
 ## Optional: Backspace Handler
 
-If using CLI mode, provide a destructive backspace handler:
+Both CLI builds erase a visible tail cell with `\b \b` by default. Install
+a backspace callback for a display that needs a different erase operation.
 
 ```c
 void handle_bksp(XELP *ths) {
@@ -81,9 +104,8 @@ void handle_bksp(XELP *ths) {
 XELP_SET_FN_BKSP(myXelp, &handle_bksp);
 ```
 
-In append-only builds (no `XELP_ENABLE_LINE_EDIT`), both BS (0x08) and DEL
-(0x7F) act as backspace. DEL is what most terminals send for the Backspace
-key. The backspace callback is not called while output is muted.
+BS and DEL both erase backward. Echo-off and mute suppress the callback.
+The line editor handles mid-line redraw itself. [Terminal erase rules](terminal.md#cli-typing-and-editing-a-line)
 
 ## Optional: Command History
 

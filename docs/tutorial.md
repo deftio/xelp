@@ -524,21 +524,11 @@ CLI mode.
 
 ## 12. Line editing
 
-When `XELP_ENABLE_LINE_EDIT` is defined (it is by default), the CLI
-prompt supports cursor movement and mid-line editing:
-
-- **Left/Right arrow** -- move cursor within the line
-- **Home/End** -- jump to beginning/end of line
-- **Delete** -- delete character at cursor
-- **Insert** -- insert characters at cursor position (shift model)
-
-Multi-byte key sequences (arrow keys, Home/End, Delete) are automatically
-recognized by xelp's key accumulator. No terminal configuration needed
-beyond standard VT100/ANSI support.
-
-Without `XELP_ENABLE_LINE_EDIT`, CLI uses append-only input with
-backspace via the `mpfBksp` callback. Both BS (0x08) and DEL (0x7F), which
-most terminals send for the Backspace key, erase the last character.
+In the default editor, move Left or Right and type to insert at the cursor.
+Home and End move to the line's edges. Backspace erases before the cursor
+and Delete erases at the cursor. Ctrl+U clears the line. The
+[terminal guide](terminal.md#cli-typing-and-editing-a-line) shows an editing
+session and the corresponding append-only behavior.
 
 ## 12a. Command history
 

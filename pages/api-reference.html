@@ -699,9 +699,8 @@ or batch mode. The error callback is not muted.</p>
 
 <h3 id="echo-control-mechochar">Echo Control (<code>mEchoChar</code>)</h3>
 
-<p>Controls how printable characters are echoed during interactive input.
-Does <strong>not</strong> affect <code>XelpOut</code> calls from commands, ENTER newline echo,
-cursor movement, or prompt output.</p>
+<p>Controls the editor's echo, cursor movement, and erase output. Command
+output, submission LF, and the prompt use the ordinary output gate.</p>
 <table>
 <thead><tr><th>Macro</th><th>Description</th></tr></thead>
 <tbody>
@@ -717,14 +716,7 @@ cursor movement, or prompt output.</p>
 
 <h3 id="password-entry-example">Password Entry Example</h3>
 
-<pre><code>XELPRESULT cmd_pass(XELP *ths, const char *args, int len) {
-    XELP_SET_ECHO(*ths, '*');       /* mask input */
-    /* ... user types password, sees ****** ... */
-    /* on ENTER, read buffer, then: */
-    XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore */
-    return XELP_S_OK;
-}
-</code></pre>
+<p>See the <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#echo-mask-and-mute">masked input example</a> for the complete input lifecycle.</p>
 
 <h2 id="c-wrapper-xelpcli-xelpclih">C++ Wrapper: <code>XelpCLI</code> (XelpCLI.h)</h2>
 
@@ -876,6 +868,7 @@ consoles.</p>
 <tr><td><code>void begin(const char* about, Stream&amp; s)</code></td><td>Initialize or fully reset, and bind a stream for input and output. Attach <code>setAppPtr()</code> after it.</td></tr>
 <tr><td><code>void poll()</code></td><td>Read everything the stream has and feed it to the console</td></tr>
 <tr><td><code>void errOutput(Stream&amp; s)</code></td><td>Send <code>err()</code> / <code>XelpErr</code> text to a separate stream</td></tr>
+<tr><td><code>crlf(bool)</code>, <code>crlfEnabled()</code></td><td>Set or read normal-output CRLF conversion. <code>begin()</code> resets it to off.</td></tr>
 <tr><td><code>size_t write(uint8_t)</code></td><td>Every <code>Print</code> overload ends here, through the console's output path (mute applies)</td></tr>
 <tr><td><code>static XelpArduino* from(XELP* x)</code></td><td>The adapter behind <code>x</code>, or <code>nullptr</code> for a plain <code>XelpCLI</code></td></tr>
 <tr><td><code>commands</code>, <code>keys</code>, <code>onUnknown</code>, <code>setAppPtr</code>, <code>appPtr</code>, <code>parseKey</code>, <code>run</code>, <code>discardInput</code>, <code>help</code>, <code>echo</code>, <code>outputEnable</code>, <code>err</code>, <code>printNum</code>, <code>printUNum</code>, <code>argNum</code>, <code>argStr</code>, <code>argIs</code>, <code>r0()</code>..<code>r3()</code></td><td>Forward to the portable console</td></tr>

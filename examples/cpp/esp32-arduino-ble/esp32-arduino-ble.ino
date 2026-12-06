@@ -202,6 +202,7 @@ void setup()
     pinMode(LED_BUILTIN, OUTPUT);
 #endif
     setupConsole(usb, Serial, gUsbCtx);
+    usb.crlf(true);                              /* raw USB terminal needs CR LF */
     setupConsole(ble, gBleOut, gBleCtx);
 
     NimBLEDevice::init("xelp-ble");              /* PORT: advertised name */

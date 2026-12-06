@@ -896,7 +896,7 @@ XELPRESULT test_XelpParseKey() {
                 return XELP_E_ERR;
             }
         }
-        r = XelpParseKey(&x,XELPKEY_BKSP);
+        r = XelpParseKey(&x,XELPKEY_BS);
         r = XelpParseKey(&x,XELPKEY_ENTER);
         if (JB_ASSERT(r!= XELP_S_OK, "XelpParseKey -- sending keys w bskp test")){
             return XELP_E_ERR;
@@ -911,7 +911,7 @@ XELPRESULT test_XelpParseKey() {
         dummyVoid0(0);
         r = XelpParseKey(&x,XELPKEY_CLI);
         r = XelpParseKey(&x,'a');
-        r = XelpParseKey(&x,XELPKEY_BKSP);
+        r = XelpParseKey(&x,XELPKEY_BS);
         r = XelpParseKey(&x,XELPKEY_ENTER);
         if (JB_ASSERT( (r!= XELP_S_OK) || (gBool != 1), "XelpParseKey --  bskp callback test")){
             return XELP_E_ERR;
@@ -920,7 +920,7 @@ XELPRESULT test_XelpParseKey() {
         /* with line editing, mpfBksp is not called; library handles visual feedback */
         r = XelpParseKey(&x,XELPKEY_CLI);
         r = XelpParseKey(&x,'a');
-        r = XelpParseKey(&x,XELPKEY_BKSP);
+        r = XelpParseKey(&x,XELPKEY_BS);
         r = XelpParseKey(&x,XELPKEY_ENTER);
         if (JB_ASSERT(r!= XELP_S_OK, "XelpParseKey --  bskp line edit test")){
             return XELP_E_ERR;
@@ -1016,7 +1016,7 @@ XELPRESULT test_XelpParseKey() {
         XELP_CLR_FN_BKSP(x);
         r = XelpParseKey(&x,XELPKEY_CLI);
         /* buffer is now at start, backspace should be no-op */
-        r = XelpParseKey(&x,XELPKEY_BKSP);
+        r = XelpParseKey(&x,XELPKEY_BS);
         if (JB_ASSERT(r != XELP_S_OK, "XelpParseKey bksp at start"))
             return XELP_E_ERR;
     }
@@ -1732,7 +1732,7 @@ XELPRESULT test_buffer_boundaries() {
         XELP_SET_FN_OUT(x,dummyOut);
 
         for (i = 0; i < 10; i++)
-            XelpParseKey(&x,XELPKEY_BKSP);
+            XelpParseKey(&x,XELPKEY_BS);
         if (JB_ASSERT(x.mCmdXB.p < x.mCmdXB.s, "bnd bksp at empty no underflow"))
             return XELP_E_ERR;
         if (JB_ASSERT(XELP_XB_POS(x.mCmdXB) != 0, "bnd bksp stays at 0"))
@@ -1751,7 +1751,7 @@ XELPRESULT test_buffer_boundaries() {
         if (JB_ASSERT(XELP_XB_POS(x.mCmdXB) != 3, "bnd type 3 chars"))
             return XELP_E_ERR;
         for (i = 0; i < 10; i++)
-            XelpParseKey(&x,XELPKEY_BKSP);
+            XelpParseKey(&x,XELPKEY_BS);
         if (JB_ASSERT(XELP_XB_POS(x.mCmdXB) != 0, "bnd bksp to empty"))
             return XELP_E_ERR;
         XelpParseKey(&x,'a');
@@ -2043,7 +2043,7 @@ XELPRESULT test_stress_malformed() {
         XelpParseKey(&x,'x');
         XelpParseKey(&x,'y');
         for (i = 0; i < 20; i++) {
-            XelpParseKey(&x,XELPKEY_BKSP);
+            XelpParseKey(&x,XELPKEY_BS);
         }
         r = XelpParseKey(&x,XELPKEY_ENTER);
         if (JB_ASSERT(r != XELP_S_OK, "stress backspace underflow"))
@@ -2714,7 +2714,7 @@ XELPRESULT test_CLILineEdit_Backspace() {
     feedString(&x, "hello");
     feedKeycode(&x, XELP_KEYCODE_LEFT);
     feedKeycode(&x, XELP_KEYCODE_LEFT);
-    XelpParseKey(&x, XELPKEY_BKSP);
+    XelpParseKey(&x, XELPKEY_BS);
 
     getCmdBuf(&x, buf, sizeof(buf));
     if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "helo"), "line edit backspace"))
@@ -2725,7 +2725,7 @@ XELPRESULT test_CLILineEdit_Backspace() {
 
 /* ====================================================================
  test_CLIBackspaceBS() -- comprehensive tests for 0x08 (ASCII BS)
- Verifies that 0x08 works identically to XELPKEY_BKSP (0x07) in all contexts.
+ Tests ASCII BS and the distinction between Backspace and BEL.
  */
 XELPRESULT test_CLIBackspaceBS() {
     XELP x;
@@ -2793,7 +2793,7 @@ XELPRESULT test_CLIBackspaceBS() {
             return XELP_E_ERR;
     }
 
-    /* --- 5. 0x08 and 0x07 produce identical results --- */
+    /* --- 5. BS and DEL both erase backward --- */
     {
         XELP x1, x2;
         char buf1[64], buf2[64];
@@ -2807,7 +2807,7 @@ XELPRESULT test_CLIBackspaceBS() {
 
         feedString(&x1, "test");
         feedKeycode(&x1, XELP_KEYCODE_LEFT);
-        XelpParseKey(&x1, XELPKEY_BKSP);
+        XelpParseKey(&x1, XELPKEY_DEL);
 
         feedString(&x2, "test");
         feedKeycode(&x2, XELP_KEYCODE_LEFT);
@@ -2817,7 +2817,7 @@ XELPRESULT test_CLIBackspaceBS() {
         getCmdBuf(&x2, buf2, sizeof(buf2));
 
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf1, XelpStrLen(buf1), buf2),
-                      "BS 0x08 == BKSP 0x07"))
+                      "BS 0x08 and DEL 0x7f both erase backward"))
             return XELP_E_ERR;
     }
 
@@ -2904,13 +2904,13 @@ XELPRESULT test_CLIBackspaceBS() {
         XELP_SET_FN_OUT(x,dummyOut);
 
         feedString(&x, "abcdef");
-        XelpParseKey(&x, XELPKEY_BKSP); /* 0x07: remove 'f' */
-        XelpParseKey(&x, XELPKEY_BS);   /* 0x08: remove 'e' */
-        XelpParseKey(&x, XELPKEY_BKSP); /* 0x07: remove 'd' */
+        XelpParseKey(&x, XELPKEY_BKSP); /* BEL is ignored */
+        XelpParseKey(&x, XELPKEY_BS);   /* remove 'f' */
+        XelpParseKey(&x, XELPKEY_BKSP); /* BEL is ignored */
 
         getCmdBuf(&x, buf, sizeof(buf));
-        if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "abc"),
-                      "BS mixed 0x07 0x08"))
+        if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "abcde"),
+                      "BEL is ignored, BS erases"))
             return XELP_E_ERR;
     }
 
@@ -3058,16 +3058,12 @@ XELPRESULT test_AccumOverflow() {
     XELP_SET_FN_CLI(x,gMyCLICommands);
     XELP_SET_FN_OUT(x,dummyOut);
 
-    /* ESC [ <digit> <digit> — 4 bytes, digit at pos 3 isn't a terminator
-       so overflow guard fires at mKeyLen==4 and flushes */
-    XelpParseKey(&x, 0x1B);  /* ESC */
-    XelpParseKey(&x, '[');   /* CSI start */
-    XelpParseKey(&x, '1');   /* intermediate — not a letter or ~ */
-    XelpParseKey(&x, '5');   /* 4th byte, still intermediate → overflow flush */
-    /* should not crash, accumulator should be idle */
-    if (JB_ASSERT(x.mKeyLen != 0, "accum overflow resets"))
+    /* Oversized CSI stays pending until its final byte, then drops as a unit. */
+    feedString(&x, "\033[15;5");
+    if (JB_ASSERT(x.mKeyLen == 0, "long CSI stays pending"))
         return XELP_E_ERR;
-    if (JB_ASSERT(XELP_XB_POS(x.mCmdXB) != 0, "accum overflow no buf corruption"))
+    feedString(&x, "~");
+    if (JB_ASSERT(x.mKeyLen != 0 || XELP_XB_POS(x.mCmdXB) != 0, "long CSI drains without typing"))
         return XELP_E_ERR;
 
     return XELP_S_OK;
@@ -3131,7 +3127,7 @@ XELPRESULT test_CLIMalformedKeys() {
     feedKeycode(&x, XELP_KEYCODE_LEFT);
     feedKeycode(&x, XELP_KEYCODE_RIGHT);
     feedKeycode(&x, XELP_KEYCODE_KDEL);
-    XelpParseKey(&x, XELPKEY_BKSP);
+    XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_ENTER);
     if (JB_ASSERT(XELP_XB_POS(x.mCmdXB) != 0, "malformed overflow reset"))
         return XELP_E_ERR;
@@ -3149,7 +3145,7 @@ XELPRESULT test_CLIMalformedKeys() {
 
     /* 7. KDEL and BKSP at empty buffer — must not underflow */
     feedKeycode(&x, XELP_KEYCODE_KDEL);
-    XelpParseKey(&x, XELPKEY_BKSP);
+    XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_DEL);
     if (JB_ASSERT(x.mCmdXB.p < x.mCmdXB.s, "malformed no underflow"))
         return XELP_E_ERR;
@@ -3173,9 +3169,9 @@ XELPRESULT test_CLIMalformedKeys() {
     XelpParseKey(&x, 0x1B);
     XelpParseKey(&x, '[');
     XelpParseKey(&x, '1');
-    XelpParseKey(&x, ';');   /* intermediate, causes overflow at byte 4 */
-    /* accumulator should have flushed */
-    XelpParseKey(&x, '2');   /* this is a new single char now */
+    XelpParseKey(&x, ';');   /* second intermediate: drain an oversized CSI */
+    XelpParseKey(&x, '2');
+    XelpParseKey(&x, '~');   /* final byte is part of the sequence */
     XelpParseKey(&x, XELPKEY_ENTER);
 
     return XELP_S_OK;
@@ -3310,9 +3306,9 @@ XELPRESULT test_MultiInstance() {
         XelpParseKey(&a, 'b');
         XelpParseKey(&a, 'a');
         XelpParseKey(&a, 'z');
-        XelpParseKey(&a, XELPKEY_BKSP);
-        XelpParseKey(&a, XELPKEY_BKSP);
-        XelpParseKey(&a, XELPKEY_BKSP);
+        XelpParseKey(&a, XELPKEY_BS);
+        XelpParseKey(&a, XELPKEY_BS);
+        XelpParseKey(&a, XELPKEY_BS);
 
         /* B types "bar" + enter while A's buffer is being edited */
         XelpParseKey(&b, 'b');
@@ -3659,7 +3655,7 @@ XELPRESULT test_CursorWithEcho() {
         feedString(&x, "hello");
         feedKeycode(&x, XELP_KEYCODE_LEFT);
         feedKeycode(&x, XELP_KEYCODE_LEFT);
-        XelpParseKey(&x, XELPKEY_BKSP);
+        XelpParseKey(&x, XELPKEY_BS);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "helo"),
@@ -3784,22 +3780,22 @@ XELPRESULT test_CursorWithEcho() {
         XELP_SET_ECHO(x, '*');
         feedString(&x, "CD");                 /* masked echo: "**" */
         XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
-        feedString(&x, "EF");                 /* normal echo: "EF" */
+        feedString(&x, "EF");                 /* hidden until the line ends */
         gDummyBufOut(0, 0);
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ABCDEF"),
                       "Mid-stream echo switch buffer"))
             return XELP_E_ERR;
-        /* output should be "AB**EF" */
+        /* output should be "AB**" */
         if (JB_ASSERT(gDummyBuf[0] != 'A' || gDummyBuf[1] != 'B',
                       "Mid-stream normal part"))
             return XELP_E_ERR;
         if (JB_ASSERT(gDummyBuf[2] != '*' || gDummyBuf[3] != '*',
                       "Mid-stream masked part"))
             return XELP_E_ERR;
-        if (JB_ASSERT(gDummyBuf[4] != 'E' || gDummyBuf[5] != 'F',
-                      "Mid-stream restored part"))
+        if (JB_ASSERT(gDummyBuf[4] != 0,
+                      "Early restore keeps the pending line hidden"))
             return XELP_E_ERR;
     }
 
@@ -3847,7 +3843,7 @@ XELPRESULT test_CursorWithEcho() {
 
         feedString(&x, "ab");
         feedKeycode(&x, XELP_KEYCODE_HOME);
-        XelpParseKey(&x, XELPKEY_BKSP);      /* at start, no-op */
+        XelpParseKey(&x, XELPKEY_BS);      /* at start, no-op */
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "ab"),
@@ -4622,7 +4618,7 @@ XELPRESULT test_HistoryWithEditing() {
 
         feedString(&x, "abcd"); XelpParseKey(&x, XELPKEY_ENTER);
         feedKeycode(&x, XELP_KEYCODE_UP);
-        XelpParseKey(&x, XELPKEY_BKSP); /* delete last char 'd' */
+        XelpParseKey(&x, XELPKEY_BS); /* delete last char 'd' */
 
         getCmdBuf(&x, buf, sizeof(buf));
         if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "abc"),
@@ -4735,38 +4731,37 @@ XELPRESULT test_HistoryDuplicates() {
 }
 
 /* ====================================================================
- test_HistoryAndEcho() -- ~3 cases for history interaction with echo/output
+ TIO-10, TIO-11: history interaction with echo and output settings.
  */
 XELPRESULT test_HistoryAndEcho() {
     char buf[64];
 
-    /* 1. Echo mask '*': recall works, output shows masked chars */
+    /* A masked line stays out of both history buffers, even after early restore. */
     {
         XELP x;
-        XelpInit(&x,"HEC1");
-        XELP_SET_FN_CLI(x,gMyCLICommands);
-        XELP_SET_FN_OUT(x,gDummyBufOut);
+        XelpInit(&x, "HEC1");
+        XELP_SET_FN_CLI(x, gMyCLICommands);
+        XELP_SET_FN_OUT(x, gDummyBufOut);
+        feedString(&x, "old\n");
         XELP_SET_ECHO(x, '*');
-
         feedString(&x, "secret");
-        XelpParseKey(&x, XELPKEY_ENTER);
-
         resetDummyBuf();
         feedKeycode(&x, XELP_KEYCODE_UP);
-        gDummyBufOut(0, 0);
-
+        feedKeycode(&x, XELP_KEYCODE_DOWN);
+        XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
+        feedKeycode(&x, XELP_KEYCODE_UP);
+        feedKeycode(&x, XELP_KEYCODE_END);
         getCmdBuf(&x, buf, sizeof(buf));
-        if (JB_ASSERT(XELP_S_OK != XelpStrEq(buf, XelpStrLen(buf), "secret"),
-                      "Echo mask: buffer has real text"))
+        if (JB_ASSERT(XELP_XB_POS(gDummyXelpBuf) != 0 || x.mHistBrowse != -1 ||
+                      XelpStrEq(buf, XelpStrLen(buf), "secret") != XELP_S_OK,
+                      "masked draft stays in place and silent"))
             return XELP_E_ERR;
-        /* output should contain '*' chars, not real text */
-        {
-            int i, stars = 0;
-            for (i = 0; i < XelpStrLen(gDummyBuf); i++)
-                if (gDummyBuf[i] == '*') stars++;
-            if (JB_ASSERT(stars < 6, "Echo mask: output has stars"))
-                return XELP_E_ERR;
-        }
+        XelpParseKey(&x, XELPKEY_ENTER);
+        feedKeycode(&x, XELP_KEYCODE_UP);
+        getCmdBuf(&x, buf, sizeof(buf));
+        if (JB_ASSERT(XelpStrEq(buf, XelpStrLen(buf), "old") != XELP_S_OK,
+                      "masked submission stays out of history"))
+            return XELP_E_ERR;
     }
 
     /* 2. Output disabled: history still saves and recalls */
@@ -5932,6 +5927,7 @@ XELPRESULT test_CallbackInstance(void) {
     return XELP_S_OK;
 }
 
+/* TIO-13: error callback and normal-output fallback. */
 XELPRESULT test_XelpErr(void) {
     XELP x;
     TPort out;
@@ -5970,8 +5966,8 @@ XELPRESULT test_XelpErr(void) {
     return XELP_S_OK;
 }
 
-#if defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_LINE_EDIT)
-/* Append-only CLI: backspace callback gets the instance and respects mute. */
+#ifdef XELP_ENABLE_CLI
+/* TIO-08, TIO-09: tail Backspace shares its output gate in both editors. */
 XELPRESULT test_BackspaceMute(void) {
     XELP x;
     XelpInit(&x, "bk");
@@ -5986,6 +5982,11 @@ XELPRESULT test_BackspaceMute(void) {
     XelpParseKey(&x, XELPKEY_BS);
     T_EXPECT(gCbBkspCount == 1, "muted backspace makes no callback");
     T_EXPECT(x.mCmdXB.p == x.mCmdXB.s, "muted backspace still edits the buffer");
+    XELP_SET_OUT_ENABLE(x, 1);
+    XELP_SET_ECHO(x, XELP_ECHO_OFF);
+    XelpParseKey(&x, 'c');
+    XelpParseKey(&x, XELPKEY_DEL);
+    T_EXPECT(gCbBkspCount == 1 && x.mCmdXB.p == x.mCmdXB.s, "echo-off erases silently");
     return XELP_S_OK;
 }
 #endif
@@ -6399,6 +6400,119 @@ XELPRESULT test_DiscardInput(void) {
     return XELP_S_OK;
 }
 
+/* TIO-01, TIO-02, TIO-07, TIO-08, TIO-09, TIO-11, TIO-16, TIO-19 */
+static XELPRESULT test_TerminalEditor(void) {
+    XELP x;
+    TPort out;
+    int i;
+    XelpInit(&x, "terminal");
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_R0(x, 41);
+    tport_clear(&out);
+    t2_type(&x, "gox\t\a");
+    XelpParseKey(&x, 0);
+    XelpParseKey(&x, (char)0xFF);
+    XelpParseKey(&x, XELPKEY_BS);
+    T_EXPECT(out.n == 6 && tport_has(&out, "gox\b \b"), "TIO-09: exact tail erase bytes");
+    T_EXPECT(XELP_XB_POS(x.mCmdXB) == 2, "TIO-01: rejected bytes take no space");
+
+#ifdef XELPKEY_KILL
+    tport_clear(&out);
+    t2_type(&x, "\033[123;45");
+    XelpParseKey(&x, XELPKEY_KILL);
+#ifdef XELP_ENABLE_LINE_EDIT
+    T_EXPECT(out.n == 6 && tport_has(&out, "\b\b  \b\b"), "TIO-16: clear edited line at its tail");
+#else
+    T_EXPECT(out.n == 6 && tport_has(&out, "\b \b\b \b"), "TIO-16: clear append-only line cell by cell");
+#endif
+    XelpParseKey(&x, XELPKEY_KILL);
+    T_EXPECT(out.n == 6 && XELP_R0(x) == 41 && XELP_XB_POS(x.mCmdXB) == 0,
+             "TIO-16: empty clear is silent and preserves status");
+    for (i = 0; i < XELP_CMDBUFSZ; ++i) XelpParseKey(&x, 'x');
+    XelpParseKey(&x, XELPKEY_KILL);
+    tport_clear(&out);
+    XelpParseKey(&x, XELPKEY_ENTER);
+    T_EXPECT(XELP_R0(x) == 41, "TIO-19: Ctrl+U resets overflow");
+#else
+    (void)i;
+    XelpDiscardInput(&x);
+#endif
+
+    XELP_SET_ECHO(x, '*');
+    tport_clear(&out);
+    t2_type(&x, "abc");
+    T_EXPECT(out.n == 3 && tport_has(&out, "***"), "TIO-08: masked echo");
+#ifdef XELP_ENABLE_LINE_EDIT
+    tport_clear(&out);
+    t2_type(&x, "\033[D\033OC");
+    T_EXPECT(out.n == 2 && tport_has(&out, "\b*"), "TIO-08: masked Right, using SS3");
+    tport_clear(&out);
+    t2_type(&x, "\033[1~\033[4~\033[7~\033[8~");
+    T_EXPECT(out.n == 12 && tport_has(&out, "\b\b\b***\b\b\b***"), "TIO-02: numeric Home and End aliases");
+    tport_clear(&out);
+    t2_type(&x, "\033[Dx\033[3~");
+    T_EXPECT(out.n == 8 && tport_has(&out, "\b** \b\b \b"), "TIO-08: masked insert and forward erase");
+#endif
+    /* A printable unknown SS3 key vanishes. An invalid suffix is reconsidered. */
+    tport_clear(&out);
+    t2_type(&x, "\033OP\033O\t");
+    T_EXPECT(out.n == 0, "TIO-02: unknown SS3 and invalid continuation");
+    XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
+    XelpParseKey(&x, 'z');
+    XelpParseKey(&x, XELPKEY_BS);
+    T_EXPECT(out.n == 0, "TIO-11: early restore is silent in either editor");
+    XelpDiscardInput(&x);
+    XelpParseKey(&x, 'y');
+    T_EXPECT(out.n == 1 && out.buf[0] == 'y', "TIO-06: discard clears the mask mark");
+    return XELP_S_OK;
+}
+
+#if defined(XELP_ENABLE_KEY) && defined(XELP_ENABLE_THR) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+static TPort tio_passed;
+static void tio_pass(XELP *x, char byte) { (void)x; tport_put(&tio_passed, byte); }
+static XELPRESULT tio_bridge(XELP *x, const char *line, int len) {
+    (void)line;
+    (void)len;
+    XelpOut(x, "bridge on\n", 0);
+    XelpParseKey(x, XELPKEY_THR);
+    return XELP_W_WARN;
+}
+static XELPRESULT tio_key(XELP *x, XELPKEYCODE key) {
+    tport_out(x, (char)key);
+    return XELP_S_OK;
+}
+
+/* TIO-03, TIO-04, TIO-05, TIO-12, TIO-18 */
+static XELPRESULT test_TerminalBridge(void) {
+    static const XELPCLIFuncMapEntry commands[] = {
+        { &tio_bridge, "bridge", "enter THR" }, XELP_FUNC_ENTRY_LAST
+    };
+    XELP x;
+    TPort out;
+    XelpInit(&x, "terminal");
+    tport_clear(&out);
+    tport_clear(&tio_passed);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_FN_THR(x, &tio_pass);
+    XELP_SET_FN_DEF_KEY(x, &tio_key);
+    XELP_SET_FN_CLI(x, commands);
+    t2_type(&x, "bridge\r");
+    T_EXPECT(out.n == 17 && tport_has(&out, "bridge\nbridge on\n"), "TIO-12: no prompt after entering THR");
+    t2_type(&x, "\nAT\r\n");
+    XelpParseKey(&x, XELPKEY_THR);
+    T_EXPECT(tio_passed.n == 5 && tport_has(&tio_passed, "AT\r\n\x14"), "TIO-03: only the CLI CR claims LF");
+    T_EXPECT(XELP_R0(x) == XELP_W_WARN, "TIO-18: forwarding preserves the command result");
+    tport_clear(&out);
+    t2_type(&x, "\033\r\n");
+    T_EXPECT(out.n == 2 && tport_has(&out, "\r\n"), "TIO-05: Esc resolves first and KEY gets both bytes");
+    XelpParseKey(&x, XELPKEY_CLI);
+    T_EXPECT(out.n == 2 && XELP_R0(x) == XELP_S_OK, "TIO-04: return to CLI is silent and preserves r0");
+    return XELP_S_OK;
+}
+#endif
+
 #if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
 /* Ring wrap for any depth (the hist-depth3 profile runs this at depth 3). */
 XELPRESULT test_HistoryWrapAnyDepth(void) {
@@ -6666,7 +6780,7 @@ int run_tests() {
     JumpBug_RunUnit(test_EchoControl,"EchoControl");
     JumpBug_RunUnit(test_CallbackInstance,"CallbackInstance");
     JumpBug_RunUnit(test_XelpErr,"XelpErr");
-#if defined(XELP_ENABLE_CLI) && !defined(XELP_ENABLE_LINE_EDIT)
+#ifdef XELP_ENABLE_CLI
     JumpBug_RunUnit(test_BackspaceMute,"BackspaceMute");
 #endif
     JumpBug_RunUnit(test_NumParse,"NumParse");
@@ -6682,6 +6796,10 @@ int run_tests() {
     JumpBug_RunUnit(test_XelpCopy,"XelpCopy");
     JumpBug_RunUnit(test_DiscardInput,"DiscardInput");
     JumpBug_RunUnit(test_OverlongLine,"OverlongLine");
+    JumpBug_RunUnit(test_TerminalEditor,"TIO terminal editor");
+#if defined(XELP_ENABLE_KEY) && defined(XELP_ENABLE_THR) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+    JumpBug_RunUnit(test_TerminalBridge,"TIO mode handoff");
+#endif
 #ifdef XELP_ENABLE_KEY
     JumpBug_RunUnit(test_CtrlPWithoutTable,"CtrlPWithoutTable");
 #endif

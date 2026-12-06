@@ -68,7 +68,7 @@ raw command spans, `r0` status, and the separation of portable `XelpCLI` and
 | Switching from code | Feed the configured `XELPKEY_*` key to `XelpParseKey`; no new setter (TIO-04). A command that leaves CLI gets no trailing prompt, and its CR LF stays paired (TIO-12, TIO-03). | Uses the existing path and availability rules. |
 | KEY and THR rules | TIO-05 covers KEY only and TIO-18 covers THR, each with its own tests. | Both are first-class modes. |
 | Full line | The full-line rule has its own ID, TIO-19, separate from the editing keys (TIO-07). | One ID per rule, so each has its own tests. |
-| Recovery in builds without CLI | `XelpDiscardInput` stays CLI-only. A KEY-only or THR-only port recovers by initializing the instance and reinstalling its callbacks, tables and context (TIO-06). | No new API or size in the smallest builds. |
+| Recovery in builds without CLI | `XelpDiscardInput` stays CLI-only. A KEY-only or THR-only port recovers by initializing the instance and reinstalling its callbacks, tables and context (TIO-06). | Uses the existing initialization API for both modes. |
 | Status and `r0` | `XelpParseKey` returns `XELP_S_OK` for every byte; results are in `r0` (TIO-06). Mode switches and THR forwarding leave `r0` alone (TIO-04, TIO-18). A line with no command leaves `r0` unchanged (TIO-12). | Matches 0.4.1; now written down. |
 | Calls from a command handler | Only the mode-key `XelpParseKey` call is supported inside a handler. Ordinary input, discard, copy and initialization happen between input calls (TIO-15). | Keeps the re-entrant surface to one tested case. |
 | Type-ahead | The port queues bytes that arrive while the owner is busy, including while a command runs. A dropped byte is stream loss, not CLI overflow (TIO-06, TIO-19). | A burst over BLE or a paste stays a transport concern. |
@@ -126,18 +126,6 @@ Keep `XELP_ENTER_*` receive-only and leave the existing help strings and core
 output on LF. This gives an Arduino terminal example a one-call opt-in after
 `begin()` and keeps core state unrelated to the transport's output policy.
 
-## Size budget
-
-xelp's size is part of its contract. The 0.4.0 Cortex-M0 Thumb `-Os` sizes are the baseline: KEY only 424 bytes, CLI only 1928, everything on 4390. 0.4.2 fixes behaviour; it should not grow the library noticeably.
-
-* **Budget** - at most about 5% (roughly 220 bytes) on the full build, and no growth in the KEY-only build beyond the starting-mode fix.
-* **Each change states its cost** - every item in the closure map records its measured byte cost per profile from `make sizes` in the PR.
-* **Cost goes behind the flag that needs it** - Ctrl+U lives under `XELP_ENABLE_CLI` (it is in both CLI builds), the starting-mode logic compiles only into builds without CLI, the CR LF pairing state only into builds with CLI, and CRLF output lives in `XelpArduino` with no core cost.
-* **Reuse before adding** - Ctrl+U reuses the tail-erase helper in the append-only build and the existing replace-line path with line editing.
-* **A size gate** - add a check that compares each profile against the recorded table and fails on growth past the budget, so later releases keep the limit too.
-
-Rough estimates before measuring, full build: mask mark and history fixes 20 to 40 bytes, CSI, SS3 and numeric Home/End decoding 55 to 85, prompt and LF handling on a mode switch about 20, Ctrl+U 40 to 60, the shared tail-erase helper about 10 to 20 net, dropping `0x07` saves a few. That totals roughly 150 to 230 bytes, close to the budget, so measure after each work package rather than at the end. THR sequence forwarding is not adopted, and no redraw call is added.
-
 ## Issue and finding closure map
 
 | Issue or finding | Resolution and proof |
@@ -160,21 +148,13 @@ Rough estimates before measuring, full build: mask mark and history fixes 20 to 
 | `0x07` (BEL) accepted as Backspace | TIO-01 and TIO-09. Remove `0x07` from both editing paths; keep or deprecate the `XELPKEY_BKSP` name without the Backspace meaning. Test that `0x07` is ignored in CLI in both profiles. CHANGELOG "Behaviour change" line naming TIO-09. |
 | Stale release run lookup comment | Update the comment in `tools/release.sh` near `RELEASE_RUN_JQ` to describe workflow event, tag name, and pinned SHA matching. Leave the working lookup logic as-is. |
 
-## Open spec questions
+## Decisions from the final contract review
 
-The last review of `docs/terminal.md` settled discard without CLI, handler
-calls, type-ahead, the `XelpParseKey` return value, `r0` after a switch and
-the full-line ID. These remain. Each one changes what users see or what a
-port must do.
-
-* **A mask that outlives its line** - in the TIO-11 example only `unlock` restores normal echo. If the masked line is a typo or another command, the mask stays on for every following line, and an application default handler may print the secret. Proposed: either a one-line mask that clears itself when the line ends, or a rule (and example code) that the default handler also restores echo.
-* **Backspace callback and Ctrl+U** - TIO-09 says the callback "is reserved for tail Backspace", but TIO-16 uses it for every cell Ctrl+U erases in the append-only build, and not at all with line editing, even when the cursor is at the end. Reword TIO-09 to "tail erase: Backspace at the end of the line, and Ctrl+U in the append-only build", and say that line-editing Ctrl+U uses `\b` and spaces.
-* **Feature flags that need another flag** - TIO-17 says line editing requires CLI and history needs line editing, but not what happens when they are set without it. Proposed: a compile-time `#error`, so a wrong configuration never builds silently.
-* **Output while a line is being typed** - TIO-04 covers return from another mode, but not a log line the application prints mid-line. State that xelp does not redraw, and give the recommended pattern (newline, message, application reprints prompt, or discard).
-* **Mode keys and `XELPKEY_KILL` set to printable characters** - the `xelpcfg.h` comment suggests `#define XELPKEY_CLI ('c')`. A mode key always wins, so `c` could never be typed. State that these keys should be control bytes, and fix the comment.
-* **Help output format** - name, Tab, help text, LF, and how multi-byte KEY names print. Help output is checked byte for byte, so its format is part of the contract.
-* **Settings changed inside a handler** - TIO-15 lists what must wait until after a handler. The `login` example changes echo inside one. Say that output, echo, mute and table changes are allowed during a handler.
-* **A "Since" column** - in the rule index, the version each rule took effect, changed or was retired.
+* The application owns the configured mask. A typo leaves it active for retry. The successful or canceled entry path restores echo, and unknown-command feedback during secret entry stays generic.
+* The tail-erase callback covers tail Backspace in both editors and each cell cleared by append-only Ctrl+U. Line-editing Ctrl+U uses its editor's erase sequence.
+* Keep automatic disabling of dependent features. With CLI off, disable ARGV too, since its argument helpers use the CLI number parser.
+* Output, echo, mute, and table changes are allowed during handlers. Mid-line logs follow the application's display policy.
+* Keep the existing help format and the current rule index. Record changed terminal behavior with rule IDs in the changelog.
 
 ## Implementation and verification sequence
 
@@ -213,9 +193,9 @@ helper used by both builds. Drop the Arduino-installed private eraser once
 the ordinary core fallback provides the same bytes. Keep the public hook.
 Use the same printable predicate in both CLI branches. Track the mask mark
 with the line state and audit every reset, history save/restore, and copy
-site. A flag is sufficient. Let code review and size results determine
-which existing storage can carry it safely. Keep display policy changes
-inside CLI and retain silent `XelpDiscardInput`.
+site. Keep display policy changes inside CLI and retain silent
+`XelpDiscardInput`. For Ctrl+U, share tail erasure in append-only builds and
+the editor's erase logic in line-editing builds.
 
 Run the targeted C tests, `make tests-profiles` and the C++ wrapper tests.
 Use callback counts as well as byte comparisons. Update old tests that
@@ -249,7 +229,7 @@ policy. Describe the adapter option as an alternative at the same boundary.
 
 | Check | Coverage and pass condition |
 | --- | --- |
-| **C baseline and profiles** | Use length-aware capture and exact bytes. Editing with history, editing without history, append-only, and the mode profiles from TIO-17 (`key-only`, `thr-only`, `no-cli`, `no-key`, `no-thr`). Exercise public calls, size bounds, normal/mask/off/mute, erase hook and fallback, start/end of line, insert/delete, recalled and discarded drafts, CR/LF variants, and status. Add small receive-flag variants for CR-only and LF-only. In the test fixture with prompt `> `, `gox`, BS, ENTER and a `go` handler printing `ok\n` yields `gox\b \b\nok\n> ` with normal echo. With echo off it yields `\nok\n> `. Muted it dispatches `go` with an empty normal-output capture. |
+| **C baseline and profiles** | Use length-aware capture and exact bytes. Editing with history, editing without history, append-only, and the mode profiles from TIO-17 (`key-only`, `thr-only`, `no-cli`, `no-key`, `no-thr`). Exercise public calls, line-buffer limits, normal/mask/off/mute, erase hook and fallback, start/end of line, insert/delete, recalled and discarded drafts, CR/LF variants, and status. Add small receive-flag variants for CR-only and LF-only. In the test fixture with prompt `> `, `gox`, BS, ENTER and a `go` handler printing `ok\n` yields `gox\b \b\nok\n> ` with normal echo. With echo off it yields `\nok\n> `. Muted it dispatches `go` with an empty normal-output capture. |
 | **Keys and modes** | Real octets for all documented CSI/SS3 keys, legacy KEY codes, bare ESC followed by a printable key in the resulting mode, double ESC, unsupported long CSI, truncated or malformed prefixes, and known recovery events. Mode changes produce empty core output and exactly one callback. CR and LF in KEY or THR both reach their handlers. CLI CRLF submits once even if the mode changes at the submission boundary. |
 | **Privacy and history** | Start from an ordinary history entry, accept masked characters, traverse Right/End, insert and delete, then submit or discard. Assert input reaches the intended handler and only expected masks and control bytes were rendered. Try Up/Down before and after restoring normal, including restoring before ENTER, with both history buffers accounted for. Keep silent echo-off recall, mute-only history, duplicate suppression, and unsigned-char history coverage. |
 | **C++ wrappers and sinks** | Public API transcripts through `XelpCLI` and `XelpArduino`, including an append-only smoke case. Out of the box, core LF and `Print` CRLF keep their existing bytes. With `crlf(true)`, help, ENTER, and both printing routes produce single CRLF endings on the chosen stream. Split CRLF between producers, repeat LF, preserve standalone CR and binary bytes in raw mode, and check begin, copy, mute, and the independent error stream. |
@@ -258,7 +238,9 @@ policy. Describe the adapter option as an alternative at the same boundary.
 
 Keep the existing `make validate`, parallel PR checks, Arduino and SDK
 builds, and Cortex-M0 freestanding check in the release path. Record object
-sizes and per-instance size deltas on the existing compact and full profiles.
+sizes and per-instance size deltas for the existing compact and full profiles
+as release information. Judge acceptance by the terminal contract and the
+existing build and verification checks.
 Use the existing short fuzz jobs on PRs. Run a longer `parsekey` campaign on
 the final candidate tree because this patch changes the input decoder. Keep
 that campaign in the existing manual fuzz path, with its duration and tree

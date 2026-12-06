@@ -142,7 +142,7 @@ tests-unsigned-char:
 # that apply.  No coverage instrumentation (the main `tests` run owns that).
 PROFILE_DIRS=$(wildcard $(TEST_DIR)/profiles/*)
 
-tests-profiles:
+tests-profiles: tests-terminal-profiles
 	@for d in $(PROFILE_DIRS); do \
 		n=$$(basename $$d); mkdir -p $(BUILD_DIR)/profiles/$$n; \
 		echo "--- unit tests, profile $$n ---"; \
@@ -152,6 +152,26 @@ tests-profiles:
 		(cd $(BUILD_DIR)/profiles/$$n && ./xelp_unit_tests.out > run.log 2>&1); rc=$$?; \
 		grep -E "^Total|passed|failed" $(BUILD_DIR)/profiles/$$n/run.log; \
 		if [ $$rc -ne 0 ]; then echo "FAIL: profile $$n exited $$rc (log: $(BUILD_DIR)/profiles/$$n/run.log)"; exit 1; fi; \
+	done
+
+.PHONY: tests-terminal-profiles
+tests-terminal-profiles:
+	@mkdir -p $(BUILD_DIR)/terminal-profiles
+	@set -e; dir=$(BUILD_DIR)/terminal-profiles; \
+	for profile in key-only thr-only no-cli no-key no-thr cli-only full cr-only lf-only lf-default; do \
+		case $$profile in \
+			key-only) disabled='CLI THR';; \
+			thr-only) disabled='CLI KEY';; \
+			no-cli) disabled=CLI;; no-key) disabled=KEY;; no-thr) disabled=THR;; \
+			cli-only) disabled='KEY THR';; *) disabled='';; \
+		esac; \
+		{ for mode in $$disabled; do echo "#undef XELP_ENABLE_$$mode"; done; \
+		  case $$profile in cr-only|lf-default) echo '#undef XELP_ENTER_LF';; esac; \
+		  case $$profile in lf-only|lf-default) echo '#undef XELP_ENTER_CR';; esac; \
+		} > $$dir/xelp_ovr.h; \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -DXELP_CONFIG_OVERRIDE -I$$dir $(INCLUDES) \
+			$(LIB_DIR)/xelp.c $(TEST_DIR)/xelp_terminal_profiles.c -o $$dir/$$profile; \
+		$$dir/$$profile; echo "--- terminal profile $$profile: passed ---"; \
 	done
 
 #-----------------------------------------------------------------------
@@ -320,7 +340,11 @@ tests-release:
 release:
 	@bash tools/release.sh
 
-validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release
+.PHONY: io-contract
+io-contract:
+	@python3 tools/check_terminal_rules.py
+
+validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release io-contract
 	@echo ""
 	@echo "--- Coverage gate ---"
 	@echo "  ($(CC), $(GCOV))"

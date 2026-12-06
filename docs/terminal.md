@@ -1,7 +1,5 @@
 # Using a xelp terminal
 
-> **Draft for 0.4.2.** This page describes the target behavior. Use the docs from your release tag for shipped behavior.
-
 xelp reads one byte at a time. Use it to edit and submit commands (**CLI**), run commands with a single key (**KEY**), or send keystrokes to a peripheral (**THR**). This guide describes what someone at the terminal sees and what an application can rely on. The [API reference](api-reference.md) covers script input, argument parsing, and numbers.
 
 ## The promise
@@ -92,6 +90,7 @@ A console is in one mode at a time. The default switch keys can take you from an
 * **Switches are silent** — An actual transition leaves `r0` alone and sends no core output, including when returning to CLI. A configured mode-change callback runs once and can supply application feedback.
 * **Only an actual transition consumes the key** — If the target is unavailable or already active, the decoded key follows the current mode's rules. For example, pressing Ctrl+T again in THR passes `0x14` to the peripheral.
 * **A half-typed CLI line is kept** — On return, editing resumes at the same cursor position. The core sends no redraw. If intervening output has replaced the display, the application can discard the draft between input calls and print a fresh prompt.
+* **Output during editing** — An application log message leaves the pending line and cursor in memory. If logs share the terminal, the application can queue them until the line ends, or discard the draft between input calls before printing the message and a fresh prompt.
 * **Different keys** - `XELPKEY_CLI`, `XELPKEY_KEY` and `XELPKEY_THR` in `xelpcfg.h` change the switch keys.
 
 **Switching from application code.** Use `XelpParseKey(ths, XELPKEY_THR)` in C or `cli.parseKey(XELPKEY_THR)` in C++ to request THR through the public API. This uses the same decoder and availability rules as a typed switch key, so install the pass-through callback first. A CLI command can make the switch itself. For a command such as `bridge uart2`, select UART2 in the application's port state before feeding the switch key. The user can press Ctrl+P to return to CLI.
@@ -193,7 +192,7 @@ Here is a session correcting `hllo` to `hello`, with a device that has a `say` c
 * **Backspace bytes** — BS (`0x08`, Ctrl+H) and DEL (`0x7f`) both erase backward. Forward Delete has its own sequence (`ESC [ 3 ~`). In 0.4.1, BEL (`0x07`) also erased backward. In 0.4.2, CLI ignores BEL.
 * **At the start of the line** - nothing happens. No bell, no bytes.
 * **At the end of the line** — With visible echo and ordinary output enabled, xelp calls the backspace callback once, or sends `\b \b` (left, space, left) when none is set. A silent editor still deletes the character.
-* **In the middle of the line** — Backspace moves left and redraws the tail. Forward Delete redraws from the cursor. Both use the editor's display rules. The callback is reserved for tail Backspace.
+* **In the middle of the line** — Backspace moves left and redraws the tail. Forward Delete redraws from the cursor. Both use the editor's display rules. The callback handles tail Backspace and the cell-by-cell erase for append-only Ctrl+U.
 * **Display support** — Remote line editing needs a terminal that moves left on `\b`. For append-only input on a display with a different erase operation, supply a backspace callback.
 
 ### Full line
@@ -326,7 +325,7 @@ static const XELPCLIFuncMapEntry login_commands[] = {
 };
 ```
 
-Install `login_commands` with `XELP_SET_FN_CLI(cli, login_commands)` after initialization. A typed C++ handler can select and restore echo with `cli.echo('*')` and `cli.echo(XELP_ECHO_NORMAL)`. If the application cancels the entry, discard pending input between input calls and then restore normal echo.
+Install `login_commands` with `XELP_SET_FN_CLI(cli, login_commands)` after initialization. A typed C++ handler can select and restore echo with `cli.echo('*')` and `cli.echo(XELP_ECHO_NORMAL)`. The mask setting remains active until the application restores it. With this table, a mistyped command leaves the mask active so the user can retry `unlock`. If the application cancels the entry, discard pending input between input calls and then restore normal echo. Keep any unknown-command messages generic during masked entry.
 
 **TIO-13 Output paths.** Ordinary output and errors are separate.
 
@@ -393,7 +392,7 @@ These rules are for the port code that feeds xelp.
 **TIO-15 Several consoles.**
 
 * **One instance per console, one owner** — Serialize all calls on an instance. An ISR or fault handler that could interrupt its owner queues input or a recovery request for later. A dedicated interrupt-owned console can run in that context if its callbacks are safe there and access to its instance remains serialized.
-* **From a command handler** — The mode-key call in TIO-04 is a specific use of `XelpParseKey`. Feed ordinary input and perform discard, copy, or initialization between input calls, after the handler returns.
+* **From a command handler** — A handler can send output and change echo, mute, and tables. The mode-key call in TIO-04 is a specific use of `XelpParseKey`. Feed ordinary input and perform discard, copy, or initialization between input calls, after the handler returns.
 * **Sharing** - consoles can share a const command table and callback functions. A callback finds its port through the instance's application pointer, attached after init or `begin()`.
 * **Copies** - a copy keeps the logical state and the borrowed bindings until they are rebound. An Arduino copy keeps its CR LF setting with fresh last-byte state.
 * **Separate history** - use a fresh instance when a new peer should not see the previous peer's history.
@@ -407,7 +406,6 @@ This page is the public reference for terminal behavior. The [implementation pla
 * **Tests by ID** — Every active rule maps to a test or build fixture. Verify the applicable profiles and public wrapper entry points, using exact input and output bytes, callback order, and `r0` where relevant. Check transport chunking at ingress and line-ending conversion at the sink.
 * **Change the page and the code together** - a pull request that changes terminal behaviour updates this page in the same change. CHANGELOG.md lists the change under "Behaviour change" with the rule ID.
 * **One copy** - other docs link here instead of restating these rules.
-* **Size is part of the contract** - a new rule states its byte cost per build profile, lives behind the flag of the feature that needs it, and reuses existing paths. A size check against the recorded table keeps growth visible from release to release.
 
 ## Rule index
 

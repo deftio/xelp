@@ -56,12 +56,35 @@ static void _xelp_putc(XELP *ths, char c) {
 #define _XOUTC(x,c) _xelp_putc((x), (c))
 
 #ifdef XELP_ENABLE_CLI
+#define _LINE_OVERFLOW       1
+#define _LINE_SAVED_OVERFLOW 2
+#define _LINE_MASKED         4
+
+static int _xelpMaskSelected(const XELP *ths) {
+    return ths->mEchoChar != XELP_ECHO_NORMAL && ths->mEchoChar != XELP_ECHO_OFF;
+}
+
+static int _xelpEditorVisible(const XELP *ths) {
+    return ths->mOutEnable && ths->mEchoChar != XELP_ECHO_OFF &&
+           (ths->mEchoChar != XELP_ECHO_NORMAL || !(ths->mLineOver & _LINE_MASKED));
+}
+
 static void _xelp_echo(XELP *ths, char c) {
-    if (!ths->mOutEnable) return;
-    if (ths->mEchoChar == XELP_ECHO_NORMAL)   _xelp_emit(ths, c);
-    else if (ths->mEchoChar != XELP_ECHO_OFF) _xelp_emit(ths, ths->mEchoChar);
+    if (_xelpEditorVisible(ths))
+        _xelp_emit(ths, ths->mEchoChar == XELP_ECHO_NORMAL ? c : ths->mEchoChar);
 }
 #define _ECHO(c)    _xelp_echo(ths, (c))
+
+static void _xelpEraseTail(XELP *ths) {
+    if (!_xelpEditorVisible(ths)) return;
+    if (ths->mpfBksp) {
+        ths->mpfBksp(ths);
+    } else {
+        _xelp_emit(ths, '\b');
+        _xelp_emit(ths, ' ');
+        _xelp_emit(ths, '\b');
+    }
+}
 #endif
 
 /* Enter key test for interactive mode — respects XELP_ENTER_CR / XELP_ENTER_LF
@@ -76,7 +99,7 @@ static void _xelp_echo(XELP *ths, char c) {
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
 static void _xelp_cursor(XELP *ths, char c) {
-    if (ths->mEchoChar != XELP_ECHO_OFF && ths->mOutEnable)
+    if (_xelpEditorVisible(ths))
         _xelp_emit(ths, c);
 }
 #define _CURSOR(c)  _xelp_cursor(ths, (c))
@@ -117,48 +140,56 @@ static void _xelp_memmove(char *dst, const char *src, int n) {
    byte[3] in bits 24-31
 
  Single chars complete immediately (keycode == the char value).
- ESC is held: if the next byte is '[' we enter CSI mode and collect
- until a terminator (letter or '~'); if the next byte is anything else,
- ESC is flushed as a standalone keycode and the current byte is flagged
- for reprocessing (*reprocess=1).
+ ESC is held for CSI ('['), SS3 ('O'), or standalone dispatch with the
+ following byte reprocessed once. Long CSI keys drain to their final byte
+ without dispatch. An invalid continuation starts a fresh key.
 
  The PSM tokenizer, by contrast, works on whole buffers submitted via
  XelpParse/XelpParseXB and never sees raw hardware bytes.
 
- Returns: 1 = complete key in ths->mKeyAccum, 0 = need more bytes.
+ Returns 1 for a dispatchable key, 0 when there is no key yet.
  */
 static int _xelpKeyAccum(XELP *ths, char byte, int *reprocess) {
     unsigned char ub = (unsigned char)byte;
-    *reprocess = 0;
+    int state = ths->mKeyLen;
+    ths->mKeyLen = 0;
 
-    /* clear accumulator at start of a new keycode */
-    if (ths->mKeyLen == 0) ths->mKeyAccum = 0;
-
-    /* pack byte into accumulator at current position */
-    ths->mKeyAccum |= ((XELPKEYCODE)ub) << (ths->mKeyLen * 8);
-    ths->mKeyLen++;
-
-    switch (ths->mKeyLen) {
-    case 1:  /* first byte */
-        if (ub == 0x1B) return 0;              /* ESC: wait for next */
-        break;                                 /* ordinary char: done */
-
-    case 2:  /* got ESC, peeking */
-        if (ub == '[') return 0;               /* CSI intro: keep going */
-        ths->mKeyAccum = 0x1B;                 /* flush bare ESC */
+    if (state == 1) {
+        if (ub == '[' || ub == 'O') {
+            ths->mKeyAccum |= (XELPKEYCODE)ub << 8;
+            ths->mKeyLen = 2;
+            return 0;
+        }
         *reprocess = 1;
-        break;
-
-    case 3:  /* ESC [ x */
-        if (ub >= 0x40 && ub <= 0x7E) break;  /* letter terminator: done */
-        if (ub >= '0' && ub <= '9') return 0;  /* digit param: keep going */
-        break;                                 /* anything else: flush */
-
-    case 4:  /* ESC [ digit ~ (or overflow) */
-        break;
+        return 1;
+    }
+    if (state == 2 && ths->mKeyAccum == 0x4F1BUL) {
+        switch (ub) {
+        case 'A': case 'B': case 'C': case 'D': case 'H': case 'F':
+            ths->mKeyAccum = 0x5B1BUL | ((XELPKEYCODE)ub << 16);
+            return 1;
+        default:
+            if (ub >= 0x20 && ub <= 0x7E) return 0;
+            break;
+        }
+    } else if (state >= 2) {
+        if (ub >= 0x40 && ub <= 0x7E) {
+            if (state == 4) return 0;
+            ths->mKeyAccum |= (XELPKEYCODE)ub << (state * 8);
+            return 1;
+        }
+        if (ub >= 0x20 && ub <= 0x3F) {
+            if (state == 2) ths->mKeyAccum |= (XELPKEYCODE)ub << 16;
+            ths->mKeyLen = (char)(state == 2 ? 3 : 4);
+            return 0;
+        }
     }
 
-    ths->mKeyLen = 0;
+    ths->mKeyAccum = ub;
+    if (ub == XELPKEY_ESC) {
+        ths->mKeyLen = 1;
+        return 0;
+    }
     return 1;
 }
 
@@ -169,13 +200,9 @@ static int _xelpKeyAccum(XELP *ths, char byte, int *reprocess) {
 static void _xelpRedrawFromCursor(XELP *ths) {
     char *p;
     int tail;
-    if (!ths->mOutEnable || !ths->mpfOut) return;
-    if (ths->mEchoChar == XELP_ECHO_OFF) return;
+    if (!_xelpEditorVisible(ths)) return;
     /* print from cursor to end of content */
-    for (p = ths->mCur; p < ths->mCmdXB.p; p++) {
-        if (ths->mEchoChar != XELP_ECHO_NORMAL) _xelp_emit(ths, ths->mEchoChar);
-        else _xelp_emit(ths, *p);
-    }
+    for (p = ths->mCur; p < ths->mCmdXB.p; p++) _ECHO(*p);
     /* erase one trailing char (covers deletion case) */
     _xelp_emit(ths, ' ');
     /* backspace to cursor position */
@@ -183,17 +210,13 @@ static void _xelpRedrawFromCursor(XELP *ths) {
     while (tail-- > 0)
         _xelp_emit(ths, '\b');
 }
-#endif
 
-#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
-
-/*****************************************
- _xelpHistReplaceLine() - clear displayed line and load new content.
- */
-static void _xelpHistReplaceLine(XELP *ths, const char *src, int slen) {
+#if defined(XELP_ENABLE_HISTORY) || defined(XELPKEY_KILL)
+static void _xelpEraseLineDisplay(XELP *ths) {
     int oldlen = (int)(ths->mCmdXB.p - ths->mCmdXB.s);
     int i;
 
+    if (!_xelpEditorVisible(ths)) return;
     /* move cursor to beginning of line (visual) */
     while (ths->mCur > ths->mCmdXB.s) {
         ths->mCur--;
@@ -203,7 +226,14 @@ static void _xelpHistReplaceLine(XELP *ths, const char *src, int slen) {
     for (i = 0; i < oldlen; i++) _CURSOR(' ');
     /* backspace back to start */
     for (i = 0; i < oldlen; i++) _CURSOR('\b');
+}
+#endif
+#endif
 
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+static void _xelpHistReplaceLine(XELP *ths, const char *src, int slen) {
+    int i;
+    _xelpEraseLineDisplay(ths);
     /* copy new content into command buffer */
     for (i = 0; i < slen && i < XELP_CMDBUFSZ - 1; i++)
         ths->mCmdMsgBuf[i] = src[i];
@@ -222,8 +252,7 @@ static void _xelpHistReplaceLine(XELP *ths, const char *src, int slen) {
 static void _xelpHistSave(XELP *ths) {
     int len = (int)(ths->mCmdXB.p - ths->mCmdXB.s);
     int prev;
-    ths->mHistBrowse = -1;  /* ENTER always ends browse session */
-    if (len <= 0) return;
+    if (len <= 0 || _xelpMaskSelected(ths) || (ths->mLineOver & _LINE_MASKED)) return;
 
     /* skip consecutive duplicate */
     if (ths->mHistCount > 0) {
@@ -251,6 +280,7 @@ static void _xelpHistSave(XELP *ths) {
  dir: -1 = UP (older), +1 = DOWN (newer)
  */
 static void _xelpHistRecall(XELP *ths, int dir) {
+    if (_xelpMaskSelected(ths) || (ths->mLineOver & _LINE_MASKED)) return;
     if (dir < 0) {
         /* UP: go to older entry */
         if (ths->mHistCount == 0) return;
@@ -264,7 +294,7 @@ static void _xelpHistRecall(XELP *ths, int dir) {
             ths->mHistSaved[len] = 0;
             ths->mHistSavedLen = len;
             /* the saved line keeps its overlong mark (bit 1) */
-            ths->mLineOver = (char)((ths->mLineOver & 1) ? 2 : 0);
+            ths->mLineOver = (char)((ths->mLineOver & _LINE_OVERFLOW) ? _LINE_SAVED_OVERFLOW : 0);
             /* start at most recent entry */
             ths->mHistBrowse = ths->mHistCount - 1;
         } else if (ths->mHistBrowse > 0) {
@@ -282,7 +312,7 @@ static void _xelpHistRecall(XELP *ths, int dir) {
             /* past newest: restore in-progress line, and its overlong mark */
             ths->mHistBrowse = -1;
             _xelpHistReplaceLine(ths, ths->mHistSaved, ths->mHistSavedLen);
-            ths->mLineOver = (char)((ths->mLineOver & 2) ? 1 : 0);
+            ths->mLineOver = (char)((ths->mLineOver & _LINE_SAVED_OVERFLOW) ? _LINE_OVERFLOW : 0);
             return;
         }
     }
@@ -293,7 +323,7 @@ static void _xelpHistRecall(XELP *ths, int dir) {
         int slot = ths->mHistWrite - ths->mHistCount + ths->mHistBrowse;
         if (slot < 0) slot += XELP_HIST_DEPTH;
         _xelpHistReplaceLine(ths, ths->mHistBuf[slot], XelpStrLen(ths->mHistBuf[slot]));
-        ths->mLineOver &= 2;   /* a history entry is complete */
+        ths->mLineOver &= _LINE_SAVED_OVERFLOW;   /* a history entry is complete */
     }
 }
 #endif /* XELP_ENABLE_CLI && XELP_ENABLE_LINE_EDIT && XELP_ENABLE_HISTORY */
@@ -414,23 +444,28 @@ XELPRESULT XelpCopy(XELP *dst, const XELP *src)
 }
 
 #ifdef XELP_ENABLE_CLI
+static void _xelpResetLine(XELP *ths) {
+    XELP_XB_TOP(ths->mCmdXB);
+    ths->mLineOver = 0;
+#ifdef XELP_ENABLE_LINE_EDIT
+    ths->mCur = ths->mCmdXB.s;
+#endif
+#ifdef XELP_ENABLE_HISTORY
+    ths->mHistBrowse = -1;
+    ths->mHistSavedLen = 0;
+#endif
+}
+
 /*****************************************
  XelpDiscardInput() - silently cancel pending interactive input (see xelp.h).
  */
 void XelpDiscardInput(XELP *ths)
 {
-	XELP_XB_TOP(ths->mCmdXB);
-	ths->mLineOver = 0;
-#ifdef XELP_ENABLE_LINE_EDIT
-	ths->mCur = ths->mCmdXB.s;
-#endif
+	_xelpResetLine(ths);
 	ths->mKeyAccum = 0;
 	ths->mKeyLen = 0;
 #if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
 	ths->mLastWasCR = 0;
-#endif
-#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
-	ths->mHistBrowse = -1;
 #endif
 }
 #endif
@@ -519,6 +554,10 @@ XELPRESULT XelpInit 	 (
 	   KEY-only builds (XELP_CONFIG_OVERRIDE with only XELP_ENABLE_KEY)
 	   fail to compile. */
 	XELP_XB_INIT(ths->mCmdXB,ths->mCmdMsgBuf,XELP_CMDBUFSZ-1);
+#elif defined(XELP_ENABLE_KEY)
+	ths->mCurMode = XELP_MODE_KEY;
+#elif defined(XELP_ENABLE_THR)
+	ths->mCurMode = XELP_MODE_THR;
 #endif
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
 	ths->mCur = ths->mCmdXB.s;
@@ -1040,7 +1079,7 @@ static void _xelpCursorMove(XELP *ths, int dir, int all) {
 			_CURSOR('\b');
 		} else {
 			if (ths->mCur >= ths->mCmdXB.p) break;
-			_CURSOR(*ths->mCur);
+			_ECHO(*ths->mCur);
 			ths->mCur++;
 		}
 	} while (all);
@@ -1055,7 +1094,7 @@ static void _xelpCursorMove(XELP *ths, int dir, int all) {
 static void _xelpHandleEnter(XELP *ths) {
 	XelpBuf line;
 	_PUTC(XELPKEY_ENTER);
-	if (ths->mLineOver & 1) {
+	if (ths->mLineOver & _LINE_OVERFLOW) {
 		ths->mR[0] = (XELPREG)XELP_E_CMDBUFFULL;
 	} else {
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
@@ -1064,14 +1103,80 @@ static void _xelpHandleEnter(XELP *ths) {
 		XELP_XB_INIT_PTRS(line, ths->mCmdXB.s, ths->mCmdXB.s, ths->mCmdXB.p);
 		XelpParseXB(ths, &line);
 	}
-	ths->mLineOver = 0;
-	XELP_XB_TOP(ths->mCmdXB);
-#ifdef XELP_ENABLE_LINE_EDIT
-	ths->mCur = ths->mCmdXB.s;
-#endif
+	_xelpResetLine(ths);
 #ifdef XELP_CLI_PROMPT
-	XelpOut(ths, XELP_CLI_PROMPT, -1);
+	if (ths->mCurMode == XELP_MODE_CLI) XelpOut(ths, XELP_CLI_PROMPT, -1);
 #endif
+}
+
+static void _xelpEditByte(XELP *ths, char ch) {
+    if (ch == XELPKEY_BS || ch == XELPKEY_DEL) {
+#ifdef XELP_ENABLE_LINE_EDIT
+        if (ths->mCur == ths->mCmdXB.s) return;
+        ths->mCur--;
+        ths->mCmdXB.p--;
+        if (ths->mCur == ths->mCmdXB.p) {
+            _xelpEraseTail(ths);
+        } else {
+            _xelp_memmove(ths->mCur, ths->mCur + 1, (int)(ths->mCmdXB.p - ths->mCur));
+            _CURSOR('\b');
+            _xelpRedrawFromCursor(ths);
+        }
+#else
+        if (ths->mCmdXB.p == ths->mCmdXB.s) return;
+        ths->mCmdXB.p--;
+        _xelpEraseTail(ths);
+#endif
+        return;
+    }
+#ifdef XELPKEY_KILL
+    if (ch == XELPKEY_KILL) {
+#ifdef XELP_ENABLE_LINE_EDIT
+        _xelpEraseLineDisplay(ths);
+#else
+        while (ths->mCmdXB.p > ths->mCmdXB.s) {
+            ths->mCmdXB.p--;
+            _xelpEraseTail(ths);
+        }
+#endif
+        _xelpResetLine(ths);
+        return;
+    }
+#endif
+    if (_XELP_IS_ENTER(ch)) {
+        _xelpHandleEnter(ths);
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+        /* Arm after dispatch. A handler may feed its mode-switch key. */
+        ths->mLastWasCR = (char)(ch == '\r');
+#endif
+        return;
+    }
+    if ((unsigned char)ch < 0x20 || (unsigned char)ch > 0x7E) return;
+    if (ths->mCmdXB.p >= ths->mCmdXB.e) {
+        ths->mLineOver |= _LINE_OVERFLOW;
+        return;
+    }
+    if (_xelpMaskSelected(ths)) {
+        ths->mLineOver |= _LINE_MASKED;
+#ifdef XELP_ENABLE_HISTORY
+        ths->mHistBrowse = -1;
+        ths->mHistSavedLen = 0;
+        ths->mLineOver &= (char)~_LINE_SAVED_OVERFLOW;
+#endif
+    }
+#ifdef XELP_ENABLE_LINE_EDIT
+    if (ths->mCur < ths->mCmdXB.p) {
+        _xelp_memmove(ths->mCur + 1, ths->mCur, (int)(ths->mCmdXB.p - ths->mCur));
+        *ths->mCur++ = ch;
+        ths->mCmdXB.p++;
+        _ECHO(ch);
+        _xelpRedrawFromCursor(ths);
+        return;
+    }
+    ths->mCur++;
+#endif
+    XELP_XB_PUTC_RAW(ths->mCmdXB, ch);
+    _ECHO(ch);
 }
 #endif
 
@@ -1079,13 +1184,12 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 {
 	int reprocess;
 
-#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
-	/* Coalesce CRLF: if last key was CR, swallow the trailing LF. */
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+	/* Only a CR that submitted a CLI line claims the following LF. */
 	if (ths->mLastWasCR) {
 		ths->mLastWasCR = 0;
 		if (key == '\n') return XELP_S_OK;
 	}
-	if (key == '\r') ths->mLastWasCR = 1;
 #endif
 
 	do {
@@ -1097,7 +1201,6 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 			return XELP_S_OK; /* incomplete sequence */
 
 		keycode = ths->mKeyAccum;
-		ths->mKeyLen = 0;
 		is_single = !XELP_KC_IS_MULTI(keycode);
 
 		/* mode-switch check (only for single-char keys) */
@@ -1159,7 +1262,11 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 					switch (keycode) {
 						case XELP_KEYCODE_LEFT:  _xelpCursorMove(ths, -1, 0); break;
 						case XELP_KEYCODE_RIGHT: _xelpCursorMove(ths, +1, 0); break;
+						case 0x7E315B1BUL: /* ESC [ 1 ~ */
+						case 0x7E375B1BUL: /* ESC [ 7 ~ */
 						case XELP_KEYCODE_HOME:  _xelpCursorMove(ths, -1, 1); break;
+						case 0x7E345B1BUL: /* ESC [ 4 ~ */
+						case 0x7E385B1BUL: /* ESC [ 8 ~ */
 						case XELP_KEYCODE_END:   _xelpCursorMove(ths, +1, 1); break;
 						case XELP_KEYCODE_KDEL: {
 							if (ths->mCur < ths->mCmdXB.p) {
@@ -1184,67 +1291,9 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 							/* silently drop other multi-byte keys */
 							break;
 					}
-				} else {
-					/* single-char key in CLI mode with line editing */
-					char ch = (char)keycode;
-					if (ch == XELPKEY_BKSP || ch == XELPKEY_BS || ch == XELPKEY_DEL) {
-						/* delete char before cursor */
-						if (ths->mCur > ths->mCmdXB.s) {
-							int tail = (int)(ths->mCmdXB.p - ths->mCur);
-							ths->mCur--;
-							_xelp_memmove(ths->mCur, ths->mCur + 1, tail);
-							ths->mCmdXB.p--;
-							_CURSOR('\b');
-							_xelpRedrawFromCursor(ths);
-						}
-					} else if (_XELP_IS_ENTER(ch)) {
-						_xelpHandleEnter(ths);
-					} else if (ch >= 0x20 && ch <= 0x7E) {
-						/* printable character */
-						if (ths->mCmdXB.p >= ths->mCmdXB.e) {
-							ths->mLineOver |= 1;   /* full: ENTER will discard the line */
-						} else if (ths->mCur == ths->mCmdXB.p) {
-							/* append at end (fast path) */
-							XELP_XB_PUTC_RAW(ths->mCmdXB, ch);
-							ths->mCur++;
-							_ECHO(ch);
-						} else {
-							/* insert at cursor */
-							int tail = (int)(ths->mCmdXB.p - ths->mCur);
-							_xelp_memmove(ths->mCur + 1, ths->mCur, tail);
-							*ths->mCur = ch;
-							ths->mCmdXB.p++;
-							ths->mCur++;
-							_ECHO(ch);
-							_xelpRedrawFromCursor(ths);
-						}
-					}
-					/* other control chars silently dropped */
-				}
-#else
-				/* --- Line editing NOT enabled (append-only, old behavior) --- */
-				if (!is_single) {
-					/* silently drop multi-byte keys */
-				} else {
-					char ch = (char)keycode;
-					/* DEL (0x7F) is what most terminals send for the backspace
-					   key; treat it like BS, as the line-editing build does. */
-					if (ch == XELPKEY_BKSP || ch == XELPKEY_BS || ch == XELPKEY_DEL) {
-						if (ths->mCmdXB.p > ths->mCmdXB.s) {
-							(ths->mCmdXB.p)--;
-							if (ths->mOutEnable && ths->mpfBksp)
-								ths->mpfBksp(ths);
-						}
-					} else if (_XELP_IS_ENTER(ch)) {
-						_xelpHandleEnter(ths);
-					} else if (ths->mCmdXB.p >= ths->mCmdXB.e) {
-						ths->mLineOver |= 1;   /* full: ENTER will discard the line */
-					} else {
-						_ECHO(ch);
-						XELP_XB_PUTC_RAW(ths->mCmdXB,ch);
-					}
 				}
 #endif /* XELP_ENABLE_LINE_EDIT */
+				if (is_single) _xelpEditByte(ths, (char)keycode);
 			}
 #endif /* XELP_ENABLE_CLI */
 				break;

@@ -111,6 +111,11 @@ Copies (copy constructor, assignment) copy the configuration and the current lin
 
 ## Arduino
 
+For a character terminal that needs CR LF, call `cli.crlf(true)` after
+`begin()`. The adapter converts bare LF on its normal stream and preserves
+existing CR LF across writes. A separately bound error stream keeps its own
+line endings. [Terminal contract](terminal.md#line-endings)
+
 ```cpp
 #include <XelpArduino.h>
 

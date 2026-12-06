@@ -4,7 +4,7 @@
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
 > standard library dependencies. Under 1 KB (key dispatch only) to ~5 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
-> through 64-bit (ARM64, x86-64) targets. Version 0.4.1.
+> through 64-bit (ARM64, x86-64) targets. Version 0.4.2.
 
 xelp gives bare-metal firmware a real interactive CLI with scriptable
 commands, single-key menus, and pass-through mode. Three source files
@@ -38,6 +38,7 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 
 ## Docs
 
+- [Terminal Guide](https://github.com/deftio/xelp/blob/master/docs/terminal.md): Interactive editing, key decoding, output, and transport behavior
 - [AGENTS.md](https://github.com/deftio/xelp/blob/master/AGENTS.md): AI coding agent reference -- function signatures, setup patterns, parser internals, common mistakes, testing patterns
 - [API Reference](https://github.com/deftio/xelp/blob/master/docs/api-reference.md): All public types, functions, macros, return codes, and the C++ wrapper
 - [C++ Guide](https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md): XelpCLI and XelpArduino usage

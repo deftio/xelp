@@ -16,9 +16,8 @@
 
 
 /****************************************************************************************************
- Key mappings.  Use these key mappings to switch modes at the command line  or in Key or Thru Modes.
- any valid character is allowed.  e.g.
- #define XELPKEY_CLI ('c')
+ Key mappings. Prefer control bytes so ordinary CLI text stays available.
+ Mode switches take priority over the active mode's input rules.
  */
 
 #ifndef XELPKEY_CLI
@@ -29,6 +28,9 @@
 #endif
 #ifndef XELPKEY_THR
 #define XELPKEY_THR      (XELPKEY_CTT)  /* enter thru mode        */
+#endif
+#ifndef XELPKEY_KILL
+#define XELPKEY_KILL     (0x15)         /* Ctrl+U: clear CLI line */
 #endif
 
 /****************************************************************************************************
@@ -331,10 +333,13 @@
 #endif
 
 /* Auto-disable dependent features when their base is missing.
-   LINE_EDIT and HISTORY require CLI; HISTORY requires LINE_EDIT.
+   LINE_EDIT and ARGV require CLI; HISTORY requires LINE_EDIT.
    This prevents compile errors from invalid override combinations. */
 #if defined(XELP_ENABLE_LINE_EDIT) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_LINE_EDIT
+#endif
+#if defined(XELP_ENABLE_ARGV) && !defined(XELP_ENABLE_CLI)
+#undef XELP_ENABLE_ARGV
 #endif
 #if defined(XELP_ENABLE_HISTORY) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_HISTORY

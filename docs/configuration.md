@@ -38,16 +38,18 @@ wrapper also stores only the pointer.
 
 ## Key Mappings
 
-These define which key presses switch between modes at the command line:
+These define the mode switch keys and the CLI clear-line key.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
 | `XELPKEY_CLI` | CTRL-P (0x10) | Enter CLI mode |
 | `XELPKEY_KEY` | ESC (0x1B) | Enter KEY mode |
 | `XELPKEY_THR` | CTRL-T (0x14) | Enter THRU mode |
+| `XELPKEY_KILL` | CTRL-U (0x15) | Clear the pending CLI line |
 
-Override in `xelp_ovr.h`, e.g. `#undef XELPKEY_CLI` then
-`#define XELPKEY_CLI ('c')`.
+Use control bytes for overrides in `xelp_ovr.h` to keep printable text
+available to the editor. Undefine `XELPKEY_KILL` there to disable clearing
+by key. [Terminal behavior](terminal.md#clearing-a-line)
 
 ## Escape Characters
 

@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.2] - 2026-12-06
+
+### Behavior changes
+
+- Masked input stays masked during cursor movement and redraws and stays out of both history buffers. Restoring normal echo mid-line keeps the pending line hidden. Echo-off and mute leave ordinary history available (TIO-08, TIO-10, TIO-11, #29).
+- Both CLI editors use the same visible tail Backspace callback or `\b \b` fallback. BS and DEL erase backward, BEL is ignored, and Ctrl+U clears the pending line, including overflow, without dispatching (TIO-01, TIO-09, TIO-16, TIO-19).
+- Complete CSI sequences survive packet splits and unsupported long keys are consumed whole. SS3 cursor keys and additional Home and End forms are recognized. KEY-only and THR-only builds start in their first available compiled mode (TIO-02, TIO-17).
+- A CLI CR claims its paired LF even when the command switches modes. KEY and THR receive independent CR and LF bytes. A command that leaves CLI gets no trailing CLI prompt (TIO-03, TIO-04, TIO-05, TIO-12, TIO-18).
+- `XelpArduino::crlf(true)` normalizes normal output to CRLF at the bound stream. Conversion is opt-in and preserves existing CRLF across split writes (TIO-14, #28).
+
+See the [terminal contract](docs/terminal.md) for exact byte transcripts, the recovery rules, and porting examples.
+
 ## [0.4.1] - 2026-12-03
 
 **0.4.0, published everywhere.** The library is the same as 0.4.0; only the version macro changed. The v0.4.0 tag was pushed, but its release workflow failed before publishing, so 0.4.0 reached the Arduino Library Manager (which reads tags) and nowhere else. 0.4.1 is the 0.4.0 library on GitHub Releases, PlatformIO and the ESP Component Registry, and the next version on the Arduino Library Manager. The 0.4.0 notes below describe the library changes. The v0.4.0 tag is left in place.

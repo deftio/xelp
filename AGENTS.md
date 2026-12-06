@@ -8,6 +8,7 @@ source when integrating xelp into a project.
 For the llmstxt.org-format project index, see [llms.txt](llms.txt).
 For code written against 0.3.x, see
 [docs/migration-0.4.md](docs/migration-0.4.md).
+For interactive input and output behavior, see the [terminal contract](docs/terminal.md).
 
 ## What xelp is
 
@@ -16,7 +17,7 @@ for embedded systems. Pure C, zero dynamic memory, no OS, no stdlib.
 Three files: `xelp.c`, `xelp.h`, `xelpcfg.h`. Compiles on 8-bit
 through 64-bit targets with any C89+ compiler. An optional C++ wrapper
 (`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
-Version 0.4.1.
+Version 0.4.2.
 
 ## Critical constraints
 
@@ -644,18 +645,15 @@ error callback is not muted.
 
 ### Echo control (`mEchoChar`)
 
-Controls how printable chars are echoed during interactive input.
-Does NOT affect XelpOut, ENTER newline, cursor movement, or prompt.
+Controls editor text, cursor movement, and erase output. Command output,
+the submission LF, and the prompt use the ordinary output gate.
 - `XELP_ECHO_NORMAL` (`'\0'`) -- echo as typed (default)
 - `XELP_ECHO_OFF` (`'\1'`) -- suppress echo
 - Any other char (e.g. `'*'`) -- mask: echo that char instead
 
-Password entry pattern:
-```c
-XELP_SET_ECHO(*ths, '*');          /* mask during input */
-/* ... user types, sees ****** ... */
-XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore after ENTER */
-```
+Select a mask before the sensitive line. Masks apply to redraws and keep
+the line out of history. Follow the [masked input example](docs/terminal.md#echo-mask-and-mute)
+for the complete lifecycle.
 
 ---
 
@@ -677,8 +675,9 @@ flag to remove it.
 | `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing is always in) | small |
 | `XELP_ENABLE_FULL` | Forces CLI, KEY, THR and HELP on | All combined |
 
-Without `XELP_ENABLE_LINE_EDIT`, input is append-only: BS and DEL
-(0x7F) both erase the last character through the backspace callback.
+Without `XELP_ENABLE_LINE_EDIT`, input is append-only. Both editors use the
+backspace callback or `\b \b` for visible tail erasure. Ctrl+U clears the
+pending line in either build.
 
 ### Buffer and register sizes
 
@@ -960,10 +959,10 @@ typedef struct XELP_tag {
 ## Version information
 
 The version is one 32-bit hex value in `src/xelp.h`, packed as
-`0x00MMmmpp`. For 0.4.1 it is `0x00000401UL`.
+`0x00MMmmpp`. For 0.4.2 it is `0x00000402UL`.
 
 ```c
-#define XELP_VERSION      (0x00000401UL)  /* 0x00MMmmpp: 0.4.1 */
+#define XELP_VERSION      (0x00000402UL)  /* 0x00MMmmpp: 0.4.2 */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)

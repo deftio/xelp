@@ -113,10 +113,11 @@ wrapper also stores only the pointer.</p>
 <tr><td><code>XELPKEY_CLI</code></td><td>CTRL-P (0x10)</td><td>Enter CLI mode</td></tr>
 <tr><td><code>XELPKEY_KEY</code></td><td>ESC (0x1B)</td><td>Enter KEY mode</td></tr>
 <tr><td><code>XELPKEY_THR</code></td><td>CTRL-T (0x14)</td><td>Enter THRU mode</td></tr>
+<tr><td><code>XELPKEY_KILL</code></td><td>CTRL-U (0x15)</td><td>Clear the pending CLI line</td></tr>
 </tbody>
 </table>
-<p>Override in <code>xelp_ovr.h</code>, e.g. <code>#undef XELPKEY_CLI</code> then
-<code>#define XELPKEY_CLI ('c')</code>.</p>
+<p>Use control bytes in <code>xelp_ovr.h</code> to keep printable text available
+to the editor. See the <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md">terminal contract</a>.</p>
 
 <h2 id="escape-characters">Escape Characters</h2>
 

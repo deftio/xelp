@@ -726,9 +726,9 @@ Default after `XelpInit`: **1** (enabled).
 
 ### Echo Control (`mEchoChar`)
 
-Controls how printable characters are echoed during interactive input.
-Does **not** affect `XelpOut` calls from commands, ENTER newline echo,
-cursor movement, or prompt output.
+Controls the interactive editor's output, including redraw and cursor movement.
+Command output, the submission LF, and the prompt use the separate ordinary
+output gate. [Terminal output rules](terminal.md#echo-mask-and-mute)
 
 | Macro | Description |
 |-------|-------------|
@@ -742,17 +742,7 @@ Values:
 
 Default after `XelpInit`: `XELP_ECHO_NORMAL`.
 
-### Password Entry Example
-
-```c
-XELPRESULT cmd_pass(XELP *ths, const char *args, int len) {
-    XELP_SET_ECHO(*ths, '*');       /* mask input */
-    /* ... user types password, sees ****** ... */
-    /* on ENTER, read buffer, then: */
-    XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore */
-    return XELP_S_OK;
-}
-```
+For a complete masked input lifecycle, see the [terminal example](terminal.md#echo-mask-and-mute).
 
 ## C++ Wrapper: `XelpCLI` (XelpCLI.h)
 

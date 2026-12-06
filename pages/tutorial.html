@@ -497,20 +497,10 @@ CLI mode.</p>
 
 <h2 id="12-line-editing">12. Line editing</h2>
 
-<p>When <code>XELP_ENABLE_LINE_EDIT</code> is defined (it is by default), the CLI
-prompt supports cursor movement and mid-line editing:</p>
-<ul>
-<li><strong>Left/Right arrow</strong> -- move cursor within the line</li>
-<li><strong>Home/End</strong> -- jump to beginning/end of line</li>
-<li><strong>Delete</strong> -- delete character at cursor</li>
-<li><strong>Insert</strong> -- insert characters at cursor position (shift model)</li>
-</ul>
-<p>Multi-byte key sequences (arrow keys, Home/End, Delete) are automatically
-recognized by xelp's key accumulator. No terminal configuration needed
-beyond standard VT100/ANSI support.</p>
-<p>Without <code>XELP_ENABLE_LINE_EDIT</code>, CLI uses append-only input with
-backspace via the <code>mpfBksp</code> callback. Both BS (0x08) and DEL (0x7F), which
-most terminals send for the Backspace key, erase the last character.</p>
+<p>The default editor supports cursor movement, insertion, Backspace, Delete,
+and Ctrl+U. See the
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#cli-typing-and-editing-a-line">terminal walkthrough</a>
+for keystrokes, supported sequences, and append-only behavior.</p>
 
 <h2 id="12a-command-history">12a. Command history</h2>
 

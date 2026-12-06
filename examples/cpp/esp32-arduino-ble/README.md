@@ -8,7 +8,8 @@ Two `XelpArduino` consoles, one on USB serial and one on BLE (Nordic UART Servic
 * **One owner task** - `loop()` makes every xelp call. NimBLE delivers writes in its own task, so the BLE callback only hands the bytes to `loop()` through a bounded ring (`ble_link.h`) under a short critical section. Connect and disconnect events go through the same lock, and `loop()` reads the connection state only as `gLink.connected()`, taken when it drains the ring, so no flag is shared across tasks and a quick reconnect is seen as a reset, then the new session.
 * **Clean recovery** - when the ring is full, the whole receive chunk is dropped and the loss is recorded. `loop()` then discards the partial line already inside xelp (`discardInput()`) and skips input through the next line ending, so a damaged command never runs and the next complete one does. A disconnect drops old-session input and output the same way. `ble_link.h` has host tests (`tests/cpp/ble_link_tests.cpp`).
 * **Paced output** - BLE notifications go out one 20-byte chunk per `loop()` pass, from a buffer only `loop()` touches.
-* **Line protocol (`stream on|off`)** - the console goes quiet (echo off, output off) while `loop()` writes JSON lines straight to the transport. Diagnostics use the error channel, which goes to USB serial for both consoles, so they never land in the JSON stream. This is the pattern for a console that also carries machine-readable data: stay in CLI mode with echo and output off. For raw binary data, use pass-through (THR) mode instead (see `examples/posix-simple`).
+* **Line protocol (`stream on|off`)** — The console goes quiet while `loop()` writes JSON lines directly to the transport. Diagnostics go to USB serial. An application that needs arbitrary binary data can provide its own transport route.
+* **Terminal setup** — USB opts in to CRLF for character terminals. The bundled browser page is a BLE line client. To use xelp's remote editor over BLE, choose a BLE client that sends each key immediately and turn off local echo. [Terminal guide](../../../docs/terminal.md)
 
 ## What to copy
 
@@ -36,7 +37,7 @@ usb
 xelp>admin
 admin ok, uptime 42 s
 xelp>info
-xelp 0.4.0
+xelp 0.4.2
 ```
 
 Over BLE, the same commands, except:

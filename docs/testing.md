@@ -12,7 +12,9 @@ last group, and also enforces 100% line coverage of `xelp.c`.
 |--------|----------------|
 | `make tests` | C unit tests (JumpBug) with gcov coverage |
 | `make tests-unsigned-char` | The unit tests rebuilt with `-funsigned-char` (see below) |
-| `make tests-profiles` | The unit tests rebuilt in each feature profile under `tests/profiles/` |
+| `make tests-profiles` | The unit tests rebuilt in each feature profile under `tests/profiles/`, plus terminal profile checks |
+| `make tests-terminal-profiles` | Every CLI/KEY/THR combination and CR-only, LF-only, and fallback Enter settings |
+| `make io-contract` | One indexed rule ID per terminal rule and a fixture reference for each ID |
 | `make tests-sanitize` | The C suite (default, unsigned char, every profile) and the C++ suite under AddressSanitizer and UndefinedBehaviorSanitizer, every report fatal |
 | `make tests-compile` | Files in `tests/compile/` that must compile, and files that must fail to compile |
 | `make tests-cpp` | The C++ wrapper with g++ and clang++, C++11 and C++17, freestanding, and against an Arduino stub |

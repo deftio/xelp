@@ -368,6 +368,59 @@ struct Temp : public Printable {
     size_t printTo(Print& p) const override { return p.print("T=21"); }
 };
 
+static int t_arduino_crlf()
+{
+    StubStream normal, errors;
+    XelpArduino cli;
+    cli.begin("terminal", normal);
+    cli.errOutput(errors);
+    cli.parseKey('\n');
+    cli.println("print");
+    CHECK(!cli.crlfEnabled() && normal.out.has("\nxelp>print\r\n"), "TIO-14: begin leaves output raw");
+
+    normal.out.clear();
+    cli.crlf(true);
+    cli.parseKey('\n');
+    XelpOut(cli.raw(), "one\r", 0);
+    cli.write('\n');
+    cli.println("two");
+    cli.write('\n');
+    const char* expected = "\r\nxelp>one\r\ntwo\r\n\r\n";
+    CHECK(cli.crlfEnabled() && normal.out.n == XelpStrLen(expected) && normal.out.has(expected),
+          "TIO-14: Enter, C, and Print agree across split writes");
+
+    normal.out.clear();
+    cli.write('\r');
+    cli.outputEnable(false);
+    cli.write('x');
+    cli.err("raw\n");
+    cli.outputEnable(true);
+    cli.write('\n');
+    CHECK(normal.out.n == 2 && normal.out.has("\r\n"), "TIO-14: mute preserves previous output byte");
+    CHECK(errors.out.n == 4 && errors.out.has("raw\n"), "TIO-13: errors retain raw bytes");
+
+    cli.write('\r');
+    normal.out.clear();
+    XelpArduino copy(cli), assigned;
+    assigned = cli;
+    copy.write('\n');
+    assigned.write('\n');
+    CHECK(copy.crlfEnabled() && assigned.crlfEnabled() && normal.out.n == 4 && normal.out.has("\r\n\r\n"),
+          "TIO-15: copies retain policy with fresh previous-byte state");
+    normal.out.clear();
+    cli.crlf(false);
+    cli.crlf(true);
+    cli.write('\n');
+    CHECK(normal.out.n == 2 && normal.out.has("\r\n"), "TIO-14: toggling policy resets previous byte");
+    normal.out.clear();
+    cli.begin("new session", normal);
+    const uint8_t raw[] = {0, 0xff, '\n'};
+    CHECK(cli.write(raw, sizeof raw) == sizeof raw && !cli.crlfEnabled() && normal.out.n == 3 &&
+          normal.out.buf[0] == 0 && (unsigned char)normal.out.buf[1] == 0xff && normal.out.buf[2] == '\n',
+          "TIO-14: rebinding restores default and preserves raw binary output");
+    return XELP_S_OK;
+}
+
 void a_temp(XelpArduino& c, int, const char**) { c.println(36.5, 2); }
 XELPRESULT a_who(XelpArduino& c, int, const char**) { c.print(static_cast<const char*>(c.appPtr())); return XELP_S_OK; }
 XELPRESULT a_rawc(XELP* x, const char*, int)
@@ -489,6 +542,7 @@ int main()
     JumpBug_RunUnit(t_echo_mute_print,                 const_cast<char*>("echo, mute, print"));
     JumpBug_RunUnit(t_copy_and_reinit,                 const_cast<char*>("copy and reinit"));
     JumpBug_RunUnit(t_arduino_two_consoles,            const_cast<char*>("Arduino: two consoles"));
+    JumpBug_RunUnit(t_arduino_crlf,                    const_cast<char*>("TIO Arduino output"));
     JumpBug_RunUnit(t_arduino_common_table_and_copies, const_cast<char*>("Arduino: common table, copies"));
     JumpBug_PrintResults();
     int r = JumpBug_BuildPass();
