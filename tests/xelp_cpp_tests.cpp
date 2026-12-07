@@ -180,6 +180,12 @@ int t_two_consoles_one_table()
     pa.clear();
     typeLine(a, "help\n");
     CHECK(pa.has("add <a> <b>") && pb.empty(), "built-in help from a C++ table");
+#if XELP_HELP_PAD > 0 && defined(XELP_HELP_CMD)
+    /* longest name is "hello" (5): descriptions start at column 7 */
+    CHECK(pa.has("\nadd    add <a> <b>\n") && pa.has("\nhello  void handler\n") &&
+          pa.has("\n" XELP_HELP_CMD "   " XELP_HELP_CMD_STR "\n"),
+          "TIO-20: help aligns descriptions past the longest name");
+#endif
     pa.clear();
     typeLine(a, "hello\n");
     CHECK(pa.has(XELP_CLI_PROMPT) && pb.empty(), "prompt on the right console");
@@ -421,6 +427,13 @@ static int t_arduino_crlf()
     CHECK(cli.write(raw, sizeof raw) == sizeof raw && !cli.crlfEnabled() && normal.out.n == 3 &&
           normal.out.buf[0] == 0 && (unsigned char)normal.out.buf[1] == 0xff && normal.out.buf[2] == '\n',
           "TIO-14: rebinding restores default and preserves raw binary output");
+#if XELP_HELP_PAD > 0 && defined(XELP_HELP_CMD)
+    cli.crlf(true);
+    normal.out.clear();
+    cli.help();
+    CHECK(normal.out.has("\r\n" XELP_HELP_CMD "  " XELP_HELP_CMD_STR "\r\n"),
+          "TIO-20: help lines end in CR LF when crlf(true) is set");
+#endif
     return XELP_S_OK;
 }
 

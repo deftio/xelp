@@ -51,6 +51,7 @@ that apply.
 - **edit-no-history** - line editing without history
 - **err-fallback** - `XELP_ERR_FALLBACK` set to 1
 - **help-maxstr** - `XELP_HELP_MAXSTR` set to 64
+- **help-tab** - `XELP_HELP_PAD` set to 0: help separates name and description with a tab
 - **hist-depth3** - a history depth that is not a power of two
 - **lf-only** - LF is the only Enter byte
 - **no-help-cmd** - built-in `help` command turned off

@@ -182,6 +182,7 @@ XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");
 | `XELP_HELP_CMD` | `"help"` | Command word xelp answers itself with `XelpHelp()` when no table entry has that name. `#undef` to turn the built-in off. |
 | `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
 | `XELP_HELP_MAXSTR` | 0 | Bytes read from each help string; 0 means no limit |
+| `XELP_HELP_PAD` | 16 | Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab |
 
 ## Error Channel
 

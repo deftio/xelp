@@ -275,3 +275,18 @@ tabs from `pages/demo/`. To rebuild the module hosted by the demo, run
 The build also checks the C++ example with the wasm32 target. The checked-in
 module serves directly from GitHub Pages. Building the site HTML does not
 require the WebAssembly toolchain.
+
+Rebuild the module whenever `src/` changes, or the demo shows the old
+behavior; nothing checks it automatically. Without a local wasm toolchain,
+the cross-build image has Clang 14 with wasm32, and Ubuntu's `lld-14`
+package adds `wasm-ld`:
+
+```bash
+docker run --rm --platform linux/amd64 -v "$PWD":/w -w /w xelp-crossbuild:latest \
+  bash -c 'apt-get update -qq && apt-get install -y -qq lld-14 &&
+           WEB_CC=clang-14 WEB_WASM_LD=wasm-ld-14 bash tools/build_web_demo.sh'
+```
+
+Different Clang versions produce different bytes for the same source (the
+0.4.2 module was rebuilt this way), so check a rebuilt module by running it,
+not by comparing bytes.

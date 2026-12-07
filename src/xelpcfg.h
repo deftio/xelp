@@ -195,6 +195,15 @@
 #define XELP_HELP_MAXSTR     0
 #endif
 
+/* XELP_HELP_PAD -- the column where help descriptions start (TIO-20).  Each
+   section pads its names with spaces to its longest name, at most
+   XELP_HELP_PAD bytes, then adds two spaces; a longer name gets just the two
+   spaces.  0 separates name and description with one tab instead, as before
+   0.4.2, and saves the width pass. */
+#ifndef XELP_HELP_PAD
+#define XELP_HELP_PAD        16
+#endif
+
 /****************************************************************************************************
   prompt string, leave undefined (commented out) for no prompt and to save space
   if a fixed string is provided such as "xelp>" then all instances will use this prompt.

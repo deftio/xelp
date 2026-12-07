@@ -40,7 +40,7 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 ## Docs
 
 - [Quick Start by Platform](https://github.com/deftio/xelp/blob/master/docs/quickstart.md): Install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal (C and C++) and Linux
-- [Terminal Guide](https://github.com/deftio/xelp/blob/master/docs/terminal.md): Interactive editing, key decoding, output, and transport behavior (rules TIO-01..TIO-19)
+- [Terminal Guide](https://github.com/deftio/xelp/blob/master/docs/terminal.md): Interactive editing, key decoding, output, and transport behavior (rules TIO-01..TIO-20)
 - [AGENTS.md](https://github.com/deftio/xelp/blob/master/AGENTS.md): AI coding agent reference -- function signatures, setup patterns, parser internals, common mistakes, testing patterns
 - [API Reference](https://github.com/deftio/xelp/blob/master/docs/api-reference.md): All public types, functions, macros, return codes, and the C++ wrapper
 - [C++ Guide](https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md): XelpCLI and XelpArduino usage
@@ -196,6 +196,6 @@ or another task hands input to the owner through a queue.
 - `XELP_ENABLE_FULL` -- forces KEY, CLI, THR and HELP on; the other options keep their settings (xelpcfg.h turns every feature on by default)
 - `XELP_CONFIG_OVERRIDE` -- use project-specific xelp_ovr.h for config
 
-Other settings: `XELP_HELP_CMD`, `XELP_HELP_CMD_STR`, `XELP_HELP_MAXSTR`,
+Other settings: `XELP_HELP_CMD`, `XELP_HELP_CMD_STR`, `XELP_HELP_MAXSTR`, `XELP_HELP_PAD`,
 `XELP_ERR_FALLBACK`, `XELPNUM`/`XELPUNUM`/`XELPNUM_MAX`/`XELPNUM_MIN`/`XELPUNUM_MAX`,
 `XELP_CMDBUFSZ`, `XELP_ARGV_MAX`, `XELP_ARGVBUFSZ`, `XELP_MAX_EASY_ARGV` (C++).

@@ -60,6 +60,7 @@ REQUIRED = {
     "TIO-17": ["term:key-only", "term:thr-only", "term:no-cli", "term:cli-only", "term:full"],
     "TIO-18": ["default", "term:thr-only", "term:no-cli"],
     "TIO-19": EDITORS,
+    "TIO-20": ["default", "cli-only", "help-tab", "help-maxstr", "no-help-cmd", "cpp", "term:key-only"],
 }
 
 RULE_RE = re.compile(r"\b(TIO-\d{2})\b")

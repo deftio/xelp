@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hwterm import Report, Serial, find_port  # noqa: E402
+from hwterm import Report, Serial, find_port, help_aligned  # noqa: E402
 
 P = b"xelp>"
 
@@ -31,6 +31,9 @@ def main():
     r.check(got == b"\r\n" + P, "TIO-12 empty Enter: CR LF and the prompt", got)
     got = s.talk(b"info\r")
     r.check(got == b"info\r\nxelp 0.4.2\r\n" + P, "info runs; output is CR LF (crlf(true), TIO-14)", got)
+    got = s.talk(b"help\r", quiet=0.8)
+    r.check(help_aligned(got, "\r\n") and got.endswith(b"\r\n" + P),
+            "TIO-20 help: descriptions line up past the longest name, CR LF line ends", got)
     got = s.talk(b"whoami\r")
     r.check(got == b"whoami\r\nusb\r\n" + P, "whoami reads the console's own context", got)
     got = s.talk(b"admin\r")

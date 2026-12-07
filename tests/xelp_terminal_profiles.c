@@ -6,7 +6,7 @@
 #include "xelp.h"
 
 typedef struct {
-    char bytes[32];
+    char bytes[64];
     int count;
 } Capture;
 
@@ -81,6 +81,25 @@ int main(void)
 
 #ifdef XELP_ENABLE_KEY
     XELP_SET_FN_KEY(x, keys);
+#endif
+#if defined(XELP_ENABLE_HELP) && defined(XELP_ENABLE_KEY) && !defined(XELP_ENABLE_CLI)
+    {
+        /* TIO-20: the key section pads to its longest key name. */
+        static const XELPKeyFuncMapEntry named[] = {
+            { &key, '1', "one" },
+            { &key, XELP_KEYCODE_UP, "up" },
+            XELP_FUNC_ENTRY_LAST
+        };
+        static const char want[] = "terminal profiles\nKey functions\n1   one\nUp  up\n";
+        int i, same;
+        XELP_SET_FN_KEY(x, named);
+        out.count = 0;
+        XelpHelp(&x);
+        same = out.count == (int)sizeof(want) - 1;
+        for (i = 0; same && i < out.count; i++) same = out.bytes[i] == want[i];
+        check(same, "TIO-20: KEY help pads to the longest key name");
+        XELP_SET_FN_KEY(x, keys);
+    }
 #endif
 #ifdef XELP_ENABLE_THR
     XELP_SET_FN_THR(x, &thr);

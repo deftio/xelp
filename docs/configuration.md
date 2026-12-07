@@ -168,6 +168,7 @@ They apply when `XELP_ENABLE_HELP` is defined.
 | `XELP_HELP_CMD` | `"help"` | The command word xelp answers itself with `XelpHelp()`. The application's table is searched first, so a table entry with this name always wins; the built-in runs only when no entry matched, before the default handler. `#undef` it to turn the built-in off. |
 | `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
 | `XELP_HELP_MAXSTR` | 0 | How many bytes `XelpHelp` reads from each help string (about text, command names, help strings). 0 means no limit: strings print up to their terminator. A positive value bounds each read. |
+| `XELP_HELP_PAD` | 16 | Where help descriptions start. Each section pads its names with spaces to its longest name, at most this many bytes, then adds two spaces, so descriptions line up; a longer name gets just the two spaces. 0 separates name and description with a tab instead, as before 0.4.2, and saves 164 bytes on ARM Thumb ([TIO-20](terminal.md#help)). |
 | `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Header for KEY command help section |
 | `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Header for CLI command help section |
 | `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message shown at top of help |

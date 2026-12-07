@@ -152,7 +152,7 @@ this page is the full reference: every key, byte and rule, with the tests that c
 <tr>
 <td><code>XELP_ENABLE_HELP</code></td>
 <td>the built-in <code>help</code> command and <code>XelpHelp</code></td>
-<td>lists CLI and KEY tables</td>
+<td>lists CLI and KEY tables, aligned by <code>XELP_HELP_PAD</code> (<a href="#help">TIO-20</a>)</td>
 </tr>
 <tr>
 <td><code>XELP_ENABLE_KEY</code></td>
@@ -654,6 +654,22 @@ const XELPCLIFuncMapEntry login_commands[] = {
 <li><strong>Separate routes</strong> — Direct application writes and bytes delivered to the THR callback follow their own output policy.</li>
 <li><strong>Arduino <code>Print::write</code></strong> - returns the count the console accepted. Whether the transport delivered them is up to the stream.</li>
 </ul>
+<h2 id="help">Help</h2>
+<p><code>help</code> (or a key bound to <code>XelpHelp</code>) lists the about text, then the KEY table and the CLI table, one command per line.</p>
+<p><strong>TIO-20 Help layout.</strong> Each line is the name, padding, the description and LF. Within a section, descriptions start two spaces past the longest name, so they line up. The column is capped at <code>XELP_HELP_PAD</code> (default 16): a longer name is followed by two spaces only. With <code>XELP_HELP_PAD</code> set to 0, a single tab separates name and description instead, as before 0.4.2.</p>
+<pre><code class="language-text">CLI functions
+led         set an LED
+brightness  set level
+go          run
+help        list commands
+</code></pre>
+<ul>
+<li><strong>Each section on its own</strong> - the KEY section pads to its longest key name (<code>?</code>, <code>Up</code>, <code>0xFF1234</code>), the CLI section to its longest command, including the built-in <code>help</code> line when it is listed.</li>
+<li><strong>Spaces, not tabs</strong> - the padding is plain spaces, so it lines up on terminals and BLE apps that show a tab as one space or not at all. Width counts bytes; a name with multi-byte UTF-8 characters lines up a little short.</li>
+<li><strong>What it skips</strong> - entries without a name are not listed and do not count toward the width, as in dispatch.</li>
+<li><strong>Output rules</strong> - help is ordinary output: mute silences it, and the CR LF rule (TIO-14) applies to its line ends. <code>XELP_HELP_MAXSTR</code> bounds each string, and the width uses the bounded length.</li>
+<li><strong>Scripts that read help</strong> - split each line at the first run of two or more spaces (or at the tab, with <code>XELP_HELP_PAD</code> 0).</li>
+</ul>
 <h2 id="line-endings">Line endings</h2>
 <p>xelp writes LF (<code>\n</code>) at the end of its own lines. Arduino's <code>Print::println()</code> writes CR LF. A raw terminal needs one convention on the whole port.</p>
 <p><strong>TIO-14 Line endings on the wire.</strong></p>
@@ -864,6 +880,11 @@ const XELPCLIFuncMapEntry login_commands[] = {
 <td>TIO-19</td>
 <td>Full line and overflow recovery</td>
 <td><a href="#full-line">Full line</a></td>
+</tr>
+<tr>
+<td>TIO-20</td>
+<td>Help layout</td>
+<td><a href="#help">Help</a></td>
 </tr>
 </tbody>
 </table>

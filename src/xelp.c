@@ -329,24 +329,74 @@ static void _xelpHistRecall(XELP *ths, int dir) {
 
 #if defined(XELP_ENABLE_HELP) && defined(XELP_ENABLE_KEY)
 /*****************************************
- _xelpPrintKeyName() - print human-readable name for a keycode in help output
+ _xelpKeyName() - print the human-readable name of a keycode in help output
+ and return its length in bytes.  Output follows the mute setting.
  */
-static void _xelpPrintKeyName(XELP *ths, XELPKEYCODE key) {
+static int _xelpKeyName(XELP *ths, XELPKEYCODE key) {
     static const XELPKEYCODE codes[] = {
         XELP_KEYCODE_UP,  XELP_KEYCODE_DOWN, XELP_KEYCODE_LEFT, XELP_KEYCODE_RIGHT,
         XELP_KEYCODE_HOME,XELP_KEYCODE_END,  XELP_KEYCODE_KDEL, XELP_KEYCODE_INS,
         XELP_KEYCODE_PGUP,XELP_KEYCODE_PGDN };
     static const char names[] = "UpDnLtRtHmEnDlInPUPD";
     static const char hex[]   = "0123456789ABCDEF";
-    int i;
-    if (!XELP_KC_IS_MULTI(key)) { _XOUTC(ths, (char)key); return; }
+    int i, n = 0;
+#define _KN_PUT(c) do { _XOUTC(ths, (c)); n++; } while (0)
+    if (!XELP_KC_IS_MULTI(key)) { _KN_PUT((char)key); return n; }
     for (i = (int)(sizeof(codes)/sizeof(codes[0])); i--;)
-        if (key == codes[i]) { _XOUTC(ths, names[i*2]); _XOUTC(ths, names[i*2+1]); return; }
-    _XOUTC(ths, '0'); _XOUTC(ths, 'x');
+        if (key == codes[i]) { _KN_PUT(names[i*2]); _KN_PUT(names[i*2+1]); return n; }
+    _KN_PUT('0'); _KN_PUT('x');
     for (i = 28; i >= 0; i -= 4) {
         char nib = (char)((key >> i) & 0xF);
-        if (nib || i < 8) _XOUTC(ths, hex[(int)nib]);
+        if (nib || i < 8) _KN_PUT(hex[(int)nib]);
     }
+#undef _KN_PUT
+    return n;
+}
+#endif
+
+#if defined(XELP_ENABLE_HELP) && (defined(XELP_ENABLE_CLI) || defined(XELP_ENABLE_KEY))
+/*****************************************
+ _xelpHelpRow() - finish a help line after a name of len bytes: pad to the
+ description column w (capped at XELP_HELP_PAD) plus two spaces, or a tab
+ when XELP_HELP_PAD is 0, then the description and LF (TIO-20).
+ */
+static void _xelpHelpRow(XELP *ths, int len, int w, const char *desc) {
+#if XELP_HELP_PAD > 0
+    if (w > XELP_HELP_PAD) w = XELP_HELP_PAD;
+    len = (len < w ? w - len : 0) + 2;
+    while (len--) _PUTC(' ');
+#else
+    (void)len; (void)w;
+    _PUTC('\t');
+#endif
+    XelpOut(ths, desc, XELP_HELP_MAXSTR);
+    _PUTC('\n');
+}
+#endif
+
+#if defined(XELP_ENABLE_HELP) && defined(XELP_ENABLE_CLI)
+#if XELP_HELP_PAD > 0 && XELP_HELP_MAXSTR > 0
+/*****************************************
+ _xelpHelpLen() - bytes XelpHelp prints for a name, bounded like the print
+ */
+static int _xelpHelpLen(const char *s) {
+    int n = 0;
+    while (n < XELP_HELP_MAXSTR && s[n]) n++;
+    return n;
+}
+#define _HELP_LEN(s) _xelpHelpLen(s)
+#elif XELP_HELP_PAD > 0
+#define _HELP_LEN(s) XelpStrLen(s)
+#else
+#define _HELP_LEN(s) 0
+#endif
+
+/*****************************************
+ _xelpHelpCmd() - one CLI help line
+ */
+static void _xelpHelpCmd(XELP *ths, const char *name, int w, const char *desc) {
+    XelpOut(ths, name, XELP_HELP_MAXSTR);
+    _xelpHelpRow(ths, _HELP_LEN(name), w, desc);
 }
 #endif
 
@@ -477,57 +527,64 @@ void XelpDiscardInput(XELP *ths)
 XELPRESULT XelpHelp(XELP* ths)
 {
 #ifdef XELP_ENABLE_KEY
-	const XELPKeyFuncMapEntry *e = ths->mpKeyModeFuncs;
+	const XELPKeyFuncMapEntry *e;
+	int pass;
+	char mute;
 #endif
 #ifdef XELP_ENABLE_CLI
-	const XELPCLIFuncMapEntry *s = ths->mpCLIModeFuncs;
+	const XELPCLIFuncMapEntry *s;
 	int builtin = 0;
 #endif
-	const int x = XELP_HELP_MAXSTR;   /* 0 = print each string to its terminator */
+	int w = 0, n;   /* w: the longest name in a section; the row caps it (TIO-20) */
 
-	XelpOut(ths,XELP_HELP_ABT_STR,x);
+	XelpOut(ths,XELP_HELP_ABT_STR,XELP_HELP_MAXSTR);
 #ifdef XELP_ENABLE_KEY
+	e = ths->mpKeyModeFuncs;
 	if (e && e->mFunPtr) {
-		XelpOut(ths,XELP_HELP_KEY_STR,x);
-		while (e->mFunPtr) {
-			_xelpPrintKeyName(ths, e->mKey);
-			_PUTC('\t');
-			XelpOut(ths,e->mpHelpString,x);
-			_PUTC('\n');
-			e++;
+		XelpOut(ths,XELP_HELP_KEY_STR,XELP_HELP_MAXSTR);
+		/* pass 0 measures the names with output muted (skipped when
+		   XELP_HELP_PAD is 0), pass 1 prints them with the caller's setting */
+		mute = ths->mOutEnable;
+		for (pass = XELP_HELP_PAD > 0 ? 0 : 1; pass < 2; pass++) {
+			ths->mOutEnable = pass ? mute : 0;
+			for (e = ths->mpKeyModeFuncs; e->mFunPtr; e++) {
+				n = _xelpKeyName(ths, e->mKey);
+				if (!pass) { if (n > w) w = n; }
+				else _xelpHelpRow(ths, n, w, e->mpHelpString);
+			}
 		}
 	}
+	w = 0;
 #endif
 #ifdef XELP_ENABLE_CLI
 #ifdef XELP_HELP_CMD
 	/* list the built-in help command too, unless the table has its own */
 	builtin = 1;
-	if (s) {
-		const XELPCLIFuncMapEntry *f;
-		for (f = s; f->mFunPtr; f++)
-			if (f->mpCmd && XelpStrEq(XELP_HELP_CMD, XelpStrLen(XELP_HELP_CMD), f->mpCmd) == XELP_S_OK)
-				builtin = 0;
-	}
 #endif
-	if ((s && s->mFunPtr) || builtin) {
-		XelpOut(ths,XELP_HELP_CLI_STR,x);
-		for (; s && s->mFunPtr; s++) {
-			if (!s->mpCmd) continue;           /* nameless entry: skipped, as in dispatch */
-			XelpOut(ths,s->mpCmd,x);
-			_PUTC('\t');
-			XelpOut(ths,s->mpHelpString,x);
-			_PUTC('\n');
-		}
+	for (s = ths->mpCLIModeFuncs; s && s->mFunPtr; s++) {
+		if (!s->mpCmd) continue;           /* nameless entry: skipped, as in dispatch */
 #ifdef XELP_HELP_CMD
-		if (builtin) {
-			XelpOut(ths,XELP_HELP_CMD,x);
-			_PUTC('\t');
-			XelpOut(ths,XELP_HELP_CMD_STR,x);
-			_PUTC('\n');
-		}
+		if (XelpStrEq(XELP_HELP_CMD, XelpStrLen(XELP_HELP_CMD), s->mpCmd) == XELP_S_OK)
+			builtin = 0;
+#endif
+		if ((n = _HELP_LEN(s->mpCmd)) > w) w = n;
+	}
+#ifdef XELP_HELP_CMD
+	if (builtin && (n = _HELP_LEN(XELP_HELP_CMD)) > w) w = n;
+#endif
+	s = ths->mpCLIModeFuncs;
+	if ((s && s->mFunPtr) || builtin) {
+		XelpOut(ths,XELP_HELP_CLI_STR,XELP_HELP_MAXSTR);
+		for (; s && s->mFunPtr; s++)
+			if (s->mpCmd)                  /* nameless entry: skipped, as in dispatch */
+				_xelpHelpCmd(ths, s->mpCmd, w, s->mpHelpString);
+#ifdef XELP_HELP_CMD
+		if (builtin)
+			_xelpHelpCmd(ths, XELP_HELP_CMD, w, XELP_HELP_CMD_STR);
 #endif
 	}
 #endif
+	(void)w; (void)n;   /* a THR-only build lists no sections */
 	return XELP_S_OK;
 }
 #endif

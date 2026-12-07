@@ -37,11 +37,11 @@ xelp>help
 xelp example -- type help
 
 CLI functions
-info	library version
-led	led <n> on|off
-num	num <n> -- decimal and hex
-echo	echo <args...>
-help	list commands
+info  library version
+led   led <n> on|off
+num   num <n> -- decimal and hex
+echo  echo <args...>
+help  list commands
 xelp>
 ```
 

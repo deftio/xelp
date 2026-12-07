@@ -68,6 +68,25 @@ class Serial:
         os.close(self.fd)
 
 
+def help_aligned(got, eol, pad=16):
+    """TIO-20: the CLI section of help pads every name with spaces so the
+    descriptions start two columns past the longest name (at most pad)."""
+    text = got.decode("ascii", "replace")
+    if "\t" in text or ("CLI functions" + eol) not in text:
+        return False
+    body = text.split("CLI functions" + eol, 1)[1]
+    lines = [ln for ln in body.split(eol) if ln and not ln.startswith("xelp>")]
+    if len(lines) < 2:
+        return False
+    names = [ln.split(" ", 1)[0] for ln in lines]
+    w = min(max(len(n) for n in names), pad)
+    for ln, n in zip(lines, names):
+        col = max(w, len(n)) + 2
+        if ln[len(n):col] != " " * (col - len(n)) or ln[col:col + 1] in ("", " "):
+            return False
+    return True
+
+
 class Report:
     """PASS/FAIL lines and a final count."""
 

@@ -33,7 +33,7 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
-<h2>v0.4.2 (2026-12-06)</h2>
+<h2>v0.4.2 (2026-12-07)</h2>
 <p>Terminal behavior is specified and tested across CLI, KEY and THR. The update
 fixes masked redraw and history, unifies Backspace, adds Ctrl+U, and keeps
 CRLF and cursor keys consistent across packet boundaries. Arduino consoles
@@ -48,11 +48,14 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
   line that exactly fills the terminal row does not wrap.</li>
   <li><strong>The BLE examples</strong> no longer send one client's queued output to
   the next client, and a new client gets a fresh console.</li>
+  <li><strong>Help lines up its descriptions</strong> past the longest command name
+  (up to <code>XELP_HELP_PAD</code>, default 16 columns), using spaces instead of a
+  tab. <code>XELP_HELP_PAD 0</code> keeps the tab.</li>
 </ul>
 
 <h3>Tests and tooling</h3>
 <ul>
-  <li><strong>Every mode combination is tested:</strong> the unit suite runs in 15
+  <li><strong>Every mode combination is tested:</strong> the unit suite runs in 16
   profiles, and builds without CLI have their own labelled checks.</li>
   <li><strong><code>make io-contract</code></strong> requires every terminal rule to
   have a passing, labelled test in each build that must cover it, reading only
@@ -61,7 +64,7 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
   instance on every architecture, as JSON and Markdown, compared with the previous
   release. Sizes are information, not a gate.</li>
   <li><strong>ESP32-S3 hardware checks:</strong> <code>make hw-esp32s3</code> flashes
-  the USB + BLE example and runs 23 USB serial and 14 BLE checks against the board.</li>
+  the USB + BLE example and runs 24 USB serial and 15 BLE checks against the board.</li>
   <li><strong>JumpBug 1.1.0:</strong> warnings can fail the run (the xelp suites turn
   this on), failures print file and line, and the YAML log is valid YAML.</li>
 </ul>

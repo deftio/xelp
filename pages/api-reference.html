@@ -276,7 +276,9 @@ calls <code>XelpErr</code> itself; it reports through R0.</p>
 <p>Print the about text and all registered KEY and CLI commands, plus the
 built-in help command when the table has no entry of that name. Only
 available when <code>XELP_ENABLE_HELP</code> is defined. Strings print in full unless
-<code>XELP_HELP_MAXSTR</code> sets a limit.</p>
+<code>XELP_HELP_MAXSTR</code> sets a limit. Descriptions line up two spaces past the
+longest name in each section, up to <code>XELP_HELP_PAD</code> columns
+(<a href="terminal.html#help">TIO-20</a>).</p>
 
 <h2 id="tokenizer">Tokenizer</h2>
 
@@ -648,6 +650,7 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 <tr><td><code>XELP_ESC_MAP</code></td><td><code>"n\x0A" "t\x09" ""</code></td><td>Escape expansion table for quoted strings in <code>XelpBuf2Argv</code></td></tr>
 <tr><td><code>XELP_HELP_CMD</code></td><td><code>"help"</code></td><td>Command word answered by the built-in help</td></tr>
 <tr><td><code>XELP_HELP_MAXSTR</code></td><td>0</td><td>Max bytes read from each help string (0 = no limit)</td></tr>
+<tr><td><code>XELP_HELP_PAD</code></td><td>16</td><td>Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab</td></tr>
 <tr><td><code>XELP_ERR_FALLBACK</code></td><td>0</td><td><code>XelpErr</code> with no error callback: 0 drops, 1 uses normal output</td></tr>
 <tr><td><code>XELPNUM_MAX</code>, <code>XELPNUM_MIN</code>, <code>XELPUNUM_MAX</code></td><td><code>LONG_MAX</code>, <code>LONG_MIN</code>, <code>ULONG_MAX</code></td><td>Range of the number types</td></tr>
 <tr><td><code>XELP_MODE_CLI</code></td><td>0x00</td><td>CLI mode identifier</td></tr>
@@ -671,17 +674,17 @@ percent.</p>
 <tbody>
 <tr><td>KEY only</td><td>484</td><td><code>XELP_ENABLE_KEY</code></td></tr>
 <tr><td>CLI only</td><td>2164</td><td><code>XELP_ENABLE_CLI</code></td></tr>
-<tr><td>CLI + help</td><td>2423</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + help</td><td>2499</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
 <tr><td>CLI + key</td><td>2260</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI + help + key</td><td>2821</td><td>CLI + both</td></tr>
-<tr><td>CLI + help + key + thru</td><td>2861</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>CLI + help + key</td><td>2961</td><td>CLI + both</td></tr>
+<tr><td>CLI + help + key + thru</td><td>3001</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
 <tr><td>CLI + line edit</td><td>2724</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
-<tr><td>CLI + LE + help</td><td>2983</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + LE + help + key</td><td>3397</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>+ thru</td><td>3441</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>+ argv</td><td>3786</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
-<tr><td>+ number output</td><td>4174</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
-<tr><td>+ history (everything)</td><td>4782</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
+<tr><td>CLI + LE + help</td><td>3059</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + LE + help + key</td><td>3537</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>+ thru</td><td>3581</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>+ argv</td><td>3926</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
+<tr><td>+ number output</td><td>4314</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
+<tr><td>+ history (everything)</td><td>4922</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
 </tbody>
 </table>
 <p>Run <code>make sizes</code> to regenerate this table for your toolchain.</p>

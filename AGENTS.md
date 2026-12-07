@@ -716,6 +716,7 @@ These control the built-in help and where `XelpErr` text goes.
 | `XELP_HELP_CMD` | `"help"` | Command word answered by the built-in help. `#undef` to turn it off. |
 | `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
 | `XELP_HELP_MAXSTR` | 0 | Max bytes read from each help string; 0 = no limit |
+| `XELP_HELP_PAD` | 16 | Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab |
 | `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Section header for KEY commands |
 | `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Section header for CLI commands |
 | `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message at top of help |
@@ -1391,10 +1392,10 @@ platform, and the C examples.
 | KEY only | 484 | 424 |
 | CLI only | 2164 | 1928 |
 | CLI + line edit | 2724 | 2368 |
-| CLI + line edit + help + key | 3397 | 3045 |
-| + THR | 3441 | 3085 |
-| + argv + number output | 4174 | 3818 |
-| + history (everything on) | 4782 | 4390 |
+| CLI + line edit + help + key | 3537 | 3045 |
+| + THR | 3581 | 3085 |
+| + argv + number output | 4314 | 3818 |
+| + history (everything on) | 4922 | 4390 |
 
 One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
 only, 160 bytes with CLI, line edit and help, and 564 bytes with everything

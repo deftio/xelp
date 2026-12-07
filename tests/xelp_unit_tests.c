@@ -5896,6 +5896,15 @@ static int tport_has(const TPort *p, const char *s) {
 }
 /* One output function for any number of consoles: the port comes from the
    instance's application pointer. */
+/* exact byte comparison of everything a port received */
+static int tport_is(const TPort *p, const char *s, int n) {
+    int i;
+    if (p->n != n) return 0;
+    for (i = 0; i < n; i++) if (p->buf[i] != s[i]) return 0;
+    return 1;
+}
+#define TPORT_IS(p, lit) tport_is((p), (lit), (int)sizeof(lit) - 1)
+
 static void tport_out(XELP *x, char c) {
     TPort *p = (TPort *)XELP_GET_APP_PTR(*x);
     if (p) tport_put(p, c);
@@ -6145,6 +6154,121 @@ XELPRESULT test_TableRules(void) {
 }
 
 #if defined(XELP_ENABLE_HELP)
+/* Help layout (TIO-20).  T_HELP_GAP(sp) is the separator after a name: the
+   given spaces when help pads, a tab when XELP_HELP_PAD is 0.  T_HELP_GAP2
+   follows the longest name (two spaces when padding). */
+#if XELP_HELP_PAD > 0
+#define T_HELP_GAP(sp) sp
+#else
+#define T_HELP_GAP(sp) "\t"
+#endif
+#define T_HELP_GAP2 T_HELP_GAP("  ")
+
+static XELPRESULT t20_cmd(XELP *x, const char *a, int n) { (void)x; (void)a; (void)n; return XELP_S_OK; }
+#ifdef XELP_ENABLE_KEY
+static XELPRESULT t20_key(XELP *x, XELPKEYCODE k) { (void)x; (void)k; return XELP_S_OK; }
+#endif
+
+static void t20_setup(XELP *x, TPort *out) {
+    XelpInit(x, "a");
+    XELP_SET_FN_OUT(*x, &tport_out);
+    XELP_SET_APP_PTR(*x, out);
+    tport_clear(out);
+}
+
+XELPRESULT test_HelpLayout(void) {
+    XELP x;
+    TPort out;
+#ifdef XELP_ENABLE_CLI
+    static const XELPCLIFuncMapEntry kMixed[] = {
+        { &t20_cmd, "led",        "set an LED" },
+        { &t20_cmd, 0,            "nameless"   },   /* skipped, does not count */
+        { &t20_cmd, "brightness", "set level"  },
+        { &t20_cmd, "go",         "run"        },
+        XELP_FUNC_ENTRY_LAST
+    };
+    static const XELPCLIFuncMapEntry kLong[] = {
+        { &t20_cmd, "averyveryverylongcommand", "too long" },
+        { &t20_cmd, "sixteen-chars-ab",         "at the cap" },
+        { &t20_cmd, "x",                        "short" },
+        XELP_FUNC_ENTRY_LAST
+    };
+#ifdef XELP_HELP_CMD
+#define T20_HELP_W10 XELP_HELP_CMD T_HELP_GAP("        ") XELP_HELP_CMD_STR "\n"
+#define T20_HELP_W16 XELP_HELP_CMD T_HELP_GAP("              ") XELP_HELP_CMD_STR "\n"
+#define T20_HELP_W4  XELP_HELP_CMD T_HELP_GAP("  ") XELP_HELP_CMD_STR "\n"
+#else
+#define T20_HELP_W10 ""
+#define T20_HELP_W16 ""
+#define T20_HELP_W4  ""
+#endif
+
+    /* names pad to the longest; nameless entries are skipped */
+    t20_setup(&x, &out);
+    XELP_SET_FN_CLI(x, kMixed);
+    XelpHelp(&x);
+    T_EXPECT(TPORT_IS(&out, "a" "\nCLI functions\n"
+                            "led"        T_HELP_GAP("         ") "set an LED\n"
+                            "brightness" T_HELP_GAP("  ")        "set level\n"
+                            "go"         T_HELP_GAP("          ") "run\n"
+                            T20_HELP_W10),
+             "TIO-20: descriptions start one column, two spaces past the longest name");
+
+    /* a name longer than the cap gets two spaces; one at the cap pads to it */
+#if XELP_HELP_PAD == 16 || XELP_HELP_PAD == 0
+    t20_setup(&x, &out);
+    XELP_SET_FN_CLI(x, kLong);
+    XelpHelp(&x);
+    T_EXPECT(TPORT_IS(&out, "a" "\nCLI functions\n"
+                            "averyveryverylongcommand" T_HELP_GAP("  ") "too long\n"
+                            "sixteen-chars-ab" T_HELP_GAP("  ") "at the cap\n"
+                            "x" T_HELP_GAP("                 ") "short\n"
+                            T20_HELP_W16),
+             "TIO-20: the column is capped at XELP_HELP_PAD; longer names get two spaces");
+#endif
+
+    /* mute silences the listing like any ordinary output */
+    t20_setup(&x, &out);
+    XELP_SET_FN_CLI(x, kMixed);
+    XELP_SET_OUT_ENABLE(x, 0);
+    XelpHelp(&x);
+    T_EXPECT(out.n == 0, "TIO-20: mute silences help");
+#endif /* XELP_ENABLE_CLI */
+
+#ifdef XELP_ENABLE_KEY
+    {
+        static const XELPKeyFuncMapEntry kKeys[] = {
+            { &t20_key, '?',             "help"    },
+            { &t20_key, XELP_KEYCODE_UP, "up"      },
+            { &t20_key, 0x00FF1234UL,    "unnamed" },
+            XELP_FUNC_ENTRY_LAST
+        };
+        t20_setup(&x, &out);
+        T_SET_KEY(x, kKeys);
+        XelpHelp(&x);
+        T_EXPECT(TPORT_IS(&out, "a" "\nKey functions\n"
+                                "?"        T_HELP_GAP("         ") "help\n"
+                                "Up"       T_HELP_GAP("        ")  "up\n"
+                                "0xFF1234" T_HELP_GAP("  ")        "unnamed\n"
+#if defined(XELP_ENABLE_CLI) && defined(XELP_HELP_CMD)
+                                "\nCLI functions\n" T20_HELP_W4
+#endif
+                                ),
+                 "TIO-20: the key section pads to its own longest key name");
+        T_EXPECT(x.mOutEnable, "TIO-20: help leaves output enabled");
+        t20_setup(&x, &out);
+        T_SET_KEY(x, kKeys);
+        XELP_SET_OUT_ENABLE(x, 0);
+        XelpHelp(&x);
+        T_EXPECT(out.n == 0 && !x.mOutEnable, "TIO-20: muted help prints no key names and stays muted");
+    }
+#endif
+    return XELP_S_OK;
+}
+
+#endif
+
+#if defined(XELP_ENABLE_HELP)
 XELPRESULT test_BuiltinHelp(void) {
     XELP x;
     TPort out;
@@ -6177,7 +6301,7 @@ XELPRESULT test_BuiltinHelp(void) {
     tport_clear(&out);
     XelpParse(&x, "help", 4);
     T_EXPECT(tport_has(&out, "about-help") && tport_has(&out, "go"), "built-in help answers from a C table");
-    T_EXPECT(tport_has(&out, XELP_HELP_CMD "\t" XELP_HELP_CMD_STR), "listing includes the built-in help line");
+    T_EXPECT(tport_has(&out, XELP_HELP_CMD T_HELP_GAP2 XELP_HELP_CMD_STR), "listing includes the built-in help line");
     T_EXPECT(gT2DefHits == 0 && XELP_R0(x) == XELP_S_OK, "built-in help does not reach the default handler");
 
     tport_clear(&out);
@@ -6188,7 +6312,7 @@ XELPRESULT test_BuiltinHelp(void) {
     XELP_SET_FN_CLI(x, 0);
     tport_clear(&out);
     XelpParse(&x, "help", 4);
-    T_EXPECT(tport_has(&out, "about-help") && tport_has(&out, XELP_HELP_CMD "\t"), "help with no table");
+    T_EXPECT(tport_has(&out, "about-help") && tport_has(&out, XELP_HELP_CMD T_HELP_GAP2), "help with no table");
 
     /* the application's own help wins and the built-in line is not listed */
     XELP_SET_FN_CLI(x, kOwnHelp);
@@ -6632,13 +6756,6 @@ static XELPRESULT test_TerminalBridgeDeferred(void) {
  and requires every rule to pass in the builds that contain its mode.
  Output is compared byte for byte through the output callback.
  */
-static int tport_is(const TPort *p, const char *s, int n) {
-    int i;
-    if (p->n != n) return 0;
-    for (i = 0; i < n; i++) if (p->buf[i] != s[i]) return 0;
-    return 1;
-}
-#define TPORT_IS(p, lit) tport_is((p), (lit), (int)sizeof(lit) - 1)
 
 static int gTioRuns;
 static XELPRESULT tio_go(XELP *x, const char *a, int n) {
@@ -7316,6 +7433,7 @@ int run_tests() {
     JumpBug_RunUnit(test_TableRules,"TableRules");
 #ifdef XELP_ENABLE_HELP
     JumpBug_RunUnit(test_BuiltinHelp,"BuiltinHelp");
+    JumpBug_RunUnit(test_HelpLayout,"TIO help layout");
 #endif
     /* copies, discard, overflow, and the terminal contract (TIO-xx);
        make io-contract checks these ran in each required build */

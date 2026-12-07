@@ -21,7 +21,7 @@ from pathlib import Path
 from bleak import BleakClient, BleakScanner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hwterm import Report, Serial, find_port  # noqa: E402
+from hwterm import Report, Serial, find_port, help_aligned  # noqa: E402
 
 NUS = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"     # we write here
@@ -88,6 +88,9 @@ async def run(usb, r):
 
     got = await link.talk(b"\r")
     r.check(got == b"\n" + P, "TIO-12 empty Enter over BLE: LF and the prompt", got)
+    got = await link.talk(b"help\r", quiet=1.0)
+    r.check(help_aligned(got, "\n") and got.endswith(b"\n" + P),
+            "TIO-20 help over BLE: descriptions line up past the longest name", got)
     got = await link.talk(b"whoami\r")
     r.check(got == b"whoami\nble\n" + P, "whoami over BLE reads the BLE context", got)
     got = await link.talk(b"admin\r")

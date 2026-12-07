@@ -272,7 +272,9 @@ XELPRESULT XelpHelp(XELP *ths);
 Print the about text and all registered KEY and CLI commands, plus the
 built-in help command when the table has no entry of that name. Only
 available when `XELP_ENABLE_HELP` is defined. Strings print in full unless
-`XELP_HELP_MAXSTR` sets a limit.
+`XELP_HELP_MAXSTR` sets a limit. Descriptions line up two spaces past the
+longest name in each section, up to `XELP_HELP_PAD` columns
+([TIO-20](terminal.md#help)).
 
 ## Tokenizer
 
@@ -675,6 +677,7 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 | `XELP_ESC_MAP` | `"n\x0A" "t\x09" ""` | Escape expansion table for quoted strings in `XelpBuf2Argv` |
 | `XELP_HELP_CMD` | `"help"` | Command word answered by the built-in help |
 | `XELP_HELP_MAXSTR` | 0 | Max bytes read from each help string (0 = no limit) |
+| `XELP_HELP_PAD` | 16 | Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab |
 | `XELP_ERR_FALLBACK` | 0 | `XelpErr` with no error callback: 0 drops, 1 uses normal output |
 | `XELPNUM_MAX`, `XELPNUM_MIN`, `XELPUNUM_MAX` | `LONG_MAX`, `LONG_MIN`, `ULONG_MAX` | Range of the number types |
 | `XELP_MODE_CLI` | 0x00 | CLI mode identifier |
@@ -696,17 +699,17 @@ percent.
 |---------|------------:|-------|
 | KEY only | 484 | `XELP_ENABLE_KEY` |
 | CLI only | 2164 | `XELP_ENABLE_CLI` |
-| CLI + help | 2423 | + `XELP_ENABLE_HELP` |
+| CLI + help | 2499 | + `XELP_ENABLE_HELP` |
 | CLI + key | 2260 | CLI + `XELP_ENABLE_KEY` |
-| CLI + help + key | 2821 | CLI + both |
-| CLI + help + key + thru | 2861 | + `XELP_ENABLE_THR` |
+| CLI + help + key | 2961 | CLI + both |
+| CLI + help + key + thru | 3001 | + `XELP_ENABLE_THR` |
 | CLI + line edit | 2724 | CLI + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 2983 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 3397 | + `XELP_ENABLE_KEY` |
-| + thru | 3441 | + `XELP_ENABLE_THR` |
-| + argv | 3786 | + `XELP_ENABLE_ARGV` |
-| + number output | 4174 | + `XELP_ENABLE_NUMOUT` |
-| + history (everything) | 4782 | + `XELP_ENABLE_HISTORY` |
+| CLI + LE + help | 3059 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3537 | + `XELP_ENABLE_KEY` |
+| + thru | 3581 | + `XELP_ENABLE_THR` |
+| + argv | 3926 | + `XELP_ENABLE_ARGV` |
+| + number output | 4314 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4922 | + `XELP_ENABLE_HISTORY` |
 
 Run `make sizes` to regenerate this table for your toolchain.
 
