@@ -219,9 +219,8 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
- 
 | CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.1 | KEY RAM | CLI RAM | FULL RAM |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+|-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
 | AVR (ATtiny85) | 8 | avr-gcc | 1002 | 6077 | 8337 | +852 | 33 | 113 | 507 |
 | AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6267 | 8567 | +886 | 33 | 113 | 507 |
 | Z80 | 8 | SDCC | 1752 | 10571 | 13977 | +1122 | 33 | 113 | 507 |
@@ -244,7 +243,6 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 | x86-64 | 64 | Clang | 1045 | 7331 | 10039 | +620 | 104 | 232 | 640 |
 | MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 8016 | 10792 | +1008 | 104 | 232 | 640 |
 | AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7481 | 9806 | +896 | 104 | 232 | 640 |
-
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
