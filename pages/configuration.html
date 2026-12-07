@@ -42,6 +42,18 @@ saves code space.</p>
 cover most use cases. Each is shown as an <code>xelp_ovr.h</code> that removes
 features from the defaults.</p>
 
+<p><strong>The default build is the Full profile.</strong> With no configuration,
+every feature is on: about 5 KB of code on ARM Thumb (8.6 KB on AVR) and
+564 bytes of RAM per console on a 32-bit target. That is the right start on
+most 32-bit parts, and it is what the examples and the C++ wrapper expect.
+When code size matters, the usual trimmed build is the CLI profile: about
+3.7 KB on ARM Thumb.</p>
+
+<p>On 8-bit parts RAM is usually the tighter limit. One Full console on AVR
+needs 507 bytes, a quarter of an ATmega328P's 2 KB, and most of it is the
+history lines and the argv scratch buffer. The CLI profile drops both and
+needs 113 bytes.</p>
+
 <h3 id="key-only-1-kb">KEY only (~1 KB)</h3>
 
 <p>Single-keypress dispatch: each key triggers a function immediately, no
@@ -57,18 +69,20 @@ ENTER needed. Suited to debug menus and hardware test jigs.</p>
 </code></pre>
 <p>Representative size: <strong>~520 bytes</strong> on ARM Thumb, <strong>~1000 bytes</strong> on AVR.</p>
 
-<h3 id="cli-3-5-kb">CLI (~4-7 KB)</h3>
+<h3 id="cli-3-5-kb">CLI (~3.7-6.3 KB)</h3>
 
 <p>Line-buffered command prompt with cursor movement, line editing,
-multi-byte ANSI key recognition, tokenizer, scripting, and help. This is
-the typical interactive configuration.</p>
+multi-byte ANSI key recognition, tokenizer, scripting, help and KEY mode.
+This is the typical trimmed interactive configuration.</p>
 <pre><code>/* xelp_ovr.h */
+#undef XELP_ENABLE_HISTORY   /* keep it for UP/DOWN recall (~550 bytes) */
 #undef XELP_ENABLE_THR
-#undef XELP_ENABLE_HISTORY   /* optional: keep it for UP/DOWN recall (~550 bytes) */
+#undef XELP_ENABLE_ARGV      /* keep it for the C++ wrapper's cmd&lt;&amp;fn&gt; handlers */
+#undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Representative size: <strong>~4300 bytes</strong> on ARM Thumb, <strong>~7250 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~3700 bytes</strong> on ARM Thumb, <strong>~6300 bytes</strong> on AVR.</p>
 
-<h3 id="full-3-5-kb">Full (~4.5-8 KB)</h3>
+<h3 id="full-3-5-kb">Full (~5-8.6 KB)</h3>
 
 <p>Everything in CLI plus THR (pass-through) mode, which forwards decoded
 single-byte keys to another peripheral (a modem, radio module, or debug
@@ -76,7 +90,7 @@ port; multi-byte keys such as arrows are not forwarded, see
 <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#modes-cli-key-and-thr">TIO-18</a>),
 plus history, argv parsing and number output. These are the defaults, so
 no <code>xelp_ovr.h</code> is needed.</p>
-<p>Representative size: <strong>~5000 bytes</strong> on ARM Thumb, <strong>~8400 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~5100 bytes</strong> on ARM Thumb, <strong>~8600 bytes</strong> on AVR.</p>
 <p>Every flag is independent, so you can mix and match. See the
 <a href="https://github.com/deftio/xelp/blob/master/docs/build-profiles.md">Build Profiles &amp; Configuration Guide</a> for full details.</p>
 
@@ -314,7 +328,7 @@ on) and removes what is not needed.</p>
 #undef XELP_ENABLE_HELP
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Estimated size: ~900 bytes</p>
+<p>Size: about 520 bytes on ARM Thumb, 1000 on AVR</p>
 
 <h3 id="cli-with-help">CLI with help</h3>
 
@@ -325,12 +339,12 @@ on) and removes what is not needed.</p>
 #undef XELP_ENABLE_KEY
 #undef XELP_ENABLE_THR
 </code></pre>
-<p>Estimated size: ~2 KB</p>
+<p>Size: about 3 KB on ARM Thumb, 5.4 KB on AVR</p>
 
 <h3 id="full">Full</h3>
 
 <p>Use the defaults, with no <code>xelp_ovr.h</code>.</p>
-<p>Estimated size: ~3--4 KB (platform dependent)</p>
+<p>Size: about 5.1 KB on ARM Thumb, 8.6 KB on AVR</p>
 
 </main>
 

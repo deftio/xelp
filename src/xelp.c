@@ -974,14 +974,13 @@ XELPRESULT XelpArgsInit (XelpArgs *a, const char *args, int len)
 
 XELPRESULT XelpNextTok (XelpArgs *a, XelpBuf *tok)
 {
+    /* The tokenizer writes straight into the caller's buffer.  Copying a
+       local XelpBuf with *tok = t made GCC emit memcpy at -Os on RISC-V and
+       MSP430, even with -ffreestanding. */
     XelpBuf t;
-    XELPRESULT r = XelpTokLineXB(&a->buf, &t, XELP_TOK_ONLY);
-    if (r != XELP_S_OK) {
-        if (tok) { tok->s = 0; tok->p = 0; }
-        return r;
-    }
-    if (tok) *tok = t;
-    return XELP_S_OK;
+    XELPRESULT r = XelpTokLineXB(&a->buf, tok ? tok : &t, XELP_TOK_ONLY);
+    if (r != XELP_S_OK && tok) { tok->s = 0; tok->p = 0; }
+    return r;
 }
 
 XELPRESULT XelpNextNum (XelpArgs *a, XELPNUM *val)

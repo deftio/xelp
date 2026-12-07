@@ -29,6 +29,7 @@ See the [terminal contract](docs/terminal.md) for exact byte transcripts, the re
 ### Fixed
 - **KEY-only and THR-only builds with the default settings did not compile in 0.4.1.** Argv parsing stayed on without CLI and called the CLI number parser. `xelpcfg.h` now turns `XELP_ENABLE_ARGV` off without CLI, as it already did for line editing and history (TIO-17).
 - **`docs/api-reference.md` and its page still said 0.4.1.**
+- **`XelpNextTok` could call `memcpy`.** It copied a token with a struct assignment, which GCC turns into a `memcpy` call at `-Os` on RISC-V and MSP430, and at `-O0` on Xtensa, even with `-ffreestanding`. The tokenizer now writes straight into the caller's buffer, which is also 8 to 62 bytes smaller on every target. `make m0-check` now checks for undefined symbols on RV32, Xtensa LX7 and MSP430 as well as Cortex-M0, in every profile and at every optimization level.
 - **The BLE examples could send one client's output to the next.** If a client disconnected and another connected between two passes of `loop()`, queued output went to the new client. Output is now tied to the connection it was written for and sent to that connection's handle only, and a new client gets a fresh console with no history from the previous one (`examples/cpp/esp32-arduino-ble`, `examples/esp32c6-wifi`, with host tests).
 - **Docs:** THR is described as forwarding decoded single-byte keys (TIO-18), not every byte. The profile snippets are now `xelp_ovr.h` files that remove what the profile leaves out. Calling `XelpParseKey` from a handler needs reentrant code generation, which SDCC's 8051 small model does not give; the terminal guide shows a deferred switch for such builds. The masked-input example installs `unlock` only after `login`. Number parsing comes with CLI, and argv needs CLI.
 
@@ -52,14 +53,14 @@ Measured against 0.4.1 on every cross-build target (`.text` bytes, `-Os`; RAM is
 
 | Target | KEY | CLI | FULL | RAM KEY / CLI / FULL |
 |---|---|---|---|---|
-| ARM Thumb | 466 -> 524 | 3189 -> 3685 | 4578 -> 5110 | 64 / 160 / 564 |
-| Xtensa LX7 (ESP32-S3) | 444 -> 541 | 3187 -> 3667 | 4562 -> 5046 | 64 / 160 / 564 |
-| RISC-V (rv32) | 580 -> 668 | 3710 -> 4342 | 5330 -> 5968 | 64 / 160 / 564 |
-| AVR (ATmega328P) | 814 -> 1004 | 5447 -> 6289 | 7681 -> 8589 | 33 / 113 / 507 |
-| MSP430 | 588 -> 774 | 4534 -> 5302 | 6278 -> 7056 | 34 / 114 / 508 |
+| ARM Thumb | 466 -> 524 | 3189 -> 3677 | 4578 -> 5102 | 64 / 160 / 564 |
+| Xtensa LX7 (ESP32-S3) | 444 -> 541 | 3187 -> 3655 | 4562 -> 5034 | 64 / 160 / 564 |
+| RISC-V (rv32) | 580 -> 668 | 3710 -> 4318 | 5330 -> 5944 | 64 / 160 / 564 |
+| AVR (ATmega328P) | 814 -> 1004 | 5447 -> 6267 | 7681 -> 8567 | 33 / 113 / 507 |
+| MSP430 | 588 -> 774 | 4534 -> 5280 | 6278 -> 7034 | 34 / 114 / 508 |
 
-- **ARM Thumb FULL grows 12%** (+532 bytes). The growth is the new behavior: the merged editor with Ctrl+U and the mask mark, SS3 and long-CSI decoding, the Home and End aliases, the CR LF and prompt rules (+388 together), and aligned help (+144, TIO-20). Each was measured; compacting the decoder saved 16 bytes, and restructuring the help layout brought it down from +207. With `XELP_HELP_PAD 0` (the tab), ARM Thumb FULL is 4946 bytes, 20 below 0.4.2 before the change.
-- **About 5 KB on ARM Thumb and ESP32-S3 with everything on** (5110 and 5046 bytes, under the 5120-byte reference line). Other 32-bit ISAs were over 5 KB in 0.4.1 too (RISC-V rv32 5330, ESP8266 5075, ARM32 6746). The 5 KB line is a reference in the report, not a gate.
+- **ARM Thumb FULL grows 11%** (+524 bytes). The growth is the new behavior: the merged editor with Ctrl+U and the mask mark, SS3 and long-CSI decoding, the Home and End aliases, the CR LF and prompt rules (+388 together), and aligned help (+144, TIO-20). Each was measured; compacting the decoder saved 16 bytes, restructuring the help layout brought it down from +207, and removing a struct copy from `XelpNextTok` saved 8. With `XELP_HELP_PAD 0` (the tab), ARM Thumb FULL is 4938 bytes.
+- **About 5 KB on ARM Thumb and ESP32-S3 with everything on** (5102 and 5034 bytes, under the 5120-byte reference line). Other 32-bit ISAs were over 5 KB in 0.4.1 too (RISC-V rv32 5330, ESP8266 5075, ARM32 6746). The 5 KB line is a reference in the report, not a gate.
 - **RAM is unchanged** with CLI: the mask mark uses a spare bit of an existing field. KEY-only instances are 1 byte smaller on 8- and 16-bit targets (the CR LF flag now exists only with CLI). xelp's source has no mutable globals; static RAM (`.data` + `.bss`) measures 0 on every target whose toolchain reports it (18 of 22).
 
 ### Project files

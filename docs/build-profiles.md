@@ -9,6 +9,21 @@ paying 3 KB for a CLI you don't need isn't an option.
 This guide explains the feature system, shows three ready-made profiles,
 and documents every configuration knob.
 
+## The default build
+
+With no configuration, you get the Full profile: every feature on, about
+5 KB of code on ARM Thumb (8.6 KB on AVR) and 564 bytes of RAM per
+console on a 32-bit target. That is the right start on most 32-bit parts,
+and it is what the examples and the C++ wrapper expect. When code size
+matters, the usual trimmed build is the CLI profile below: about 3.7 KB
+on ARM Thumb, with line editing, help and KEY mode, but no history, argv
+or number output.
+
+On 8-bit parts RAM is usually the tighter limit. One Full console on AVR
+needs 507 bytes, a quarter of an ATmega328P's 2 KB, and most of it is the
+history lines and the argv scratch buffer. The CLI profile drops both and
+needs 113 bytes.
+
 ## Three Profiles
 
 Most projects fit one of three profiles. Pick the one closest to your needs
@@ -36,7 +51,7 @@ ENTER, no prompt, no line buffer. Good for:
 
 Representative size: **~520 bytes** on ARM Thumb, **~1000 bytes** on AVR.
 
-### CLI (~3-5.5 KB)
+### CLI (~3.7-6.3 KB)
 
 Line-buffered command prompt with line editing, cursor movement, multi-byte
 ANSI key recognition, command dispatch, tokenizer, scripting, and help.
@@ -50,9 +65,12 @@ This is the typical interactive configuration.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Representative size: **~3550 bytes** on ARM Thumb, **~6050 bytes** on AVR.
+Representative size: **~3700 bytes** on ARM Thumb, **~6300 bytes** on AVR.
 
-### Full (~3-8 KB)
+The C++ wrapper's `cmd<&fn>` handlers need argv, so a C++ build on this
+profile keeps `XELP_ENABLE_ARGV` (about 530-700 bytes more).
+
+### Full (~5-8.6 KB)
 
 Every feature: the default `xelpcfg.h`, with no override. It adds
 history, argv parsing, number output and THR (pass-through) mode, which
@@ -60,9 +78,9 @@ forwards decoded single-byte keys to another peripheral -- a modem, radio
 module, or debug port. Multi-byte keys such as arrows are not forwarded;
 see [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
-Representative size: **~5000 bytes** on ARM Thumb and **~8400 bytes** on
+Representative size: **~5100 bytes** on ARM Thumb and **~8600 bytes** on
 AVR (the published FULL column). THR alone adds ~50-125 bytes to the CLI
-profile (**~3600 bytes** on ARM Thumb, **~6150 bytes** on AVR).
+profile (**~3750 bytes** on ARM Thumb, **~6350 bytes** on AVR).
 
 Every flag is independent -- mix and match. For example, you can enable CLI
 without KEY, or KEY without HELP.

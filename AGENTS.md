@@ -1390,12 +1390,12 @@ platform, and the C examples.
 | Configuration | .text (bytes) | 0.4.1 |
 |--------------|-------------:|------:|
 | KEY only | 484 | 424 |
-| CLI only | 2164 | 1928 |
-| CLI + line edit | 2724 | 2368 |
-| CLI + line edit + help + key | 3537 | 3045 |
-| + THR | 3581 | 3085 |
-| + argv + number output | 4314 | 3818 |
-| + history (everything on) | 4922 | 4390 |
+| CLI only | 2156 | 1928 |
+| CLI + line edit | 2716 | 2368 |
+| CLI + line edit + help + key | 3529 | 3045 |
+| + THR | 3573 | 3085 |
+| + argv + number output | 4306 | 3818 |
+| + history (everything on) | 4914 | 4390 |
 
 One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
 only, 160 bytes with CLI, line edit and help, and 564 bytes with everything

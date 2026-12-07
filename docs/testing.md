@@ -34,7 +34,7 @@ they are not part of `validate`. `make check` runs `gh-settings`, then
 | `make arduino` | Every Arduino example on the pinned board matrix, plus `arduino-lint` |
 | `make sdk-examples` | The ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images |
 | `make codeql` | CodeQL with the same configuration as CI, failing on any finding |
-| `make m0-check` | Cortex-M0 in the cross-build image: `symcheck --m0`, and C and C++ apps linked with `-nostdlib` and no libgcc (fails if this checkout does not link) |
+| `make m0-check` | In the cross-build image: `symcheck --m0` (no undefined symbols on Cortex-M0, RV32, Xtensa LX7 and MSP430, in every profile and at every optimization level), and Cortex-M0 C and C++ apps linked with `-nostdlib` and no libgcc (fails if this checkout does not link) |
 | `make size-report` | Code and RAM on every cross-build architecture, compared with the previous release (information; nothing fails on size). See [Size report](#size-report) |
 | `make check` | `gh-settings` + `validate` + `arduino` + `sdk-examples` + `m0-check` + `codeql`; run it before pushing |
 

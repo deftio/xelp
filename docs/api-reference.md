@@ -698,18 +698,18 @@ percent.
 | Profile | .text (bytes) | Flags |
 |---------|------------:|-------|
 | KEY only | 484 | `XELP_ENABLE_KEY` |
-| CLI only | 2164 | `XELP_ENABLE_CLI` |
-| CLI + help | 2499 | + `XELP_ENABLE_HELP` |
-| CLI + key | 2260 | CLI + `XELP_ENABLE_KEY` |
-| CLI + help + key | 2961 | CLI + both |
-| CLI + help + key + thru | 3001 | + `XELP_ENABLE_THR` |
-| CLI + line edit | 2724 | CLI + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 3059 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 3537 | + `XELP_ENABLE_KEY` |
-| + thru | 3581 | + `XELP_ENABLE_THR` |
-| + argv | 3926 | + `XELP_ENABLE_ARGV` |
-| + number output | 4314 | + `XELP_ENABLE_NUMOUT` |
-| + history (everything) | 4922 | + `XELP_ENABLE_HISTORY` |
+| CLI only | 2156 | `XELP_ENABLE_CLI` |
+| CLI + help | 2491 | + `XELP_ENABLE_HELP` |
+| CLI + key | 2252 | CLI + `XELP_ENABLE_KEY` |
+| CLI + help + key | 2953 | CLI + both |
+| CLI + help + key + thru | 2993 | + `XELP_ENABLE_THR` |
+| CLI + line edit | 2716 | CLI + `XELP_ENABLE_LINE_EDIT` |
+| CLI + LE + help | 3051 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3529 | + `XELP_ENABLE_KEY` |
+| + thru | 3573 | + `XELP_ENABLE_THR` |
+| + argv | 3918 | + `XELP_ENABLE_ARGV` |
+| + number output | 4306 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4914 | + `XELP_ENABLE_HISTORY` |
 
 Run `make sizes` to regenerate this table for your toolchain.
 

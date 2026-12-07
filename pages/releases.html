@@ -51,6 +51,9 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
   <li><strong>Help lines up its descriptions</strong> past the longest command name
   (up to <code>XELP_HELP_PAD</code>, default 16 columns), using spaces instead of a
   tab. <code>XELP_HELP_PAD 0</code> keeps the tab.</li>
+  <li><strong><code>XelpNextTok</code> no longer calls <code>memcpy</code>.</strong> GCC
+  turned its struct copy into a library call on RISC-V and MSP430 at <code>-Os</code>.
+  The symbol check now covers RV32, Xtensa LX7 and MSP430 as well as Cortex-M0.</li>
 </ul>
 
 <h3>Tests and tooling</h3>

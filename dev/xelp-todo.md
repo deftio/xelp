@@ -114,6 +114,14 @@ bare-metal use cases.
       Multi-byte key detection is already in place (`XELPKEYCODE` handles
       ESC sequences). Up/Down are currently silently dropped -- reserved
       for this feature. ~100-150 lines, ~300 bytes ARM Thumb.
+- [ ] **Packed history (post-0.4.2)** -- history has used fixed slots
+      (`mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ]`, plus a 64-byte
+      `mHistSaved`) since 0.3.2, so a 5-character command costs a full
+      64-byte slot. Replace with a length-packed ring sized in bytes
+      (e.g. `XELP_HIST_BUFSZ`), evicting the oldest entries. Measure RAM
+      and code on AVR, Thumb and RV32. Any buffer sharing must not touch
+      argv: XelpScript needs argc/argv to survive nested command calls,
+      so argv storage is part of the call stack, never reusable scratch.
 - [ ] **Tab completion** -- match partial input against the CLI command
       table, complete or show candidates. No extra memory needed (walks
       the existing table). Small and self-contained.
