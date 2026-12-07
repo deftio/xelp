@@ -20,6 +20,175 @@ through 64-bit targets with any C89+ compiler. An optional C++ wrapper
 (`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
 Version 0.4.2.
 
+This file is meant to be enough to use xelp correctly without reading
+`src/`. The behavior described here and in the linked guides is
+specified and tested; if the code and this file disagree, that is a bug.
+
+## Why use xelp
+
+xelp turns firmware functions into commands a person or a script can
+call over any byte stream: UART, USB CDC, BLE, a socket. Reach for it
+when:
+
+- **There is no OS or heap** - it allocates nothing, links no libc
+  (`xelp.o` has zero undefined symbols), and keeps all state in one
+  `XELP` struct you own.
+- **The part is small** - from about 0.5 KB (KEY menus only) to about
+  5 KB of code with everything on (ARM Thumb), and 64 to 564 bytes of
+  RAM per console. Features compile out one by one.
+- **The same commands serve people and scripts** - a command table entry
+  is callable interactively, from a const ROM script (`XelpParse`), and
+  from the C++ wrapper. Scripts are never modified, so they can live in
+  flash.
+- **There are several ports** - each console is an independent
+  instance; one output function and one const table serve them all,
+  with the port found through the application pointer.
+- **Terminal behavior has to be predictable** - Enter, Backspace,
+  arrows, history, masking and line endings follow a written contract
+  (below), so a console behaves the same on a serial terminal, a BLE app
+  and a test harness.
+
+It is not a shell or a language. There are no variables, pipes or
+control flow (XelpScript, planned separately, is for that), no globbing,
+and no dynamic command registration beyond swapping table pointers. If
+the target runs Linux with a real shell, use the shell.
+
+## What you can rely on
+
+### The terminal contract
+
+Interactive behavior is specified as 20 rules in
+[docs/terminal.md](docs/terminal.md). Each rule has labelled tests, and
+`make io-contract` fails unless every rule has a passing assertion in
+every build it applies to (C, each feature profile, and C++ on every
+compiler and standard tested).
+
+| Rule | Behavior |
+|------|----------|
+| TIO-01 | The CLI line stores printable ASCII only; Tab, unbound controls and high bytes change nothing |
+| TIO-02 | Arrow, Home, End, Insert, Delete, PgUp and PgDn are decoded from their CSI and SS3 sequences, even when split across packets |
+| TIO-03 | CR, LF and CR LF are each one Enter; LF CR is two |
+| TIO-04 | ESC, Ctrl+P and Ctrl+T switch to KEY, CLI and THR when the target mode is available; otherwise the current mode handles the key |
+| TIO-05 | KEY mode runs the first table entry for a decoded key, or the default handler; no echo, no line |
+| TIO-06 | Feed bytes in order, one call each; `r0` carries the dispatch result; `XelpDiscardInput` recovers from lost bytes |
+| TIO-07 | Each editing key does the same thing on every transport |
+| TIO-08 | Normal, mask, echo-off and mute each send a defined set of bytes |
+| TIO-09 | BS and DEL erase backward; nothing happens at the start of the line |
+| TIO-10 | History saves intact, unmasked lines that differ from the newest entry; the first Up keeps your draft |
+| TIO-11 | A masked line is never shown in clear, never recalled and never saved to history |
+| TIO-12 | Enter prints LF, runs the line, then prints the prompt if CLI is still active |
+| TIO-13 | Ordinary output obeys mute; the error channel does not |
+| TIO-14 | xelp writes bare LF; add CR at one output filter if the terminal needs CR LF |
+| TIO-15 | One owner per instance; several instances are independent |
+| TIO-16 | Ctrl+U clears the pending line without running anything |
+| TIO-17 | Every combination of modes builds and behaves as documented |
+| TIO-18 | THR forwards decoded single-byte keys unchanged; multi-byte keys are not forwarded |
+| TIO-19 | A line longer than `XELP_CMDBUFSZ - 1` is discarded at Enter with `XELP_E_CMDBUFFULL`, never run truncated |
+| TIO-20 | Help descriptions line up past the longest name, capped at `XELP_HELP_PAD` |
+
+### How it is tested
+
+Every release passes all of these, locally and in CI:
+
+- **Unit tests** - about 2,500 cases (JumpBug, C89) with 100% line
+  coverage of `xelp.c`, run in 16 feature profiles and every mode
+  combination, with signed and unsigned `char`.
+- **Sanitizers** - the C and C++ suites and every profile under ASan and
+  UBSan, any report fatal.
+- **Fuzzing** - libFuzzer on `XelpParse`, `XelpParseKey` and
+  `XelpBuf2Argv` on every pull request, with a longer campaign by hand.
+- **No hidden dependencies** - `xelp.o` is checked for zero undefined
+  symbols in every profile at `-O0` to `-O3` with GCC and Clang, and on
+  Cortex-M0, RV32, Xtensa LX7 and MSP430. Cortex-M0 C and C++ programs
+  link with `-nostdlib` and no libgcc.
+- **C++** - the wrapper with g++ and clang++, C++11 and C++17,
+  freestanding, against an Arduino stub, and linked against nothing but
+  xelp's C API.
+- **Builds** - 22 cross-compiled targets from 8-bit to 64-bit, 11
+  Arduino sketches on four cores, and ESP-IDF, Pico SDK and bare-metal
+  examples. The C++ platform examples share byte-identical command files
+  and must produce the same transcript.
+- **Hardware** - `make hw-esp32s3` flashes an ESP32-S3 and runs 24 USB
+  serial and 15 BLE checks, labelled with the rules they cover.
+- **Static analysis** - cppcheck, ShellCheck, actionlint and CodeQL with
+  zero findings.
+
+### The smallest complete programs
+
+C, on any byte stream:
+
+```c
+#include "xelp.h"
+
+static void out(XELP *ths, char c) { (void)ths; uart_write(c); }
+
+static XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
+    XelpOut(ths, "hello\n", 0);
+    return XELP_S_OK;
+}
+
+static const XELPCLIFuncMapEntry cmds[] = {
+    { &cmd_hello, "hello", "say hello" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XELP cli;
+
+void console_init(void) {
+    XelpInit(&cli, "my device");
+    XELP_SET_FN_OUT(cli, &out);
+    XELP_SET_FN_CLI(cli, cmds);
+}
+
+void console_byte(char c) { XelpParseKey(&cli, c); }  /* from the owner loop */
+```
+
+C++ (`XelpCLI.h`), with argc/argv handlers:
+
+```cpp
+#include "XelpCLI.h"
+
+static void out(XELP*, char c) { uart_write(c); }
+
+static XELPRESULT cmd_add(XelpCLI& c, int argc, const char** argv) {
+    XELPNUM a, b;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &a) != XELP_S_OK
+                  || XelpCLI::argNum(argv, argc, 2, &b) != XELP_S_OK) {
+        c.println("usage: add <a> <b>");
+        return XELP_E_ERR;
+    }
+    c.println(a + b);
+    return XELP_S_OK;
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &XelpCLI::cmd<&cmd_add>, "add", "add <a> <b>" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XelpCLI cli;
+
+void console_init() { cli.init("my device", &out); cli.commands(kCmds); }
+void console_byte(char c) { cli.parseKey(c); }
+```
+
+On Arduino, `XelpArduino` binds a `Stream`: `begin("my device", Serial)`
+in `setup()` and `poll()` in `loop()` (see [Arduino layer](#arduino-layer-xelparduinoh)).
+For a first console on a specific platform, start from
+[docs/quickstart.md](docs/quickstart.md) or `examples/cpp/<platform>/`.
+
+### Defaults and size
+
+With no configuration every feature is on (the Full profile). Trim with
+an `xelp_ovr.h` and `-DXELP_CONFIG_OVERRIDE`; see
+[docs/build-profiles.md](docs/build-profiles.md). The usual trimmed
+build drops history, argv, number output and THR (about 3.7 KB on ARM
+Thumb). Link with `-ffunction-sections -fdata-sections` and
+`--gc-sections` so functions the application never calls are dropped.
+On 8-bit parts RAM is usually the tighter limit: history and the argv
+scratch buffer are most of a Full console's RAM.
+
 ## Critical constraints
 
 These rules apply to all xelp-related code, and most of them are
@@ -1256,7 +1425,7 @@ make tests-cpp      # C++ wrapper tests
 make tests-profiles # unit tests in other feature profiles + mode combinations
 make io-contract    # terminal rules: a passing test per rule per required build
 make tests-sanitize # unit suites under ASan + UBSan
-make m0-check      # Cortex-M0: symcheck --m0 and -nostdlib C/C++ links (Docker)
+make m0-check      # symcheck on M0, RV32, LX7, MSP430 + Cortex-M0 -nostdlib C/C++ links (Docker)
 make tests-compile  # positive and negative compile tests
 make symcheck       # undefined-symbol check of xelp.o
 make examples       # build the POSIX examples
@@ -1336,7 +1505,7 @@ feed them from the task that owns the console.
 ## File structure
 
 ```
-src/xelp.c         -- implementation (~1400 lines)
+src/xelp.c         -- implementation (~1550 lines)
 src/xelp.h         -- public API (types, macros, function declarations)
 src/xelpcfg.h      -- compile-time feature flags and settings
 src/XelpCLI.h      -- portable C++11 wrapper (optional)

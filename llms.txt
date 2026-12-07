@@ -16,6 +16,116 @@ its input. Function dispatch tables make any C/C++ function callable from
 the CLI or from scripts. An optional C++11 wrapper (`XelpCLI.h`) and an
 Arduino layer (`XelpArduino.h`) sit on top of the C API.
 
+AGENTS.md and the guides below describe the behavior completely; an
+agent should not need to read `src/` to use xelp correctly.
+
+## Why use xelp
+
+- **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
+  library functions, and all state lives in one `XELP` struct you own.
+- **Small and modular** - about 0.5 KB (KEY menus only) to about 5 KB of
+  code with everything on (ARM Thumb); 64 to 564 bytes of RAM per
+  console. Every feature compiles out on its own. The default build has
+  everything on; drop history, argv, number output and THR for about
+  3.7 KB.
+- **One command table for people and scripts** - the same entry runs
+  from the prompt, from a const ROM script, and from the C++ wrapper.
+- **Many ports** - independent instances share one output function and
+  one const table; the application pointer tells them apart.
+- **Predictable terminal behavior** - Enter, editing keys, history,
+  masking and line endings follow a written, tested contract, so a
+  console behaves the same over UART, USB and BLE.
+- **Not a shell or a language** - no variables, pipes or control flow
+  (XelpScript, planned separately, is for that). On a target with a
+  real shell, use the shell.
+
+## Robustness
+
+- **Terminal contract** - 20 rules (TIO-01..TIO-20 in docs/terminal.md):
+  printable-only line (01), escape decoding across packets (02), CR, LF
+  and CR LF are one Enter (03), mode keys (04), KEY dispatch (05), input
+  feeding and recovery (06), editing keys (07), echo, mask and mute bytes
+  (08), backspace (09), history (10), secrets never shown or saved (11),
+  what Enter prints (12), output vs error channel (13), LF line endings
+  (14), several consoles (15), Ctrl+U (16), every mode combination (17),
+  THR forwarding (18), overlong lines discarded, never run truncated
+  (19), help layout (20). `make io-contract` fails unless every rule has
+  a passing labelled assertion in every build it applies to.
+- **Unit tests** - about 2,500 cases with 100% line coverage of xelp.c,
+  in 16 feature profiles and every mode combination, signed and unsigned
+  `char`, all under ASan and UBSan as well.
+- **Fuzzing** - libFuzzer on XelpParse, XelpParseKey and XelpBuf2Argv on
+  every pull request.
+- **No hidden dependencies** - zero undefined symbols checked in every
+  profile at -O0..-O3 with GCC and Clang, and on Cortex-M0, RV32, Xtensa
+  LX7 and MSP430; Cortex-M0 programs link with -nostdlib and no libgcc.
+- **C++** - g++ and clang++, C++11 and C++17, freestanding, Arduino stub.
+- **Builds and hardware** - 22 cross-compiled targets (8-bit to 64-bit),
+  11 Arduino sketches on four cores, ESP-IDF, Pico SDK and bare-metal
+  examples, and 24 USB + 15 BLE checks on a real ESP32-S3.
+- **Static analysis** - cppcheck, ShellCheck, actionlint, CodeQL.
+
+## Minimal C
+
+```c
+#include "xelp.h"
+
+static void out(XELP *ths, char c) { (void)ths; uart_write(c); }
+
+static XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
+    XelpOut(ths, "hello\n", 0);
+    return XELP_S_OK;
+}
+
+static const XELPCLIFuncMapEntry cmds[] = {
+    { &cmd_hello, "hello", "say hello" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XELP cli;
+
+void console_init(void) {
+    XelpInit(&cli, "my device");
+    XELP_SET_FN_OUT(cli, &out);
+    XELP_SET_FN_CLI(cli, cmds);
+}
+
+void console_byte(char c) { XelpParseKey(&cli, c); }  /* from the owner loop */
+```
+
+## Minimal C++
+
+```cpp
+#include "XelpCLI.h"
+
+static void out(XELP*, char c) { uart_write(c); }
+
+static XELPRESULT cmd_add(XelpCLI& c, int argc, const char** argv) {
+    XELPNUM a, b;
+    if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &a) != XELP_S_OK
+                  || XelpCLI::argNum(argv, argc, 2, &b) != XELP_S_OK) {
+        c.println("usage: add <a> <b>");
+        return XELP_E_ERR;
+    }
+    c.println(a + b);
+    return XELP_S_OK;
+}
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &XelpCLI::cmd<&cmd_add>, "add", "add <a> <b>" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XelpCLI cli;
+
+void console_init() { cli.init("my device", &out); cli.commands(kCmds); }
+void console_byte(char c) { cli.parseKey(c); }
+```
+
+On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
+`setup()` and `usb.poll();` in `loop()`.
+
 ## Key characteristics
 
 - Pure C (C89 compliant), optional C++ `extern "C"` support
@@ -32,7 +142,7 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 - Output control: mute all output, echo masking (a masked line is never redrawn in clear and never saved to history), separate error channel
 - Quoted strings, escape sequences, comments, semicolon statement separator
 - Number parsing and output in `XELPNUM`/`XELPUNUM` (default long): decimal, 0x and h-suffix hex, overflow detection, division-free formatter
-- Terminal behaviour is specified rule by rule (TIO-01..TIO-19 in docs/terminal.md) and every rule has passing labelled tests in the builds it applies to
+- Terminal behaviour is specified rule by rule (TIO-01..TIO-20 in docs/terminal.md) and every rule has passing labelled tests in the builds it applies to
 - 100% line coverage of xelp.c, C++ wrapper tests, every mode combination built and tested, compile tests, and on-board USB + BLE checks for ESP32-S3 (`make hw-esp32s3`)
 - Fuzz tested with libFuzzer
 - BSD 2-Clause license
@@ -55,7 +165,7 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 ## Code
 
 - [xelp.h](https://github.com/deftio/xelp/blob/master/src/xelp.h): Public API header -- types, macros, function declarations (~600 lines)
-- [xelp.c](https://github.com/deftio/xelp/blob/master/src/xelp.c): Implementation -- parser state machine, tokenizer, dispatch, line editing, history, numbers (~1400 lines)
+- [xelp.c](https://github.com/deftio/xelp/blob/master/src/xelp.c): Implementation -- parser state machine, tokenizer, dispatch, line editing, history, numbers (~1550 lines)
 - [xelpcfg.h](https://github.com/deftio/xelp/blob/master/src/xelpcfg.h): Compile-time configuration -- feature flags, key mappings, buffer sizes, number types (~350 lines)
 - [XelpCLI.h](https://github.com/deftio/xelp/blob/master/src/XelpCLI.h): Portable C++11 wrapper (class XelpCLI), no std library, no heap
 - [XelpArduino.h](https://github.com/deftio/xelp/blob/master/src/XelpArduino.h): Arduino layer (class XelpArduino, a Print bound to a Stream)
@@ -88,8 +198,8 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 - [CMakeLists.txt](https://github.com/deftio/xelp/blob/master/CMakeLists.txt): CMake configuration (ESP-IDF component + plain CMake library)
 - [Makefile](https://github.com/deftio/xelp/blob/master/makefile): Development makefile. `make validate` (lint incl. ShellCheck and actionlint, tests, tests-cpp, tests-profiles, tests-sanitize, tests-compile, symcheck, examples, cpp-examples, tests-release); `make check` (run before pushing) adds gh-settings, arduino, sdk-examples, m0-check and codeql; coverage, fuzz, sizes
 - [Release script](https://github.com/deftio/xelp/blob/master/tools/release.sh): The release, one command: local CI, PR, GitHub CI, one approval, publish
-- [Cross-build script](https://github.com/deftio/xelp/blob/master/tools/crossbuild.sh): Docker cross-compilation for 18+ architectures
-- [Dockerfile](https://github.com/deftio/xelp/blob/master/tools/Dockerfile.crossbuild): Docker image with 18 cross-compilation toolchains
+- [Cross-build script](https://github.com/deftio/xelp/blob/master/tools/crossbuild.sh): Docker cross-compilation and size report for 22 targets
+- [Dockerfile](https://github.com/deftio/xelp/blob/master/tools/Dockerfile.crossbuild): Docker image with the cross-compilation toolchains
 - [Size profiles](https://github.com/deftio/xelp/blob/master/dev/size_profiles.sh): Feature profile sizing tool
 
 ## Package manifests

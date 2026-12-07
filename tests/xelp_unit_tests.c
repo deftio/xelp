@@ -175,7 +175,7 @@ Unit Test Cases for XELP() functions below
 /* ====================================================================
  test_XelpStrLen()
  */
-XELPRESULT test_XelpStrLen() {
+XELPRESULT test_XelpStrLen(void) {
 
     if (JB_ASSERT(3 != XelpStrLen("abc"),"XelpStrLen abc=3"))
         return XELP_E_ERR;
@@ -202,7 +202,7 @@ XELPRESULT test_XelpStrLen() {
 
    XelpStrEq (const char* pbuf, int blen, const char *cmd)
  */
-XELPRESULT test_XelpStrEq() {
+XELPRESULT test_XelpStrEq(void) {
     char *a = "token1";
     char *b = " token1\0abc";
     char *c = "token1abc";
@@ -257,7 +257,7 @@ XELPRESULT test_XelpStrEq() {
 
    XelpStrEq2 (const char* pbuf, const char* pend, const char *cmd)
  */
-XELPRESULT test_XelpStrEq2() {
+XELPRESULT test_XelpStrEq2(void) {
     char *a = "token1", *ae;
     char *b = " token1\0abc";
     char *c = "token1abc";
@@ -302,7 +302,7 @@ XELPRESULT test_XelpStrEq2() {
  test_StrToNumLegacy() - the 0.3.x XelpStr2Int cases, via t_s2n()
  */
 
-XELPRESULT test_StrToNumLegacy() {
+XELPRESULT test_StrToNumLegacy(void) {
 	if (JB_ASSERT(t_s2n("90",2) != 90,"Str2Int  90"))
 		return XELP_E_ERR;
 
@@ -345,7 +345,7 @@ XELPRESULT test_StrToNumLegacy() {
  test_XelpStrToNum()
  */
 
-XELPRESULT test_XelpStrToNum() {
+XELPRESULT test_XelpStrToNum(void) {
     XELPNUM n;
     XELPRESULT r;
 
@@ -397,7 +397,7 @@ XELPRESULT test_XelpStrToNum() {
 /* ====================================================================
  test_XelpBufCmp()
  */
-XELPRESULT test_XelpBufCmp() {
+XELPRESULT test_XelpBufCmp(void) {
     char *a = "token1";
     char *b = " token1\0abc";
     char *c = "token1abc";
@@ -466,7 +466,7 @@ XELPRESULT test_XelpBufCmp() {
  test_XelpFindTok()
  */
 
-XELPRESULT test_XelpFindTok() {
+XELPRESULT test_XelpFindTok(void) {
 
     char *label = "label1:",*le;
     char *b0 = "token1 token2; token3 token4 ; \n token5 token6 token7\n";
@@ -514,7 +514,7 @@ XELPRESULT test_XelpFindTok() {
 /* ====================================================================
  test_XelpTokLineXB()
  */
-XELPRESULT test_XelpTokLineXB() {
+XELPRESULT test_XelpTokLineXB(void) {
 
     char *line1 = "abc def ghi";
     XelpBuf b,out;
@@ -641,7 +641,7 @@ XELPRESULT test_XelpTokLineXB() {
  test_XelpInit()
  */
 
-XELPRESULT test_XelpInit() {
+XELPRESULT test_XelpInit(void) {
     XELP myXelp, *x;
     x = &myXelp;
 
@@ -679,7 +679,7 @@ XELPRESULT test_XelpInit() {
  Bug fix: The old test had unreachable code after return statements.
  The gChar checks inside the JB_ASSERT if-blocks were after return.
  */
-XELPRESULT test_XelpOut_comprehensive() {
+XELPRESULT test_XelpOut_comprehensive(void) {
 
     XELP myXelp;
     XelpInit(&myXelp,"XelpOut Tests");
@@ -764,7 +764,7 @@ XELPRESULT test_XelpOut_comprehensive() {
 /* ====================================================================
  test_XelpHelp()
  */
-XELPRESULT test_XelpHelp() {
+XELPRESULT test_XelpHelp(void) {
     XELP x;
     XELPRESULT r;
 
@@ -847,7 +847,7 @@ XELPRESULT test_XelpHelp() {
  failure detection.
  */
 #ifdef XELP_ENABLE_KEY
-XELPRESULT test_XelpExecKC() {
+XELPRESULT test_XelpExecKC(void) {
     XELP x;
     XELPRESULT r;
 
@@ -893,7 +893,7 @@ XELPRESULT test_XelpExecKC() {
  Bug fix: comments on KEY mode tests said "THR 0" but tests KEY mode.
  Fixed comment labels.
  */
-XELPRESULT test_XelpParseKey() {
+XELPRESULT test_XelpParseKey(void) {
     XELP x;
     XELPRESULT r;
     int i;
@@ -1103,7 +1103,7 @@ XELPRESULT test_XelpParseKey() {
  Fixed to use correct length.
  */
 
-XELPRESULT test_XelpTokN() {
+XELPRESULT test_XelpTokN(void) {
     XelpBuf x, tok;
     XELPRESULT r;
     char *c1 =   "tok0 tok1 tok2    \t tok3   tok4\n tok5";
@@ -1173,7 +1173,7 @@ XELPRESULT test_XelpTokN() {
  test_XelpNumToks()
  */
 
-XELPRESULT test_XelpNumToks() {
+XELPRESULT test_XelpNumToks(void) {
     XelpBuf x;
     XELPRESULT r;
     int n=0;
@@ -1238,7 +1238,7 @@ XELPRESULT test_XelpNumToks() {
  Now tests actual command execution.
  */
 
-XELPRESULT test_XelpParseXB() {
+XELPRESULT test_XelpParseXB(void) {
     XELP x;
     XelpBuf script;
     char *s;
@@ -1315,7 +1315,7 @@ XELPRESULT test_XelpParseXB() {
  Bug fix: old test called XelpParse but didn't verify the command executed.
  */
 
-XELPRESULT test_XelpParse() {
+XELPRESULT test_XelpParse(void) {
     XELP x;
     char *s;
     XELPRESULT r;
@@ -1351,7 +1351,7 @@ XELPRESULT test_XelpParse() {
 /* ====================================================================
  test_XelpBufMacros() - tests all XelpBuf macros
  */
-XELPRESULT test_XelpBufMacros() {
+XELPRESULT test_XelpBufMacros(void) {
     char buf[32];
     XelpBuf xb;
     char ch;
@@ -1524,7 +1524,7 @@ XELPRESULT defCLIHandler(XELP *ths, const char *args, int len) {
     return XELP_W_WARN;
 }
 
-XELPRESULT test_default_handlers() {
+XELPRESULT test_default_handlers(void) {
     XELP x;
     XELPRESULT r;
     XelpBuf script;
@@ -1708,7 +1708,7 @@ XELPRESULT bndHandler(XELP *ths, const char *args, int len) {
     return XELP_S_OK;
 }
 
-XELPRESULT test_buffer_boundaries() {
+XELPRESULT test_buffer_boundaries(void) {
     XELP x;
     XELPRESULT r;
     XelpBuf script;
@@ -2034,7 +2034,7 @@ XELPRESULT test_buffer_boundaries() {
  test_stress_malformed() - stress tests for malformed input, overflows,
  and edge cases that could crash or corrupt memory.
  */
-XELPRESULT test_stress_malformed() {
+XELPRESULT test_stress_malformed(void) {
     XELP x;
     XELPRESULT r;
     XelpBuf script;
@@ -2418,7 +2418,7 @@ XELPRESULT key_set_r1(XELP *ths, XELPKEYCODE k) {
     return XELP_S_OK;
 }
 
-XELPRESULT test_XelpRegisters() {
+XELPRESULT test_XelpRegisters(void) {
     XELP x;
     XELPRESULT r;
     XelpBuf script;
@@ -2536,7 +2536,7 @@ XELPRESULT test_XelpRegisters() {
 /* ====================================================================
  test_KeyAccumulator() - multi-byte sequence assembly (tested indirectly via XelpParseKey)
  */
-XELPRESULT test_KeyAccumulator() {
+XELPRESULT test_KeyAccumulator(void) {
     XELP x;
 
     XelpInit(&x,"TestKeyAccum");
@@ -2617,7 +2617,7 @@ XELPRESULT multiByteKeyHandler(XELP *ths, XELPKEYCODE k) {
     return XELP_S_OK;
 }
 
-XELPRESULT test_MultiByteKeyDispatch() {
+XELPRESULT test_MultiByteKeyDispatch(void) {
     XELP x;
     XELPRESULT r;
 
@@ -2687,7 +2687,7 @@ static void getCmdBuf(XELP *x, char *dst, int maxlen) {
 /* ====================================================================
  test_CLILineEdit_Insert() - type "hello", LEFT*3, "X", verify "heXllo"
  */
-XELPRESULT test_CLILineEdit_Insert() {
+XELPRESULT test_CLILineEdit_Insert(void) {
     XELP x;
     char buf[64];
 
@@ -2711,7 +2711,7 @@ XELPRESULT test_CLILineEdit_Insert() {
 /* ====================================================================
  test_CLILineEdit_Delete() - type "hello", HOME, KDEL, verify "ello"
  */
-XELPRESULT test_CLILineEdit_Delete() {
+XELPRESULT test_CLILineEdit_Delete(void) {
     XELP x;
     char buf[64];
 
@@ -2733,7 +2733,7 @@ XELPRESULT test_CLILineEdit_Delete() {
 /* ====================================================================
  test_CLILineEdit_HomeEnd() - HOME, type "AB", END, type "CD", verify "ABhelloCD"
  */
-XELPRESULT test_CLILineEdit_HomeEnd() {
+XELPRESULT test_CLILineEdit_HomeEnd(void) {
     XELP x;
     char buf[64];
 
@@ -2757,7 +2757,7 @@ XELPRESULT test_CLILineEdit_HomeEnd() {
 /* ====================================================================
  test_CLILineEdit_Backspace() - type "hello", LEFT*2, BKSP, verify "helo"
  */
-XELPRESULT test_CLILineEdit_Backspace() {
+XELPRESULT test_CLILineEdit_Backspace(void) {
     XELP x;
     char buf[64];
 
@@ -2781,7 +2781,7 @@ XELPRESULT test_CLILineEdit_Backspace() {
  test_CLIBackspaceBS() -- comprehensive tests for 0x08 (ASCII BS)
  Tests ASCII BS and the distinction between Backspace and BEL.
  */
-XELPRESULT test_CLIBackspaceBS() {
+XELPRESULT test_CLIBackspaceBS(void) {
     XELP x;
     char buf[64];
 
@@ -2974,7 +2974,7 @@ XELPRESULT test_CLIBackspaceBS() {
 /* ====================================================================
  test_CLIArrowsDrop() - UP/DOWN in CLI: no corruption
  */
-XELPRESULT test_CLIArrowsDrop() {
+XELPRESULT test_CLIArrowsDrop(void) {
     XELP x;
     char buf[64];
 
@@ -2997,7 +2997,7 @@ XELPRESULT test_CLIArrowsDrop() {
 /* ====================================================================
  test_CLILineEdit_BufferFull() - insert at capacity
  */
-XELPRESULT test_CLILineEdit_BufferFull() {
+XELPRESULT test_CLILineEdit_BufferFull(void) {
     XELP x;
     int i;
 
@@ -3024,7 +3024,7 @@ XELPRESULT test_CLILineEdit_BufferFull() {
 /* ====================================================================
  test_HelpMultiByteKeys() - cover ALL _xelpPrintKeyName branches
  */
-XELPRESULT test_HelpMultiByteKeys() {
+XELPRESULT test_HelpMultiByteKeys(void) {
     XELP x;
     XELPRESULT r;
 
@@ -3065,7 +3065,7 @@ XELPRESULT test_HelpMultiByteKeys() {
 /* ====================================================================
  test_CLILineEdit_Right() - RIGHT arrow moves cursor forward
  */
-XELPRESULT test_CLILineEdit_Right() {
+XELPRESULT test_CLILineEdit_Right(void) {
     XELP x;
     char buf[64];
 
@@ -3105,7 +3105,7 @@ XELPRESULT test_CLILineEdit_Right() {
 /* ====================================================================
  test_AccumOverflow() - CSI sequences with intermediate bytes that hit 4-byte overflow
  */
-XELPRESULT test_AccumOverflow() {
+XELPRESULT test_AccumOverflow(void) {
     XELP x;
 
     XelpInit(&x,"TestAccumOvfl");
@@ -3127,7 +3127,7 @@ XELPRESULT test_AccumOverflow() {
  test_CLIMalformedKeys() - slam the CLI with garbage, partial sequences,
  interleaved multi-byte, and verify no buffer overruns or crashes.
  */
-XELPRESULT test_CLIMalformedKeys() {
+XELPRESULT test_CLIMalformedKeys(void) {
     XELP x;
     int i;
     char buf[64];
@@ -3242,7 +3242,7 @@ XELPRESULT test_CLIMalformedKeys() {
    3. Mode changes on one instance don't affect the other
    4. mR[] registers are per-instance
 */
-XELPRESULT test_MultiInstance() {
+XELPRESULT test_MultiInstance(void) {
     XELP a, b;
     XELPRESULT r;
     int i;
@@ -3390,7 +3390,7 @@ XELPRESULT test_MultiInstance() {
 /* ====================================================================
  test_XelpArgs() - sequential argument iterator
  */
-XELPRESULT test_XelpArgs() {
+XELPRESULT test_XelpArgs(void) {
     XelpBuf tok;
     XELPNUM val;
     int n;
@@ -3518,7 +3518,7 @@ XELPRESULT test_XelpArgs() {
 /* ====================================================================
  test_XelpArgIntStr() - direct-access argument helpers
  */
-XELPRESULT test_XelpArgIntStr() {
+XELPRESULT test_XelpArgIntStr(void) {
     XELPRESULT r;
     XELPNUM val;
     const char *s;
@@ -3623,7 +3623,7 @@ XELPRESULT test_XelpArgIntStr() {
  Verify arrow keys, HOME/END, insert, delete, backspace with echo
  masking and output control. Tests both buffer correctness and output.
  */
-XELPRESULT test_CursorWithEcho() {
+XELPRESULT test_CursorWithEcho(void) {
     XELP x;
     char buf[64];
     int i;
@@ -3992,7 +3992,7 @@ XELPRESULT test_CursorWithEcho() {
  test_OutputEnable()
  Verify mOutEnable gates all output.
  */
-XELPRESULT test_OutputEnable() {
+XELPRESULT test_OutputEnable(void) {
     XELP x;
 
     XelpInit(&x,"TestOutEnable");
@@ -4101,7 +4101,7 @@ XELPRESULT test_OutputEnable() {
  test_EchoControl()
  Verify mEchoChar controls character echo masking.
  */
-XELPRESULT test_EchoControl() {
+XELPRESULT test_EchoControl(void) {
     XELP x;
     int i;
 
@@ -4235,7 +4235,7 @@ XELPRESULT test_EchoControl() {
 /* ====================================================================
  test_HistoryBasic() -- ~8 cases covering fundamental history recall
  */
-XELPRESULT test_HistoryBasic() {
+XELPRESULT test_HistoryBasic(void) {
     char buf[64];
 
     /* 1. Fresh init: UP does nothing, buffer stays empty */
@@ -4390,7 +4390,7 @@ XELPRESULT test_HistoryBasic() {
 /* ====================================================================
  test_HistoryInProgressSave() -- ~4 cases for in-progress line stashing
  */
-XELPRESULT test_HistoryInProgressSave() {
+XELPRESULT test_HistoryInProgressSave(void) {
     char buf[64];
 
     /* 1. Type "partial", UP, DOWN: "partial" restored */
@@ -4490,7 +4490,7 @@ XELPRESULT test_HistoryInProgressSave() {
 /* ====================================================================
  test_HistoryFull() -- ~4 cases for ring buffer capacity/eviction
  */
-XELPRESULT test_HistoryFull() {
+XELPRESULT test_HistoryFull(void) {
     char buf[64];
 
     /* 1. Fill to capacity, verify all recallable */
@@ -4607,7 +4607,7 @@ XELPRESULT test_HistoryFull() {
 /* ====================================================================
  test_HistoryWithEditing() -- ~5 cases for cursor editing of recalled cmds
  */
-XELPRESULT test_HistoryWithEditing() {
+XELPRESULT test_HistoryWithEditing(void) {
     char buf[64];
 
     /* 1. Recall with UP, LEFT/RIGHT works on recalled text */
@@ -4708,7 +4708,7 @@ XELPRESULT test_HistoryWithEditing() {
 /* ====================================================================
  test_HistoryDuplicates() -- ~3 cases for consecutive duplicate suppression
  */
-XELPRESULT test_HistoryDuplicates() {
+XELPRESULT test_HistoryDuplicates(void) {
     char buf[64];
 
     /* 1. "aaa" three times: only one entry (skip consecutive dups) */
@@ -4789,7 +4789,7 @@ XELPRESULT test_HistoryDuplicates() {
 /* ====================================================================
  TIO-10, TIO-11: history interaction with echo and output settings.
  */
-XELPRESULT test_HistoryAndEcho() {
+XELPRESULT test_HistoryAndEcho(void) {
     char buf[64];
 
     /* A masked line stays out of both history buffers, even after early restore. */
@@ -4883,7 +4883,7 @@ XELPRESULT test_HistoryAndEcho() {
  signed-char hosts before and after the fix; they fail without the fix
  when built -funsigned-char.  See the `tests-unsigned-char` make target.
  */
-XELPRESULT test_HistoryBrowseSentinel() {
+XELPRESULT test_HistoryBrowseSentinel(void) {
     char buf[64];
 
     /* 1. Issue #18 core symptom: exactly ONE UP recalls the sole entry. */
@@ -5097,7 +5097,7 @@ XELPRESULT test_HistoryBrowseSentinel() {
 /* ====================================================================
  test_XelpBuf2Argv() - opt-in argc/argv tokenizer
  */
-XELPRESULT test_XelpBuf2Argv() {
+XELPRESULT test_XelpBuf2Argv(void) {
     XELP x;
     const char *argv[XELP_ARGV_MAX];
     int argc;
@@ -5345,7 +5345,7 @@ XELPRESULT test_XelpBuf2Argv() {
 /* ================================================================
    test_XelpBuf2Argv_overflow -- overflow, boundary, and stress tests
    ================================================================ */
-XELPRESULT test_XelpBuf2Argv_overflow() {
+XELPRESULT test_XelpBuf2Argv_overflow(void) {
     XELP x;
     const char *argv[XELP_ARGV_MAX];
     int argc;
@@ -5624,7 +5624,7 @@ XELPRESULT test_XelpBuf2Argv_overflow() {
      - Mode switch to THR with no passthrough function registered
      - XelpBufCmp CMP_TYPE_A0 matching with embedded null
  */
-XELPRESULT test_BranchCoverage() {
+XELPRESULT test_BranchCoverage(void) {
     XELP x;
     XELPRESULT r;
 
@@ -7356,7 +7356,7 @@ int putcharc (char x) {
 /* Runs every unit that applies to this build.  The #if guards match the
    feature flags each unit needs, so the same list runs in every profile
    under tests/profiles/ (see docs/testing.md). */
-int run_tests() {
+int run_tests(void) {
 
     JumpBug_InitGlobal("Xelp", putcharc,flogout);
     JumpBug_SetWarnAsError(1);   /* this suite reports a failed check as 1 (JB_ASSERT(failed, msg)) */
@@ -7488,7 +7488,7 @@ int run_tests() {
     If successful it returns S_OK which is equal to the numerical value of 0.
  	Any other value is considered a failure.
  */
-int main()
+int main(void)
 {
 	int result;
 
