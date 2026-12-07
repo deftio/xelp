@@ -1,16 +1,17 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
 ![Version](https://img.shields.io/badge/version-0.4.2-blue.svg)
-[![License](https://img.shields.io/badge/License-BSD%202--Clause-blue.svg)](https://opensource.org/licenses/BSD-2-Clause)
-[![CI](https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg)](https://github.com/deftio/xelp/actions/workflows/ci.yml)
+[<img class="quikdown-img" src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" alt="License" data-qd-alt="License" data-qd-src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" data-qd="!">](https://opensource.org/licenses/BSD-2-Clause)
+[<img class="quikdown-img" src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" alt="CI" data-qd-alt="CI" data-qd-src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" data-qd="!">](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
-[![PlatformIO](https://img.shields.io/badge/PlatformIO-library-teal.svg)](https://registry.platformio.org/libraries/deftio/xelp)
-[![Arduino](https://img.shields.io/badge/Arduino-library-teal.svg)](https://github.com/deftio/xelp)
-[![ESP Component](https://img.shields.io/badge/ESP--IDF-component-teal.svg)](https://components.espressif.com/components/deftio/xelp)
+
+[<img class="quikdown-img" src="https://img.shields.io/badge/PlatformIO-library-teal.svg" alt="PlatformIO" data-qd-alt="PlatformIO" data-qd-src="https://img.shields.io/badge/PlatformIO-library-teal.svg" data-qd="!">](https://registry.platformio.org/libraries/deftio/xelp)
+[<img class="quikdown-img" src="https://img.shields.io/badge/Arduino-library-teal.svg" alt="Arduino" data-qd-alt="Arduino" data-qd-src="https://img.shields.io/badge/Arduino-library-teal.svg" data-qd="!">](https://github.com/deftio/xelp)
+[<img class="quikdown-img" src="https://img.shields.io/badge/ESP--IDF-component-teal.svg" alt="ESP Component" data-qd-alt="ESP Component" data-qd-src="https://img.shields.io/badge/ESP--IDF-component-teal.svg" data-qd="!">](https://components.espressif.com/components/deftio/xelp)
 
 # xelp
 
-A tiny extensible command interpreter with scripting support for embedded systems. 
+A tiny extensible command interpreter with scripting support for embedded systems which can run on any OS or on bare metal. 
 Add an interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
 from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
 about 5 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
@@ -218,8 +219,9 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
+ 
 | CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.1 | KEY RAM | CLI RAM | FULL RAM |
-|-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | AVR (ATtiny85) | 8 | avr-gcc | 1002 | 6077 | 8337 | +852 | 33 | 113 | 507 |
 | AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6267 | 8567 | +886 | 33 | 113 | 507 |
 | Z80 | 8 | SDCC | 1752 | 10571 | 13977 | +1122 | 33 | 113 | 507 |
@@ -242,6 +244,7 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 | x86-64 | 64 | Clang | 1045 | 7331 | 10039 | +620 | 104 | 232 | 640 |
 | MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 8016 | 10792 | +1008 | 104 | 232 | 640 |
 | AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7481 | 9806 | +896 | 104 | 232 | 640 |
+
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
@@ -253,7 +256,7 @@ predecessors have run on several of these platforms, but not all of them.
 All compile-time options (buffer size, key mappings, prompt, escape
 characters, register count) are controlled via `#define` flags in
 `src/xelpcfg.h`. See the
-[Build Profiles & Configuration Guide](docs/build-profiles.md).
+[Build Profiles &amp; Configuration Guide](docs/build-profiles.md).
 
 ### Build profiles
 
@@ -319,7 +322,7 @@ byte stream: see [THR mode](docs/terminal.md#modes-cli-key-and-thr) (TIO-18).
 on whatever the override says, and leaves the other options as they are.
 
 Every flag is independent -- mix and match. For the full reference see
-[Build Profiles & Configuration Guide](docs/build-profiles.md).
+[Build Profiles &amp; Configuration Guide](docs/build-profiles.md).
 
 ## Porting
 
@@ -338,7 +341,7 @@ The following toolchains compile xelp with zero warnings. Verified via
 Docker cross-compilation (`tools/Dockerfile.crossbuild`):
 
 | Architecture | Compiler | Word Size |
-|-------------|----------|-----------|
+| --- | --- | --- |
 | x86-64 | GCC, Clang | 64-bit |
 | x86-32 | GCC, Clang | 32-bit |
 | ARM64 | aarch64-linux-gnu-gcc | 64-bit |
@@ -361,7 +364,7 @@ Docker cross-compilation (`tools/Dockerfile.crossbuild`):
 - [Tutorial](docs/tutorial.md) -- step-by-step introduction to xelp
 - [Examples](docs/examples.md) -- annotated code for various platforms
 - [API Reference](docs/api-reference.md) -- all public functions, macros, types
-- [Build Profiles & Configuration Guide](docs/build-profiles.md) -- feature system and compile-time options
+- [Build Profiles &amp; Configuration Guide](docs/build-profiles.md) -- feature system and compile-time options
 - [Configuration Quick Reference](docs/configuration.md) -- all `#define` flags at a glance
 - [Porting Guide](docs/porting.md) -- bringing up xelp on a new platform
 - [C++ Guide](docs/cpp-guide.md) -- the `XelpCLI` wrapper and `XelpArduino`
@@ -446,6 +449,7 @@ xelp/
 - **Privacy** - xelp collects no data and makes no network connections. It keeps only what your application gives it, in each console instance.
 
 ## History
+
 Xelp was first built for some embedded projects in the late 90s (though under different names) and then made more uniform in the late 2000s.
 
 ## License
