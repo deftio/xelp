@@ -16,7 +16,7 @@ Add an interactive serial CLI, single-key menus, or scripted command sequences t
 from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
 about 5 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
 
-Xelp is instance based so it's possible to run distinct copies on different ports. Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
+Xelp is instance based so it's possible to run distinct copies on different ports (such as serial, BLE, and WiFi at the same time). Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
 <img src="https://deftio.github.io/xelp/img/xelp-cli-demo.png" width="70%" alt="xelp CLI demo session">
 
