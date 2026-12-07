@@ -1,9 +1,11 @@
 /**
+  SPDX-License-Identifier: BSD-2-Clause
 
   @xelpcfg.h - header file for xelp command interpreter
 
-  @copy Copyright (C) <2011>  <M. A. Chatterjee>
+  @copy Copyright (c) 2005-2026, M. A. Chatterjee
   @author M A Chatterjee <deftio [at] deftio [dot] com>
+  @license BSD 2-Clause, see LICENSE.txt
 
   This file contains build-flags used to control what features are used in the xelp command library compilation.
 
@@ -114,7 +116,7 @@
  dedicated scratch buffer (XELP_ARGVBUFSZ bytes) to each XELP instance.  Provides
  null-terminated tokens with quote and escape processing, and random access by
  index -- the standard argc/argv convention for command handlers.
- Does not require XELP_ENABLE_CLI; can be used standalone.
+ Requires XELP_ENABLE_CLI (turned off without it, below).
  RAM cost: XELP_ARGVBUFSZ bytes per instance (separate from the CLI line buffer).
  Code cost: ~530 bytes (x86-64 -Os), ~700 bytes (ARM Thumb -Os).
  Leaving undefined saves both the code and the per-instance RAM.
@@ -152,7 +154,7 @@
  XELP_HELP_XXX_STR  are the strings used to prefix sections in the online help.  See examples or docs
  */
 #ifndef XELP_ENABLE_NUMOUT
-#define XELP_ENABLE_NUMOUT    1   /* XelpOutNum / XelpOutUNum integer output (division-free); parsing is always in */
+#define XELP_ENABLE_NUMOUT    1   /* XelpOutNum / XelpOutUNum integer output (division-free); parsing comes with CLI */
 #endif
 
 #ifndef XELP_ENABLE_HELP

@@ -181,8 +181,27 @@ state variables and sentinels, or compile with an explicit
 sdcc -c xelp.c --model-small
 ```
 
-xelp automatically adds `__reentrant` qualifiers when compiled with SDCC for
-8051 targets. The `REENTRANT_SDCC` macro handles this.
+xelp adds `__reentrant` to its callback and handler pointer types when
+compiled with SDCC for 8051 (the `REENTRANT_SDCC` macro), so your handlers
+and callbacks may be reentrant functions.
+
+xelp's own functions are not marked reentrant. In the small model without
+`--stack-auto`, SDCC keeps their parameters and locals in fixed memory, so
+two calls into xelp must never overlap:
+
+- **Nested calls** - a handler that calls `XelpParseKey` (the
+  [bridge example](terminal.md#modes-cli-key-and-thr)) overwrites the running call's
+  state. Set a flag in the handler and feed the key from the owner loop
+  after the call returns, as that page shows.
+- **Two contexts** - an instance driven from an interrupt while another is
+  driven from the main loop can interrupt xelp mid-call. Keep all instances
+  in one context, or build with `--stack-auto`.
+
+The size tables use `--model-small` without `--stack-auto`. A
+`--stack-auto` build is larger and has not been measured or run on
+hardware by the project. The cross-build's static RAM column reads
+`.data` + `.bss`, which on SDCC does not include the overlaid parameter
+and local storage, so it measures something different from "no globals".
 
 ### AVR / Arduino
 

@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tutorial — xelp</title>
+  <title>Build an embedded command-line console — xelp tutorial</title>
+  <meta name="description" content="Build an embedded console with xelp, register C commands, and add argument parsing, history and multiple instances.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/tutorial.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -11,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -29,6 +33,10 @@
 <p>A step-by-step introduction to xelp. By the end you will have a working
 CLI with custom commands, KEY mode shortcuts, scripting, token parsing,
 and several consoles sharing one command table, in C and in C++.</p>
+
+<p>To get a console running on your board first, see
+<a href="quickstart.html">Quick start by platform</a>. For what each key does at the
+prompt, see the <a href="terminal.html">terminal guide</a>.</p>
 
 <h2 id="prerequisites">Prerequisites</h2>
 
@@ -482,7 +490,7 @@ XelpOutUNum(ths, 255, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 6);  /* 0x00
 
 <h2 id="11-thr-pass-through-mode">11. THR (pass-through) mode</h2>
 
-<p>THR mode redirects all keystrokes to another peripheral -- useful for
+<p>THR mode forwards typed keys to another peripheral -- useful for
 interacting with a modem or a second MCU through the same terminal:</p>
 <pre><code>void modem_send(XELP *ths, char c) {
     (void)ths;
@@ -491,9 +499,12 @@ interacting with a modem or a second MCU through the same terminal:</p>
 
 XELP_SET_FN_THR(cli, &amp;modem_send);
 </code></pre>
-<p>When the user presses CTRL-T, all subsequent keystrokes go to
-<code>modem_send()</code> instead of the xelp parser. Press CTRL-P to return to
-CLI mode.</p>
+<p>When the user presses CTRL-T, each following key goes to <code>modem_send()</code>
+instead of the command line, one byte at a time, including CR, LF, Tab and
+Backspace. xelp still decodes the input first: CTRL-P returns to CLI and
+is not forwarded, and multi-byte keys such as arrows are consumed, not
+forwarded. To send arbitrary binary data, use your own route to the
+peripheral. See <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#modes-cli-key-and-thr">THR mode</a> (TIO-18).</p>
 
 <h2 id="12-line-editing">12. Line editing</h2>
 

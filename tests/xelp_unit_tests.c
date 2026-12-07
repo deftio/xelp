@@ -1,11 +1,11 @@
 /**************************************************************************************************
 
   @xelp_unit_tests.c - simple test file example file for xelp embedded cli/scripting library
-  @copy Copyright (C)   <M. A. Chatterjee>
+  @copy Copyright (c) 2005-2026, M. A. Chatterjee
   @author M A Chatterjee <deftio [at] deftio [dot] com>
 
   @license:
-	Copyright (c) 2011-2026, M. A. Chatterjee <deftio at deftio dot com>
+	Copyright (c) 2005-2026, M. A. Chatterjee <deftio at deftio dot com>
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without
@@ -36,6 +36,12 @@
 
 #include "jumpbug_unit_test_fw.h"  /* micro portable unit test framework */
 #include "../src/xelp.h"
+
+/* The results log.  A build that runs beside the default one (unsigned
+   char) names its own with -DXELP_TEST_LOG, so two runs never share one. */
+#ifndef XELP_TEST_LOG
+#define XELP_TEST_LOG "xelp-test-log.yaml"
+#endif
 
 /* Setters for modes a profile may compile out.  The suite runs in builds
    with KEY or THR off (TIO-17); a compiled-out mode has no table or
@@ -849,7 +855,7 @@ XELPRESULT test_XelpExecKC() {
 
     r = XelpExecKC(&x,'1');
     if (JB_ASSERT(r!=XELP_S_NOTFOUND,"ExecKC null ptr")){
-        return r;
+        return XELP_E_ERR;
     }
 
     T_SET_KEY(x,gMyKeyCommands);
@@ -859,12 +865,12 @@ XELPRESULT test_XelpExecKC() {
     gGlobalCallbackData.k1 = 0;
     r = XelpExecKC(&x,'1');
     if (JB_ASSERT((r!=XELP_S_OK) || (gGlobalCallbackData.k1!='1'),"ExecKC '1' ")){
-        return r;
+        return XELP_E_ERR;
     }
 
     r = XelpExecKC(&x,'z'); /* not a mapped key */
     if (JB_ASSERT(r!=XELP_S_NOTFOUND,"ExecKC 'z'")){
-        return r;
+        return XELP_E_ERR;
     }
 
     /* verify return value stored in mR[0] */
@@ -5872,7 +5878,7 @@ XELPRESULT test_BranchCoverage() {
  0.4.0 platform callbacks: every callback receives the calling instance,
  and mpAppPtr carries per-instance application context.
  */
-#define T_EXPECT(ok, msg) do { if (JB_ASSERT(!(ok), (msg))) return XELP_E_ERR; } while (0)
+#define T_EXPECT(ok, msg) do { if (JB_EXPECT((ok), (msg))) return XELP_E_ERR; } while (0)
 
 typedef struct { char buf[1024]; int n; } TPort;
 
@@ -6507,7 +6513,7 @@ static XELPRESULT test_TerminalEditor(void) {
     T_EXPECT(out.n == 12 && tport_has(&out, "\b\b\b***\b\b\b***"), "TIO-02: numeric Home and End aliases");
     tport_clear(&out);
     t2_type(&x, "\033[Dx\033[3~");
-    T_EXPECT(out.n == 8 && tport_has(&out, "\b** \b\b \b"), "TIO-08: masked insert and forward erase");
+    T_EXPECT(out.n == 6 && tport_has(&out, "\b**\b \b"), "TIO-08: masked insert and forward erase");
 #endif
     /* A printable unknown SS3 key vanishes. An invalid suffix is reconsidered. */
     tport_clear(&out);
@@ -6564,6 +6570,58 @@ static XELPRESULT test_TerminalBridge(void) {
     T_EXPECT(out.n == 2 && tport_has(&out, "\r\n"), "TIO-05: Esc resolves first and KEY gets both bytes");
     XelpParseKey(&x, XELPKEY_CLI);
     T_EXPECT(out.n == 2 && XELP_R0(x) == XELP_S_OK, "TIO-04: return to CLI is silent and preserves r0");
+    return XELP_S_OK;
+}
+
+/* The deferred switch in docs/terminal.md, for builds where a handler may
+   not call XelpParseKey (SDCC 8051 small model): the handler sets a flag
+   and the owner loop feeds the switch key before the next byte, unless
+   that byte is the LF completing the CR LF that ran the command. */
+static int tio_bridge_req;
+static XELPRESULT tio_bridge_later(XELP *x, const char *line, int len) {
+    (void)line;
+    (void)len;
+    XelpOut(x, "bridge on\n", 0);
+    tio_bridge_req = 1;
+    return XELP_S_OK;
+}
+static void tio_owner_feed(XELP *x, const char *s, int waitForLF) {
+    for (; *s; s++) {
+        if (tio_bridge_req && (!waitForLF || *s != '\n')) {
+            tio_bridge_req = 0;
+            XelpParseKey(x, XELPKEY_THR);
+        }
+        XelpParseKey(x, *s);
+    }
+}
+
+static XELPRESULT test_TerminalBridgeDeferred(void) {
+    static const XELPCLIFuncMapEntry commands[] = {
+        { &tio_bridge_later, "bridge", "enter THR" }, XELP_FUNC_ENTRY_LAST
+    };
+    static const char expect[] = "bridge\nbridge on\n" XELP_CLI_PROMPT;
+    XELP x;
+    TPort out;
+    int pass;
+    for (pass = 0; pass < 2; pass++) {
+        XelpInit(&x, "terminal");
+        tport_clear(&out);
+        tport_clear(&tio_passed);
+        tio_bridge_req = 0;
+        XELP_SET_APP_PTR(x, &out);
+        XELP_SET_FN_OUT(x, &tport_out);
+        T_SET_THR(x, &tio_pass);
+        XELP_SET_FN_CLI(x, commands);
+        tio_owner_feed(&x, "bridge\r\nAT\r\n", pass == 0);
+        T_EXPECT(out.n == (int)sizeof(expect) - 1 && tport_has(&out, expect),
+                 "TIO-12: a deferred switch follows the CLI prompt");
+        if (pass == 0)
+            T_EXPECT(tio_passed.n == 4 && tport_has(&tio_passed, "AT\r\n"),
+                     "TIO-03: deferred switch after the paired LF forwards only new input");
+        else
+            T_EXPECT(tio_passed.n == 5 && tport_has(&tio_passed, "\nAT\r\n"),
+                     "TIO-03: a switch key fed between CR and LF ends the pairing");
+    }
     return XELP_S_OK;
 }
 #endif
@@ -6703,10 +6761,16 @@ static XELPRESULT test_TIO_EditingKeys(void) {
 #ifdef XELP_ENABLE_LINE_EDIT
     T_EXPECT(XelpStrEq(buf, XelpStrLen(buf), "say hello") == XELP_S_OK, "TIO-07: Left, insert, End, Backspace edit the line");
     feedKeycode(&x, XELP_KEYCODE_HOME);
+    tport_clear(&out);
     feedKeycode(&x, XELP_KEYCODE_KDEL);
     getCmdBuf(&x, buf, sizeof(buf));
     T_EXPECT(XelpStrEq(buf, XelpStrLen(buf), "ay hello") == XELP_S_OK, "TIO-07: Home and Delete");
+    /* A deletion blanks the cell the line gave up; an insertion writes
+       nothing past the new end, so a line that fills the row never wraps. */
+    T_EXPECT(TPORT_IS(&out, "ay hello \b\b\b\b\b\b\b\b\b"), "TIO-07: Delete redraws the tail and blanks the freed cell");
+    tport_clear(&out);
     XelpParseKey(&x, 's');
+    T_EXPECT(TPORT_IS(&out, "say hello\b\b\b\b\b\b\b\b"), "TIO-07: insert redraws the tail with no byte past the end");
 #else
     T_EXPECT(XelpStrEq(buf, XelpStrLen(buf), "say hlloo") == XELP_S_OK, "TIO-07: append-only ignores cursor keys");
     feedKeycode(&x, XELP_KEYCODE_HOME);
@@ -7178,6 +7242,7 @@ int putcharc (char x) {
 int run_tests() {
 
     JumpBug_InitGlobal("Xelp", putcharc,flogout);
+    JumpBug_SetWarnAsError(1);   /* this suite reports a failed check as 1 (JB_ASSERT(failed, msg)) */
 
     /* strings, numbers and the tokenizer: every build */
     JumpBug_RunUnit(test_XelpStrLen,"XelpStrLen");
@@ -7261,6 +7326,7 @@ int run_tests() {
     JumpBug_RunUnit(test_TerminalEditor,"TIO terminal editor");
 #if defined(XELP_ENABLE_KEY) && defined(XELP_ENABLE_THR) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
     JumpBug_RunUnit(test_TerminalBridge,"TIO mode handoff");
+    JumpBug_RunUnit(test_TerminalBridgeDeferred,"TIO deferred mode handoff");
 #endif
     JumpBug_RunUnit(test_TIO_EnterBytes,"TIO Enter bytes");
     JumpBug_RunUnit(test_TIO_EditingKeys,"TIO editing keys");
@@ -7311,7 +7377,7 @@ int main()
     printf("%s",XELP_BANNER_STR);
 	printf("\n*************************************\nRunning Xelp Unit tests .. \n");
 
-    logfile = fopen("xelp-test-log.yaml","w");
+    logfile = fopen(XELP_TEST_LOG, "w");   /* -DXELP_TEST_LOG: a build's own log */
 
     result = run_tests();
 

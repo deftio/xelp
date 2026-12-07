@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Configuration Guide — xelp</title>
+  <title>Embedded CLI configuration and build profiles — xelp</title>
+  <meta name="description" content="Configure xelp build profiles, command buffers, history, Enter keys, numeric types and features for embedded targets.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/configuration.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -11,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -66,8 +70,10 @@ the typical interactive configuration.</p>
 
 <h3 id="full-3-5-kb">Full (~4.5-8 KB)</h3>
 
-<p>Everything in CLI plus THR (pass-through) mode, which forwards all
-keystrokes to another peripheral (a modem, radio module, or debug port),
+<p>Everything in CLI plus THR (pass-through) mode, which forwards decoded
+single-byte keys to another peripheral (a modem, radio module, or debug
+port; multi-byte keys such as arrows are not forwarded, see
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#modes-cli-key-and-thr">TIO-18</a>),
 plus history, argv parsing and number output. These are the defaults, so
 no <code>xelp_ovr.h</code> is needed.</p>
 <p>Representative size: <strong>~5000 bytes</strong> on ARM Thumb, <strong>~8400 bytes</strong> on AVR.</p>
@@ -84,11 +90,11 @@ no <code>xelp_ovr.h</code> is needed.</p>
 <tr><td><code>XELP_ENABLE_CLI</code></td><td>Command line mode with prompt, backspace, and command dispatch</td><td>Required for CLI and scripting</td></tr>
 <tr><td><code>XELP_ENABLE_LINE_EDIT</code></td><td>Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires <code>XELP_ENABLE_CLI</code>. Without it, input is append-only and both BS and DEL erase the last character.</td><td>~800--1000 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_KEY</code></td><td>Single key press mode (menus, immediate actions)</td><td>~200--500 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_THR</code></td><td>Pass-through mode (redirect keys to another peripheral)</td><td>~50--125 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_THR</code></td><td>Pass-through mode: forward decoded single-byte keys to another peripheral (TIO-18)</td><td>~50--125 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_HELP</code></td><td>Built-in help: <code>XelpHelp()</code> and the <code>help</code> command</td><td>~180--350 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_HISTORY</code></td><td>Command history (UP/DOWN arrow recall). Requires <code>XELP_ENABLE_CLI</code> + <code>XELP_ENABLE_LINE_EDIT</code>.</td><td>~550 bytes</td></tr>
 <tr><td><code>XELP_ENABLE_ARGV</code></td><td>Structured argc/argv parsing (<code>XelpBuf2Argv</code>, <code>XelpArgvNum</code>, <code>XelpArgvStr</code>, <code>XELP_PARSE_ARGV</code>). Adds a scratch buffer per instance. Needed by the C++ <code>cmd&lt;&amp;fn&gt;</code> adapters. Requires <code>XELP_ENABLE_CLI</code> (turned off without it).</td><td>~530--700 bytes + <code>XELP_ARGVBUFSZ</code> RAM</td></tr>
-<tr><td><code>XELP_ENABLE_NUMOUT</code></td><td>Integer output: <code>XelpOutNum</code>, <code>XelpOutUNum</code>, and C++ <code>print(int)</code> / <code>printNum</code>. Number parsing is always compiled in.</td><td>small (division-free)</td></tr>
+<tr><td><code>XELP_ENABLE_NUMOUT</code></td><td>Integer output: <code>XelpOutNum</code>, <code>XelpOutUNum</code>, and C++ <code>print(int)</code> / <code>printNum</code>. Number parsing (<code>XelpStrToNum</code> and the argument helpers) comes with CLI.</td><td>small (division-free)</td></tr>
 <tr><td><code>XELP_ENABLE_FULL</code></td><td>Forces KEY, CLI, THR, and HELP on. It does not turn anything else off.</td><td>Core modes combined</td></tr>
 </tbody>
 </table>

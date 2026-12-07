@@ -1,14 +1,15 @@
 /*
+  SPDX-License-Identifier: BSD-2-Clause
 
   @xelp.h - header file for xelp command interpreter
  		
-  @copy Copyright (C) <2011>  <M. A. Chatterjee>
+  @copy Copyright (c) 2005-2026, M. A. Chatterjee
   @author M A Chatterjee <deftio [at] deftio [dot] com>
   
   This file contains header definitions for the xelp simple embedded command interpreter.
 
   @license: 
-	Copyright (c) 2011, M. A. Chatterjee <deftio at deftio dot com>
+	Copyright (c) 2005-2026, M. A. Chatterjee <deftio at deftio dot com>
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without

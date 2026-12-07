@@ -1,0 +1,3 @@
+# Fuzz seeds for the key decoder are raw input octets (CR, ESC, control
+# bytes), not text: no line-ending conversion, no text diffs.
+tests/fuzz/corpus_parsekey/** binary

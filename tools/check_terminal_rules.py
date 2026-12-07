@@ -11,17 +11,24 @@
 3. The results of the test runs that `make validate` just made: for each
    rule and each required build, at least one assertion whose message
    starts with the rule ID ran and passed.  Any failed assertion fails.
+   Only PASS counts: FAIL fails, and so does PASSWARN (a warning), in case a
+   build ever runs without JumpBug's warnings-as-errors setting.
+4. The results are from this tree: a log older than the sources and tests
+   its build was made from is stale, and fails.
 
-Results come from the JumpBug logs and the terminal-profile logs:
+Results come from the JumpBug logs and the terminal-profile logs (BUILD is
+--build-dir, default build; `make io-contract` passes $(BUILD_DIR)):
 
   default        xelp-test-log.yaml (make tests, the default build)
-  <profile>      build/profiles/<profile>/xelp-test-log.yaml (make tests-profiles)
-  cpp            build/xelp-cpp-test-log.yaml (make tests-cpp)
-  term:<name>    build/terminal-profiles/<name>.log (make tests-terminal-profiles)
+  <profile>      BUILD/profiles/<profile>/xelp-test-log.yaml (make tests-profiles)
+  cpp            BUILD/cpp/*-test-log.yaml, one per compiler and C++ standard
+                 (make tests-cpp); a rule must pass in every one
+  term:<name>    BUILD/terminal-profiles/<name>.log (make tests-terminal-profiles)
 
 A comment naming a rule is not evidence; only an assertion that ran is.
 """
 
+import argparse
 import re
 import sys
 from collections import Counter
@@ -79,7 +86,7 @@ def jumpbug_results(path):
         if m and name is not None:
             rm = re.match(r"(TIO-\d{2})\b", name)
             if rm:
-                out.append((rm.group(1), m.group(1).startswith("PASS")))
+                out.append((rm.group(1), m.group(1) == "PASS"))
             name = None
     return out
 
@@ -93,17 +100,34 @@ def terminal_results(path):
     return out
 
 
-def source_path(src):
+CORE = ["src/xelp.c", "src/xelp.h", "src/xelpcfg.h"]
+
+
+def source_paths(src, build):
+    """The log files for a required build, and the files they were made from."""
     if src == "default":
-        return ROOT / "xelp-test-log.yaml"
+        return [ROOT / "xelp-test-log.yaml"], CORE + ["tests/xelp_unit_tests.c"]
     if src == "cpp":
-        return ROOT / "build/xelp-cpp-test-log.yaml"
+        return (sorted((build / "cpp").glob("*-test-log.yaml")),
+                CORE + ["src/XelpCLI.h", "src/XelpArduino.h", "tests/xelp_cpp_tests.cpp"])
     if src.startswith("term:"):
-        return ROOT / "build/terminal-profiles" / (src[5:] + ".log")
-    return ROOT / "build/profiles" / src / "xelp-test-log.yaml"
+        return [build / "terminal-profiles" / (src[5:] + ".log")], CORE + ["tests/xelp_terminal_profiles.c"]
+    return ([build / "profiles" / src / "xelp-test-log.yaml"],
+            CORE + ["tests/xelp_unit_tests.c", f"tests/profiles/{src}/xelp_ovr.h"])
+
+
+def rel(path):
+    try:
+        return path.relative_to(ROOT)
+    except ValueError:
+        return path
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--build-dir", default="build", help="the build directory the tests wrote to")
+    args = ap.parse_args()
+    build = (ROOT / args.build_dir).resolve()
     rules = contract_rules()
     problems = []
     missing_entries = sorted(rules - REQUIRED.keys())
@@ -114,25 +138,33 @@ def main():
         problems.append(f"REQUIRED names rules the contract does not have: {unknown_entries}")
 
     sources = sorted({s for builds in REQUIRED.values() for s in builds})
-    results = {}
+    results = {}       # src -> one list of (rule, passed) per log
     for src in sources:
-        path = source_path(src)
-        if not path.is_file():
-            problems.append(f"{src}: no results at {path.relative_to(ROOT)} (run make validate)")
+        paths, inputs = source_paths(src, build)
+        paths = [p for p in paths if p.is_file()]
+        if not paths:
+            problems.append(f"{src}: no results in {rel(build)} (run make validate)")
             continue
-        results[src] = terminal_results(path) if src.startswith("term:") else jumpbug_results(path)
-        for rule, ok in results[src]:
-            if rule not in rules:
-                problems.append(f"{src}: assertion names unknown rule {rule}")
-            elif not ok:
-                problems.append(f"{src}: a {rule} assertion failed")
+        newest = max((ROOT / f).stat().st_mtime for f in inputs if (ROOT / f).is_file())
+        results[src] = []
+        for path in paths:
+            if path.stat().st_mtime < newest:
+                problems.append(f"{src}: {rel(path)} is older than its sources (stale; run make validate)")
+            got = terminal_results(path) if src.startswith("term:") else jumpbug_results(path)
+            results[src].append(got)
+            for rule, ok in got:
+                if rule not in rules:
+                    problems.append(f"{src}: assertion names unknown rule {rule}")
+                elif not ok:
+                    problems.append(f"{src}: a {rule} assertion failed ({rel(path)})")
 
     width = max(len(s) for s in sources)
     print("io-contract: passing rule assertions per required build")
     for rule in sorted(REQUIRED):
         cells = []
         for src in REQUIRED[rule]:
-            n = sum(1 for r, ok in results.get(src, []) if r == rule and ok)
+            per_log = [sum(1 for r, ok in got if r == rule and ok) for got in results.get(src, [])]
+            n = min(per_log) if per_log else 0
             cells.append(f"{src}={n}")
             if src in results and n == 0:
                 problems.append(f"{rule}: no passing assertion in {src}")

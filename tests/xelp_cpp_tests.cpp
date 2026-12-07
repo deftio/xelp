@@ -19,6 +19,10 @@
 #include <stddef.h>
 #include <type_traits>        /* tests only: the headers themselves use no std library */
 
+#ifndef XELP_CPP_TEST_LOG       /* -DXELP_CPP_TEST_LOG: each compiler and standard its own */
+#define XELP_CPP_TEST_LOG "build/xelp-cpp-test-log.yaml"
+#endif
+
 /* ---- layout and type rules ------------------------------------------- */
 
 static_assert(std::is_standard_layout<XelpCLI>::value, "XelpCLI must be standard-layout (from() relies on it)");
@@ -33,8 +37,7 @@ static_assert(std::is_same<XelpCLI::Key, XELPKeyFuncMapEntry>::value, "Key is th
 
 int check(bool ok, const char* msg, int line)
 {
-    return JumpBug_LogTestF(ok ? JB_PASS : JB_FAIL, const_cast<char*>(msg),
-                            const_cast<char*>(__FILE__), line);
+    return JumpBug_LogTestF(ok ? JB_PASS : JB_FAIL, msg, __FILE__, line);
 }
 #define CHECK(cond, msg) check((cond), (msg), __LINE__)
 
@@ -532,18 +535,19 @@ int putlog(char c) { if (gLog) fputc(c, gLog); return 0; }
 
 int main()
 {
-    gLog = fopen("build/xelp-cpp-test-log.yaml", "w");
-    JumpBug_InitGlobal(const_cast<char*>("XelpCPP"), putcon, putlog);
-    JumpBug_RunUnit(t_identity_and_layout,             const_cast<char*>("identity and layout"));
-    JumpBug_RunUnit(t_two_consoles_one_table,          const_cast<char*>("two consoles, one table"));
-    JumpBug_RunUnit(t_results_and_run,                 const_cast<char*>("results and run"));
-    JumpBug_RunUnit(t_unknown_hook,                    const_cast<char*>("unknown hook"));
-    JumpBug_RunUnit(t_big_table,                       const_cast<char*>("40-entry table"));
-    JumpBug_RunUnit(t_echo_mute_print,                 const_cast<char*>("echo, mute, print"));
-    JumpBug_RunUnit(t_copy_and_reinit,                 const_cast<char*>("copy and reinit"));
-    JumpBug_RunUnit(t_arduino_two_consoles,            const_cast<char*>("Arduino: two consoles"));
-    JumpBug_RunUnit(t_arduino_crlf,                    const_cast<char*>("TIO Arduino output"));
-    JumpBug_RunUnit(t_arduino_common_table_and_copies, const_cast<char*>("Arduino: common table, copies"));
+    gLog = fopen(XELP_CPP_TEST_LOG, "w");   /* tools/cpp-check.sh: one per build */
+    JumpBug_InitGlobal("XelpCPP", putcon, putlog);
+    JumpBug_SetWarnAsError(1);
+    JumpBug_RunUnit(t_identity_and_layout,             "identity and layout");
+    JumpBug_RunUnit(t_two_consoles_one_table,          "two consoles, one table");
+    JumpBug_RunUnit(t_results_and_run,                 "results and run");
+    JumpBug_RunUnit(t_unknown_hook,                    "unknown hook");
+    JumpBug_RunUnit(t_big_table,                       "40-entry table");
+    JumpBug_RunUnit(t_echo_mute_print,                 "echo, mute, print");
+    JumpBug_RunUnit(t_copy_and_reinit,                 "copy and reinit");
+    JumpBug_RunUnit(t_arduino_two_consoles,            "Arduino: two consoles");
+    JumpBug_RunUnit(t_arduino_crlf,                    "TIO Arduino output");
+    JumpBug_RunUnit(t_arduino_common_table_and_copies, "Arduino: common table, copies");
     JumpBug_PrintResults();
     int r = JumpBug_BuildPass();
     if (gLog) fclose(gLog);

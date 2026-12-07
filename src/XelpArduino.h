@@ -1,4 +1,6 @@
 /*
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
  * XelpArduino.h -- xelp for Arduino: a console bound to a Stream, with full
  * Arduino Print (floats, String, Printable, printf where the core has it).
  *
@@ -36,7 +38,7 @@
  * that call, like raw() pointers: don't keep it beyond the adapter's life.
  * Platform printing may allocate (String, printf), so keep it out of ISRs.
  *
- * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
+ * Copyright (C) 2005-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see xelp.h for full license text.
  */
 

@@ -11,7 +11,7 @@
  *
  * Command history: use up/down arrow keys to recall previous commands.
  *
- * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
+ * Copyright (C) 2005-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see LICENSE.txt
  */
 

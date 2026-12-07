@@ -4,6 +4,10 @@ A step-by-step introduction to xelp. By the end you will have a working
 CLI with custom commands, KEY mode shortcuts, scripting, token parsing,
 and several consoles sharing one command table, in C and in C++.
 
+To get a console running on your board first, see
+[Quick start by platform](quickstart.md). For what each key does at the
+prompt, see the [terminal guide](terminal.md).
+
 ## Prerequisites
 
 You need a compiler and the library sources.
@@ -506,7 +510,7 @@ XelpOutUNum(ths, 255, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 6);  /* 0x00
 
 ## 11. THR (pass-through) mode
 
-THR mode redirects all keystrokes to another peripheral -- useful for
+THR mode forwards typed keys to another peripheral -- useful for
 interacting with a modem or a second MCU through the same terminal:
 
 ```c
@@ -518,9 +522,12 @@ void modem_send(XELP *ths, char c) {
 XELP_SET_FN_THR(cli, &modem_send);
 ```
 
-When the user presses CTRL-T, all subsequent keystrokes go to
-`modem_send()` instead of the xelp parser. Press CTRL-P to return to
-CLI mode.
+When the user presses CTRL-T, each following key goes to `modem_send()`
+instead of the command line, one byte at a time, including CR, LF, Tab and
+Backspace. xelp still decodes the input first: CTRL-P returns to CLI and
+is not forwarded, and multi-byte keys such as arrows are consumed, not
+forwarded. To send arbitrary binary data, use your own route to the
+peripheral. See [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
 ## 12. Line editing
 

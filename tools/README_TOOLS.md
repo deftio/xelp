@@ -140,10 +140,12 @@ Without Docker, shows host GCC sizes only.
 
 **`size_tables.py`** -- Turn `build/sizes.csv` into `build/sizes.json` and
 `build/sizes.md` (code and RAM per target, the change in FULL code since
-the newest earlier release in `dev/sizes/`, and the 5 KB budget line).
-`--md` and `--html` print just the table; `--check` fails if the budget
-target (default ARM Thumb) is over `--budget` (default 5120 bytes).
-`make size-report` runs the cross-build and then `--check`.
+the newest earlier release in `dev/sizes/`, and a 5 KB reference line,
+information only). The version is the measured source's, recorded by the
+cross-build in `build/sizes-config.txt`. `--md` and `--html` print just the
+table; `--version-only` prints the measured version; `--require-complete`
+fails if any code or RAM figure is missing. `make size-report` runs the
+cross-build, which runs this.
 
 **`update_sizes.sh`** -- Read `build/sizes.csv` and patch the compiled-size
 tables in `README.md` and `pages/index.html` (tables from
@@ -253,3 +255,23 @@ the C preprocessor. `./tools/release.sh --help` prints the steps.
 ```
 
 See `tools/release.md` for detailed documentation and troubleshooting.
+
+---
+
+## Site Pages
+
+**`build_pages.py`** -- Build `pages/terminal.html`, `pages/quickstart.html`
+and `pages/porting.html` from `docs/terminal.md`, `docs/quickstart.md` and
+`docs/porting.md`, so each guide has one source. Links to other guides that
+have a page point at the page; other repository files point at GitHub. The
+terminal page also gets an "At a glance" walkthrough of keys and screens.
+`make pages` writes them; `make pages-check` (part of `make check`) fails if
+a page is out of date. Needs Python-Markdown (`pip install markdown`).
+
+The same generator creates `pages/try.html` and embeds its C and C++ source
+tabs from `pages/demo/`. To rebuild the module hosted by the demo, run
+`bash tools/build_web_demo.sh` with a Clang that supports wasm32 and a
+`wasm-ld` on `PATH`. Use `WEB_CC` and `WEB_WASM_LD` to select other paths.
+The build also checks the C++ example with the wasm32 target. The checked-in
+module serves directly from GitHub Pages. Building the site HTML does not
+require the WebAssembly toolchain.

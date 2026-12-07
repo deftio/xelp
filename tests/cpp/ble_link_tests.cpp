@@ -27,6 +27,18 @@ static int gResets, gLosses;
 static void onReset(void*) { gResets++; }
 static void onLoss(void*) { gLosses++; }
 
+static char gSent[256];
+static bool gSendOk = true;
+static bool sendRec(const uint8_t* d, int n, uint16_t handle)
+{
+    if (!gSendOk) return false;
+    size_t k = strlen(gSent);
+    k += (size_t)snprintf(gSent + k, sizeof(gSent) - k, "%u:", (unsigned)handle);
+    for (int i = 0; i < n && k + 2 < sizeof(gSent); i++) gSent[k++] = (char)d[i];
+    gSent[k++] = '|'; gSent[k] = 0;
+    return true;
+}
+
 static void fresh(XelpCLI& c, Link& l) { c.init("t", &out); c.commands(kRec); c.onUnknown(&unk); l = Link(); l.onConnect(); gRan[0] = 0; gResets = gLosses = 0; }
 
 int main()
@@ -133,6 +145,57 @@ int main()
     usb.parseKey('g'); usb.parseKey('o'); usb.parseKey('\n');
     l.drain(c);
     check(!strcmp(gRan, "go|go b1|"), "BLE handoff and USB input interleave");
+
+    /* ---- transmit: queued output belongs to its session ---------------- */
+    {
+        typedef BleTx<64, Link> Tx;
+        Link tl;
+        Tx tx(tl);
+        XelpCLI cc;
+        cc.init("t", &out); cc.commands(kRec);
+
+        check(tx.put('a') == 0 && tx.pending() == 0, "tx: nothing queued before any session");
+
+        tl.onConnect(7); tl.drain(cc);
+        for (const char* p = "old peer"; *p; p++) tx.put((uint8_t)*p);
+        gSent[0] = 0;
+        tx.drip(&sendRec, 4);
+        check(!strcmp(gSent, "7:old |"), "tx: a chunk goes to its own connection handle");
+
+        /* the peer leaves and another connects before the owner drains:
+           the rest of the old batch must not reach the new peer */
+        tl.onDisconnect(); tl.onConnect(9);
+        gSent[0] = 0;
+        tx.drip(&sendRec, 4);
+        check(gSent[0] == 0 && tx.pending() == 0, "tx: old batch dropped after a reconnect between drains");
+
+        /* writes before that drain still carry the old session, so they go too */
+        tx.put('x');
+        tx.drip(&sendRec, 4);
+        check(gSent[0] == 0 && tx.pending() == 0, "tx: output written for the old session never sent");
+
+        tl.drain(cc);                                 /* owner sees the new session */
+        for (const char* p = "new"; *p; p++) tx.put((uint8_t)*p);
+        tx.drip(&sendRec, 8);
+        check(!strcmp(gSent, "9:new|"), "tx: new session's output goes to the new handle");
+
+        /* a failed notification keeps the chunk for the next pass */
+        gSent[0] = 0; gSendOk = false;
+        tx.put('z'); tx.drip(&sendRec, 8);
+        check(tx.pending() == 1, "tx: a refused notification keeps the chunk");
+        gSendOk = true; tx.drip(&sendRec, 8);
+        check(!strcmp(gSent, "9:z|") && tx.pending() == 0, "tx: and sends it on the next pass");
+
+        /* disconnect seen at drain: nothing can be queued until a new session */
+        tl.onDisconnect(); tl.drain(cc);
+        check(tx.put('q') == 0, "tx: no output queued while disconnected");
+
+        /* a full batch drops further bytes rather than overwriting */
+        tl.onConnect(3); tl.drain(cc);
+        int queued = 0;
+        for (int i = 0; i < 70; i++) queued += tx.put('f');
+        check(queued == 64 && tx.pending() == 64, "tx: a full batch drops, never overwrites");
+    }
 
     printf("ble_link: %d/%d checks passed\n", gChecks - gFails, gChecks);
     return gFails ? 1 : 0;

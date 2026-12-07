@@ -20,8 +20,9 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$REPO/build/cpp"
+OUT="$REPO/${BUILD_DIR:-build}/cpp"
 mkdir -p "$OUT"
+rm -f "$OUT"/*-test-log.yaml        # each run below writes its own; none left from before
 cd "$REPO" || exit 1
 
 find_gxx() {
@@ -83,13 +84,15 @@ for cxx in "$GXX" "$CLANGXX"; do
     for std in c++11 c++17; do
         tag="$ctag-$std"
         obj="$OUT/tests-$tag.o"
-        if ! "$cxx" "-std=$std" "${STRICT[@]}" "${INC[@]}" -c tests/xelp_cpp_tests.cpp -o "$obj" 2> "$OUT/$tag.log"; then
+        if ! "$cxx" "-std=$std" "${STRICT[@]}" "${INC[@]}" -DXELP_CPP_TEST_LOG="\"$OUT/$tag-test-log.yaml\"" \
+                -c tests/xelp_cpp_tests.cpp -o "$obj" 2> "$OUT/$tag.log"; then
             fail "$tag build"; quiet "$OUT/$tag.log" | head -20; continue
         fi
         if ! "$cxx" "$obj" "$OUT/xelp-$ctag.o" "$OUT/jumpbug-$ctag.o" -o "$OUT/tests-$tag" 2> "$OUT/$tag.link.log"; then
             fail "$tag link"; quiet "$OUT/$tag.link.log" | head; continue
         fi
-        if "$OUT/tests-$tag" > "$OUT/$tag.run.log" 2>&1 && grep -q "C++ tests passed" "$OUT/$tag.run.log"; then
+        if "$OUT/tests-$tag" > "$OUT/$tag.run.log" 2>&1 \
+                && grep -q "C++ tests passed" "$OUT/$tag.run.log"; then
             pass "$tag tests ($(grep -E 'Total Cases' "$OUT/$tag.run.log" | sed 's/^ *//'))"
         else
             fail "$tag tests"; grep -E "FAIL|Failed|Total" "$OUT/$tag.run.log" | head -20

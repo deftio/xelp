@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Using a xelp terminal — xelp</title>
+  <meta name="description" content="xelp terminal behavior for embedded consoles, including line editing, Backspace, history, mode switching and reconnects over serial, USB and BLE.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/terminal.html">
+  <link rel="stylesheet" href="assets/main.css">
+  <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
+</head>
+<body>
+<!-- Generated from docs/terminal.md by tools/build_pages.py.  Edit the source, then run make pages. -->
+
+<header>
+  <nav>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
+    <a href="examples.html">Examples</a>
+    <a href="api-reference.html">API</a>
+    <a href="configuration.html">Configuration</a>
+    <a href="porting.html">Porting</a>
+    <a href="releases.html">Releases</a>
+    <a href="https://github.com/deftio/xelp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<h1 id="using-a-xelp-terminal">Using a xelp terminal</h1>
+<p>xelp reads one byte at a time. Use it to edit and submit commands (<strong>CLI</strong>), run commands with a single key (<strong>KEY</strong>), or send keystrokes to a peripheral (<strong>THR</strong>). This guide describes what someone at the terminal sees and what an application can rely on. The <a href="api-reference.html">API reference</a> covers script input, argument parsing, and numbers.</p>
+<div class="walkthrough">
+<h2 id="at-a-glance">At a glance</h2>
+<p>What you type, and what the terminal shows, with the default prompt. The rest of
+this page is the full reference: every key, byte and rule, with the tests that check it.</p>
+<div class="demo">
+<h3>Fix a word in the middle of a line</h3>
+<p class="keys"><span class="typed">echo hllo</span> <kbd>←</kbd> <kbd>←</kbd> <kbd>←</kbd> <span class="typed">e</span> <kbd>Enter</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">echo hello</span>
+<span class="output">hello</span>
+<span class="prompt">xelp&gt;</span></div></div>
+<p>Left moves the cursor, typing inserts at it, and xelp redraws the rest of the line. Enter runs the whole line wherever the cursor is. <span class="rule"><a href="#cli-typing-and-editing-a-line">TIO-07</a></span></p>
+</div>
+<div class="demo">
+<h3>Run it again</h3>
+<p class="keys"><kbd>↑</kbd> <kbd>Enter</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">echo hello</span>
+<span class="output">hello</span>
+<span class="prompt">xelp&gt;</span></div></div>
+<p>Up brings back the last line, ready to edit. Down goes forward again, back to what you were typing. <span class="rule"><a href="#history">TIO-10</a></span></p>
+</div>
+<div class="demo">
+<h3>Start over</h3>
+<p class="keys"><span class="typed">echo helo wrld</span> <kbd>Ctrl+U</kbd> <span class="typed">echo hello world</span> <kbd>Enter</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">echo hello world</span>
+<span class="output">hello world</span>
+<span class="prompt">xelp&gt;</span></div></div>
+<p>Ctrl+U clears the line without running it. Backspace erases one character. <span class="rule"><a href="#clearing-a-line">TIO-16</a></span></p>
+</div>
+<div class="demo">
+<h3>Type a secret</h3>
+<p class="keys"><span class="typed">login</span> <kbd>Enter</kbd> <span class="typed">unlock 1234</span> <kbd>Enter</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">login</span>
+<span class="output">Type unlock followed by your code, then press Enter.</span>
+<span class="prompt">xelp&gt;</span><span class="cmd">***********</span>
+<span class="output">Unlocked</span>
+<span class="prompt">xelp&gt;</span></div></div>
+<p>The application selects a mask before the line starts. Every character shows as <code>*</code>, and the line is never saved to history. <span class="rule"><a href="#echo-mask-and-mute">TIO-11</a></span></p>
+</div>
+<div class="demo">
+<h3>Talk to a modem, then come back</h3>
+<p class="keys"><span class="typed">bridge</span> <kbd>Enter</kbd> <span class="typed">AT</span> <kbd>Enter</kbd> <kbd>Ctrl+P</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">bridge</span>
+<span class="output">bridge on, Ctrl+P to return</span>
+<span class="dim">AT  &rarr; sent to the modem</span>
+<span class="dim">(back in CLI, silently)</span></div></div>
+<p>A command switches to THR mode, which forwards each key to another device. Ctrl+P returns to the command line. Switching modes prints nothing. <span class="rule"><a href="#modes-cli-key-and-thr">TIO-04, TIO-18</a></span></p>
+</div>
+<div class="demo">
+<h3>A line that is too long</h3>
+<p class="keys"><span class="typed">echo xxxx…</span> (70 characters) <kbd>Enter</kbd> <span class="typed">info</span> <kbd>Enter</kbd></p>
+<div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</span>
+<span class="prompt">xelp&gt;</span><span class="cmd">info</span>
+<span class="output">xelp 0.4.2</span>
+<span class="prompt">xelp&gt;</span></div></div>
+<p>Echo stops when the line buffer is full. Enter then discards the line instead of running a cut-off command, and reports it in <code>r0</code>. The next line works normally. <span class="rule"><a href="#full-line">TIO-19</a></span></p>
+</div>
+</div>
+
+<h2 id="the-promise">The promise</h2>
+<p>Start with the same console state, build options, settings, and application callback behavior. Feed the same bytes in the same order, and xelp makes the same edits, dispatches the same commands, and emits the same core bytes over UART, USB, or BLE. A split escape sequence or CR LF pair behaves exactly as it would in a single packet. The decoder uses no timeout.</p>
+<p>The application delivers bytes in order and handles loss and reconnects. The terminal controls what it sends for each key and whether it echoes input locally. The output sink controls any line-ending conversion. Use the same client and sink settings to reproduce a screen transcript across transports. <a href="#line-endings">Output line endings</a> · <a href="#lost-bytes-reconnects-and-several-consoles">Recovering from lost bytes</a></p>
+<h2 id="connect-a-terminal">Connect a terminal</h2>
+<p>xelp works best with a terminal that sends each key as it is pressed and lets the device own the display. Other clients work too, with the settings below.</p>
+<ul>
+<li><strong>Character terminal</strong> — Turn off local echo and leave xelp echo on. Choose a client that sends each key immediately and renders the bytes the device sends back. This is how you get xelp's editing, history, and immediate KEY and THR actions, including over BLE.</li>
+<li><strong>Line client with a received-output pane</strong> — Edit in the client's input box and leave xelp echo on if you want the submitted text in the output pane. In Arduino Serial Monitor, choose Newline, Carriage return, or Both NL &amp; CR with the default xelp build. A submission needs an enabled line ending to run.</li>
+<li><strong>Line client that shows sent text</strong> — Set xelp echo off to avoid displaying input twice. xelp still sends its own newline on Enter, so a client that also advances the display locally can show an extra line break.</li>
+</ul>
+<p>For interactive CLI editing, allow for two limits.</p>
+<ul>
+<li><strong>One screen row</strong> — Leave enough columns for the prompt and the entire editable line without wrapping. The default buffer holds 63 input characters. The editor uses <code>\b</code> to move left within that row. Use a line client for local editing if the display cannot handle those movements.</li>
+<li><strong>Printable ASCII</strong> — Each input character occupies one screen cell. See <a href="#cli-typing-and-editing-a-line">the CLI input rules</a> for editing keys and other control bytes.</li>
+</ul>
+<p>For port setup, see <a href="quickstart.html">Quick start by platform</a>, the <a href="porting.html">porting guide</a> and the <a href="https://github.com/deftio/xelp/blob/master/examples/cpp/esp32-arduino-ble/README.md">USB plus BLE example</a>.</p>
+<h2 id="how-input-flows">How input flows</h2>
+<p>CLI may claim the LF of a CR LF pair before key decoding. For every other byte, the decoder assembles a key, xelp checks for an actual mode transition, and the current mode handles the remaining keys.</p>
+<pre><code> bytes ──► decode keys ──► changes mode? ──yes──► switch (core prints nothing)
+          (escape sequences)     │
+                                  no
+                                  ▼
+              ┌───────────────────┼───────────────────┐
+              ▼                   ▼                   ▼
+             CLI                 KEY                 THR
+        edit the line       run the key's       pass a single byte to
+        Enter runs it       handler             the THR callback
+</code></pre>
+<ul>
+<li><strong>Decode</strong> - plain bytes are keys. Escape sequences (arrows, Home, End, Delete) are collected into one key. See <a href="#keys-xelp-recognizes">Keys xelp recognizes</a>.</li>
+<li><strong>Switch</strong> — A decoded single-byte key can change modes before the current mode handles it.</li>
+<li><strong>Dispatch</strong> - the key goes to the current mode.</li>
+</ul>
+<h2 id="build-options">Build options</h2>
+<p>Each mode can be compiled in or out on its own, and every combination behaves according to this page. Most applications use only CLI, but KEY and THR are first-class modes, held to the same rules and tests.</p>
+<p><strong>TIO-17 Building with modes on or off.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Turns on</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>XELP_ENABLE_CLI</code></td>
+<td>CLI mode</td>
+<td>the line, Enter, the prompt</td>
+</tr>
+<tr>
+<td><code>XELP_ENABLE_LINE_EDIT</code></td>
+<td>cursor keys, insert, Delete</td>
+<td>requires CLI; turned off without it. Turn it off for append-only CLI.</td>
+</tr>
+<tr>
+<td><code>XELP_ENABLE_HISTORY</code></td>
+<td>Up and Down recall</td>
+<td>needs line editing; turned off without it</td>
+</tr>
+<tr>
+<td><code>XELP_ENABLE_HELP</code></td>
+<td>the built-in <code>help</code> command and <code>XelpHelp</code></td>
+<td>lists CLI and KEY tables</td>
+</tr>
+<tr>
+<td><code>XELP_ENABLE_KEY</code></td>
+<td>KEY mode</td>
+<td>single-key commands</td>
+</tr>
+<tr>
+<td><code>XELP_ENABLE_THR</code></td>
+<td>THR mode</td>
+<td>pass-through to a peripheral</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Any combination compiles</strong> - CLI, KEY and THR in any mix, with at least one of them on, builds cleanly with no warnings at the project's lint settings.</li>
+<li><strong>Starting mode</strong> — In 0.4.2, <code>XelpInit()</code> (or the wrapper's initialization) selects the first compiled mode in the order CLI, KEY, THR. For a KEY-only device, initialize the instance, bind its key table or default handler, and feed the first real key. It is already in KEY. A THR-only device starts in THR and forwards input once its pass-through callback is bound.</li>
+<li><strong>A mode that is compiled out</strong> - its switch key is an ordinary key, handled by the current mode.</li>
+<li><strong>Dependent options</strong> - <code>xelpcfg.h</code> turns off <code>XELP_ENABLE_LINE_EDIT</code> and <code>XELP_ENABLE_ARGV</code> when CLI is off, and <code>XELP_ENABLE_HISTORY</code> when line editing is off, so an override that removes a base option still builds.</li>
+<li><strong>Tested across the combinations</strong> - every combination of modes is built and tested, and each rule must pass in the builds listed for it in <code>tools/check_terminal_rules.py</code> (<code>REQUIRED</code>), which include builds without the default modes, not only the default build. <code>make io-contract</code> fails if a rule has no passing test in one of those builds. Not every rule's tests run in every combination; <a href="https://github.com/deftio/xelp/blob/master/docs/testing.md#terminal-contract-tests">Testing</a> lists what each build covers.</li>
+</ul>
+<h2 id="modes-cli-key-and-thr">Modes (CLI, KEY, and THR)</h2>
+<p>A console is in one mode at a time. The default switch keys can take you from any mode to a different, available mode.</p>
+<pre><code>        Ctrl+P = CLI        Esc = KEY        Ctrl+T = THR
+            (when the target mode is available)
+
+   ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+   │     CLI      │◄───►│     KEY      │◄───►│     THR      │
+   │ type a line, │     │ one key runs │     │ bytes go to  │
+   │ Enter runs it│     │ one command  │     │ a peripheral │
+   └──────▲───────┘     └──────────────┘     └──────▲───────┘
+          └─────────────────────────────────────────┘
+</code></pre>
+<p><strong>TIO-04 Switching modes.</strong> A switch key changes the mode when the target is available and differs from the current mode.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Byte</th>
+<th>Switches to</th>
+<th>Available when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl+P</td>
+<td><code>0x10</code></td>
+<td>CLI</td>
+<td>CLI is compiled in. A command table is optional.</td>
+</tr>
+<tr>
+<td>Esc</td>
+<td><code>0x1b</code></td>
+<td>KEY</td>
+<td>KEY is compiled in and there is a key table or a default key handler. Esc waits for lookahead.</td>
+</tr>
+<tr>
+<td>Ctrl+T</td>
+<td><code>0x14</code></td>
+<td>THR</td>
+<td>THR is compiled in and a pass-through callback is set.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Switches are silent</strong> — An actual transition leaves <code>r0</code> alone and sends no core output, including when returning to CLI. A configured mode-change callback runs once and can supply application feedback.</li>
+<li><strong>Only an actual transition consumes the key</strong> — If the target is unavailable or already active, the decoded key follows the current mode's rules. For example, pressing Ctrl+T again in THR passes <code>0x14</code> to the peripheral.</li>
+<li><strong>A half-typed CLI line is kept</strong> — On return, editing resumes at the same cursor position. The core sends no redraw. If intervening output has replaced the display, the application can discard the draft between input calls and print a fresh prompt.</li>
+<li><strong>Output during editing</strong> — An application log message leaves the pending line and cursor in memory. If logs share the terminal, the application can queue them until the line ends, or discard the draft between input calls before printing the message and a fresh prompt.</li>
+<li><strong>Different keys</strong> - <code>XELPKEY_CLI</code>, <code>XELPKEY_KEY</code> and <code>XELPKEY_THR</code> in <code>xelpcfg.h</code> change the switch keys.</li>
+</ul>
+<p><strong>Switching from application code.</strong> Use <code>XelpParseKey(ths, XELPKEY_THR)</code> in C or <code>cli.parseKey(XELPKEY_THR)</code> in C++ to request THR through the public API. This uses the same decoder and availability rules as a typed switch key, so install the pass-through callback first. A CLI command can make the switch itself. For a command such as <code>bridge uart2</code>, select UART2 in the application's port state before feeding the switch key. The user can press Ctrl+P to return to CLI.</p>
+<pre><code class="language-c">#include &quot;xelp.h&quot;
+
+/* Register as &quot;bridge&quot; and install a pass-through callback. */
+static XELPRESULT cmd_bridge(XELP *ths, const char *args, int len) {
+    (void)args;
+    (void)len;
+    XelpOut(ths, &quot;bridge on, Ctrl+P to return\n&quot;, 0);
+    XelpParseKey(ths, XELPKEY_THR);
+    return XELP_S_OK;
+}
+</code></pre>
+<p>This nested call needs a compiler that gives each call its own parameters and locals, which every stack-based C compiler does. SDCC's 8051 small model without <code>--stack-auto</code> keeps them in fixed memory instead, so a call made from inside a handler overwrites the outer call's state. On such a build, have the handler record the request and let the owner loop feed the switch key after <code>XelpParseKey</code> returns:</p>
+<pre><code class="language-c">static XELPRESULT cmd_bridge(XELP *ths, const char *args, int len) {
+    (void)args;
+    (void)len;
+    XelpOut(ths, &quot;bridge on, Ctrl+P to return\n&quot;, 0);
+    gBridgeRequested = 1;                    /* the owner loop switches */
+    return XELP_S_OK;
+}
+
+/* owner loop, for each received byte c: switch before the next byte,
+   unless it is the LF that completes the CR LF that ran the command */
+if (gBridgeRequested &amp;&amp; c != '\n') {
+    gBridgeRequested = 0;
+    XelpParseKey(&amp;cli, XELPKEY_THR);
+}
+XelpParseKey(&amp;cli, c);
+</code></pre>
+<p>The deferred switch differs from the nested one in two ways. The Enter has finished with CLI still active, so the CLI prints its prompt before THR starts. And the switch key is an input byte of its own: fed between a CR and its LF, it ends the CR LF pairing (TIO-03) and the LF is passed through to the peripheral, which is why the loop above lets that LF reach the CLI first. For <code>bridge\r\nAT\r\n</code> this sends <code>bridge\nbridge on, Ctrl+P to return\nxelp&gt;</code> and passes <code>AT\r\n</code> through. xelp's own tests run both forms on host compilers; the 8051 build is compiled for size only.</p>
+<p>With the default mapping, a fed <code>XELPKEY_KEY</code> waits for lookahead like a typed Esc. See the <a href="#keys-xelp-recognizes">escape sequence rules</a> and the <a href="#what-enter-prints">bridge transcript</a>.</p>
+<p>In this walkthrough, KEY has bindings for <code>1</code> and <code>2</code>. The right column describes console actions. Exact output bytes for the bridge example are listed under <a href="#what-enter-prints">What Enter prints</a>.</p>
+<table>
+<thead>
+<tr>
+<th>What you type</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>led o</code> in CLI</td>
+<td>CLI holds a partial line.</td>
+</tr>
+<tr>
+<td>Esc</td>
+<td>xelp waits for the next byte.</td>
+</tr>
+<tr>
+<td><code>1</code>, then <code>2</code></td>
+<td>The pending Esc switches to KEY when <code>1</code> arrives. KEY dispatches <code>1</code>, then <code>2</code>, once each.</td>
+</tr>
+<tr>
+<td>Ctrl+P</td>
+<td>xelp returns silently to CLI with <code>led o</code> and its cursor still in the editor.</td>
+</tr>
+<tr>
+<td><code>n</code>, then Enter</td>
+<td>CLI submits <code>led on</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>TIO-05 KEY mode.</strong> A decoded key invokes its binding or the default handler. KEY has no line buffer of its own and generates no echo.</p>
+<pre><code> key ──► key table, first entry for that key ──► its handler
+             │ no entry
+             ▼
+         default key handler ──► if none: nothing sent, r0 = XELP_S_NOTFOUND
+</code></pre>
+<ul>
+<li><strong>What reaches KEY</strong> — Printable characters, CR, LF, Backspace, Tab, other control bytes, and dispatchable sequences such as <code>XELP_KEYCODE_UP</code>. A key that changes modes is consumed by the switch.</li>
+<li><strong>First match wins</strong> - the table is searched in order, and the first entry for the key runs.</li>
+<li><strong>Result</strong> — <code>r0</code> receives the matched or default handler's result, or <code>XELP_S_NOTFOUND</code> for an unbound key with no default handler.</li>
+<li><strong>Output</strong> - xelp echoes nothing. Only the handler's own output appears, subject to mute.</li>
+<li><strong>Help</strong> - <code>help</code> is a CLI command. In KEY mode, bind a key such as <code>?</code> to a handler that calls <code>XelpHelp</code>, which lists the key table too.</li>
+</ul>
+<p><strong>TIO-18 THR mode.</strong> THR forwards decoded single-byte keys unchanged to the pass-through callback. This includes CR, LF, Tab, Backspace, NUL and bytes above <code>0x7e</code>. A CR typed in THR leaves the following LF intact.</p>
+<ul>
+<li><strong>Mode changes and escape sequences</strong> — An actual mode change consumes its switch key. The decoder consumes multibyte keys such as arrows as a unit. Send arbitrary binary data through an application-owned transport route when every byte must reach the peripheral.</li>
+<li><strong>Output</strong> — THR generates no echo. The application decides how to deliver bytes coming back from the peripheral.</li>
+<li><strong>Result</strong> — Forwarding bytes leaves <code>r0</code> unchanged unless the application callback writes it.</li>
+</ul>
+<h2 id="cli-typing-and-editing-a-line">CLI: typing and editing a line</h2>
+<p>In CLI mode you type a line at the prompt, and Enter runs it. What the editing keys do depends on how xelp was built.</p>
+<table>
+<thead>
+<tr>
+<th>Build</th>
+<th>Cursor keys, Delete</th>
+<th>Up and Down</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Append-only (<code>XELP_ENABLE_LINE_EDIT</code> off)</td>
+<td>ignored</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Line editing without history</td>
+<td>move and edit</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Line editing and history (default)</td>
+<td>move and edit</td>
+<td>recall history</td>
+</tr>
+</tbody>
+</table>
+<pre><code> Line editing                          Append-only
+ xelp&gt; say h│llo                       xelp&gt; say hllo│
+       ◄ ► move the cursor                   typing always appends
+       typing inserts at │                   Backspace deletes the last character
+       Backspace deletes before │            arrows, Home, End, Delete are ignored
+       Delete deletes at │
+</code></pre>
+<p>Here is a session correcting <code>hllo</code> to <code>hello</code>, with a device that has a <code>say</code> command. <code>│</code> is the cursor.</p>
+<table>
+<thead>
+<tr>
+<th>What you do</th>
+<th>The line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type <code>say hllo</code></td>
+<td><code>say hllo│</code></td>
+</tr>
+<tr>
+<td>Press Left three times</td>
+<td><code>say h│llo</code></td>
+</tr>
+<tr>
+<td>Type <code>e</code></td>
+<td><code>say he│llo</code></td>
+</tr>
+<tr>
+<td>Press End</td>
+<td><code>say hello│</code></td>
+</tr>
+<tr>
+<td>Press Backspace</td>
+<td><code>say hell│</code></td>
+</tr>
+<tr>
+<td>Type <code>o</code></td>
+<td><code>say hello│</code></td>
+</tr>
+<tr>
+<td>Press Enter</td>
+<td>runs <code>say hello</code>, which prints <code>hello</code>, then the prompt</td>
+</tr>
+</tbody>
+</table>
+<p><strong>TIO-01 What CLI accepts.</strong> Both editor builds store printable ASCII (<code>0x20</code> to <code>0x7e</code>). The decoded control keys in this guide act on the console. Tab, unbound controls and high bytes leave the line, display and capacity unchanged. Separate typed arguments with spaces.</p>
+<p><strong>TIO-07 Editing keys.</strong> The same decoded key behaves the same way on every transport. See <a href="#keys-xelp-recognizes">the supported byte sequences</a> if a key on your terminal does something unexpected.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Line editing</th>
+<th>Append-only</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Printable character</td>
+<td>inserts at the cursor</td>
+<td>appends</td>
+</tr>
+<tr>
+<td>Backspace</td>
+<td>deletes the character before the cursor</td>
+<td>deletes the last character</td>
+</tr>
+<tr>
+<td>Delete</td>
+<td>deletes the character at the cursor</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Left, Right</td>
+<td>move one character</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Home, End</td>
+<td>move to the start or end</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>history, when compiled in</td>
+<td>ignored</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>runs the line</td>
+<td>runs the line</td>
+</tr>
+<tr>
+<td>Ctrl+U (TIO-16)</td>
+<td>clears the line</td>
+<td>clears the line</td>
+</tr>
+</tbody>
+</table>
+<p><strong>TIO-09 Backspace and erase.</strong> Both builds use the same display rules for Backspace at the end of the line.</p>
+<ul>
+<li><strong>Backspace bytes</strong> — BS (<code>0x08</code>, Ctrl+H) and DEL (<code>0x7f</code>) both erase backward. Forward Delete has its own sequence (<code>ESC [ 3 ~</code>). In 0.4.1, BEL (<code>0x07</code>) also erased backward. In 0.4.2, CLI ignores BEL.</li>
+<li><strong>At the start of the line</strong> - nothing happens. No bell, no bytes.</li>
+<li><strong>At the end of the line</strong> — With visible echo and ordinary output enabled, xelp calls the backspace callback once, or sends <code>\b \b</code> (left, space, left) when none is set. A silent editor still deletes the character.</li>
+<li><strong>In the middle of the line</strong> — Backspace moves left and redraws the tail. Forward Delete redraws from the cursor. Both use the editor's display rules. The callback handles tail Backspace and the cell-by-cell erase for append-only Ctrl+U.</li>
+<li><strong>Display support</strong> — Remote line editing needs a terminal that moves left on <code>\b</code>. For append-only input on a display with a different erase operation, supply a backspace callback.</li>
+</ul>
+<h3 id="full-line">Full line</h3>
+<p><strong>TIO-19 Full line.</strong> In both CLI builds the buffer holds <code>XELP_CMDBUFSZ - 1</code> characters.</p>
+<ul>
+<li><strong>Typing past the end</strong> - the extra character is dropped silently and the line is marked too long.</li>
+<li><strong>Enter on a too-long line</strong> — Discard the line and set <code>r0</code> to <code>XELP_E_CMDBUFFULL</code>. The truncated text never runs or enters history.</li>
+<li><strong>Recovery</strong> — Backspacing leaves the too-long mark in place. In either build, press Enter to discard the line and report the error, press Ctrl+U to clear it, or have the application call <code>XelpDiscardInput()</code>. With history enabled, recall can also replace the line with an intact entry. Returning to the original draft restores its too-long mark. Append-only input has no history recall.</li>
+</ul>
+<p><strong>TIO-03 Enter.</strong> With the default settings, CR, LF, and CR LF each count as one Enter.</p>
+<ul>
+<li><strong>CR LF is one Enter</strong> — With both forms enabled, a CR that submits a CLI line consumes one immediately following LF from the input stream, even across packets or when that command switches modes. An intervening byte in that stream or an explicit input discard ends the pairing.</li>
+<li><strong>LF CR is two</strong> — With both forms enabled, these are two independent input events. If CLI stays active, both submit.</li>
+<li><strong>CR in KEY or THR</strong> — A CR handled as a key or passed through as data leaves any following LF intact.</li>
+<li><strong>Settings</strong> — Define <code>XELP_ENTER_CR</code> or <code>XELP_ENTER_LF</code> to enable the respective byte. With neither defined, LF is Enter. <a href="configuration.html#enter-key-detection">Configuration guide</a></li>
+</ul>
+<h3 id="what-enter-prints">What Enter prints</h3>
+<p><strong>TIO-12 What Enter prints.</strong> CLI Enter sends LF first, then dispatches the line. It prints the configured prompt afterward if CLI is still active and ordinary output is enabled.</p>
+<table>
+<thead>
+<tr>
+<th>Line at the prompt when you press Enter</th>
+<th>New output, with the default prompt and CLI still active</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>xelp&gt;led on</code></td>
+<td><code>\n</code>, the command's output, then <code>xelp&gt;</code></td>
+</tr>
+<tr>
+<td><code>xelp&gt;</code></td>
+<td><code>\nxelp&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Submission result</strong> — Read <code>r0</code> with <code>XELP_R0(cli)</code> in C or <code>cli.r0()</code> in C++. CLI stores the last dispatch result. A line with no command, including an empty, spaces-only, or comment-only line, leaves <code>r0</code> unchanged. An overlong line sets <code>XELP_E_CMDBUFFULL</code> without dispatching. These submissions still send LF and the configured prompt when output is enabled.</li>
+<li><strong>Output settings apply at each step</strong> — Echo-off still allows the submission LF. Mute applies when each byte would be sent, so a command can leave its initial LF visible and silence the prompt.</li>
+<li><strong>Command switches away from CLI</strong> — The initial LF still belongs to the CLI submission. There is no trailing CLI prompt. If the submission used CR LF, the following LF stays with that submission and never reaches the new mode.</li>
+<li><strong>First prompt</strong> — Initialization and mode switches are silent. The application can print a prompt at startup or on return to CLI. <code>XelpParse</code> dispatches a buffer of commands without automatic echo, history, or a prompt.</li>
+</ul>
+<p>For the <code>bridge</code> command above, start in CLI with normal echo, raw LF output, no output from the mode-change callback, and a pass-through callback that captures bytes. These are the bytes sent after each input, independent of how the input is packetized.</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Normal output</th>
+<th>Passed to the peripheral</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bridge\r</code></td>
+<td><code>bridge\nbridge on, Ctrl+P to return\n</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>\n</code></td>
+<td>none</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code>AT\r\n</code></td>
+<td>none</td>
+<td><code>AT\r\n</code></td>
+</tr>
+<tr>
+<td>Ctrl+T</td>
+<td>none</td>
+<td><code>\x14</code></td>
+</tr>
+<tr>
+<td>Ctrl+P</td>
+<td>none</td>
+<td>none, now back in CLI</td>
+</tr>
+</tbody>
+</table>
+<h2 id="clearing-a-line">Clearing a line</h2>
+<p><strong>TIO-16 Ctrl+U clears the line.</strong> Press Ctrl+U (<code>0x15</code>) to start over at the same prompt. Both CLI builds empty the line, reset the cursor, clear the overflow and mask marks, and abandon the current history browse and its draft. The action preserves saved history, <code>r0</code>, and the configured echo setting. It runs no command.</p>
+<ul>
+<li><strong>Visible line editing</strong> — Move left to the beginning of the line, overwrite the old cells with spaces, and move left to the beginning again. This erases the line without replaying its contents or printing a prompt.</li>
+<li><strong>Visible append-only editing</strong> — Erase one cell at a time from the end using the backspace callback or <code>\b \b</code>.</li>
+<li><strong>Silent editing</strong> — With echo off, mute, or an early return to normal echo on a masked line, the buffer clears without sending bytes or invoking the backspace callback. Clearing an empty line also sends no bytes.</li>
+<li><strong>Configuration</strong> — <code>XELPKEY_KILL</code> sets the key. Undefine it in the configuration override to disable the action. KEY and THR handle the key as usual. Ctrl+C remains available to the application under the normal mode rules.</li>
+</ul>
+<h2 id="history">History</h2>
+<p>History is compiled in with <code>XELP_ENABLE_HISTORY</code> and needs the line-editing build. Each console keeps its own fixed number of lines, <code>XELP_HIST_DEPTH</code> (default 4).</p>
+<pre><code> saved:   [ led on ]  [ temp ]  [ led off ]  │ draft: &quot;le│&quot;
+             oldest                 newest
+                                     ▲ Up (1st)
+                         ▲ Up (2nd)
+             ▲ Up (3rd), further Up does nothing
+   Down moves back toward newest; Down past newest restores &quot;le│&quot;
+</code></pre>
+<p><strong>TIO-10 How history works.</strong></p>
+<ul>
+<li><strong>What is saved</strong> — A nonempty, intact line submitted in CLI, including unknown commands, unless the line is masked or identical to the newest saved entry.</li>
+<li><strong>Up</strong> - the first Up saves the line you were typing as a draft and shows the newest entry. Each further Up shows an older one, and stops at the oldest.</li>
+<li><strong>Down</strong> - shows a newer entry. Down past the newest brings back your draft, cursor at the end, with its too-long mark if it had one.</li>
+<li><strong>Recalled lines are editable</strong> - change one and press Enter to run the changed line.</li>
+<li><strong>Nothing to recall</strong> — Up at the oldest entry and Down when you are outside a browse send no bytes. With no saved history, both keys do nothing.</li>
+<li><strong>Echo off and mute</strong> - lines are still saved and recalled, but recall sends nothing to the screen.</li>
+<li><strong>Without history</strong> - Up and Down are ignored.</li>
+</ul>
+<h2 id="echo-mask-and-mute">Echo, mask and mute</h2>
+<p>Echo controls editor output. Mute silences ordinary output, including echo. Editing and command dispatch continue. Set the display policy before beginning a line so the local display and xelp's cursor stay in sync.</p>
+<p><strong>TIO-08 What each setting sends.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Echo normal</th>
+<th>Mask, such as <code>*</code></th>
+<th>Echo off</th>
+<th>Muted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Typed or redrawn characters</td>
+<td>the characters</td>
+<td>the mask</td>
+<td>nothing</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>Cursor moves and erase (<code>\b</code>, spaces)</td>
+<td>sent</td>
+<td>sent</td>
+<td>nothing</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td>LF after Enter, prompt, help, command output</td>
+<td>sent</td>
+<td>sent</td>
+<td>sent</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td><code>XelpErr</code> to an error callback</td>
+<td>sent</td>
+<td>sent</td>
+<td>sent</td>
+<td>sent</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Echo normal</strong> - <code>XELP_ECHO_NORMAL</code>, the default.</li>
+<li><strong>Mask</strong> — Use a printable character, for example <code>XELP_SET_ECHO(cli, '*')</code> in C or <code>cli.echo('*')</code> in C++. Every character re-emitted from the buffer uses the mask. This includes Right, End, and the tail redrawn after mid-line insertion, Backspace, or forward Delete. Cursor movement and blank cells used for erasure still use ordinary <code>\b</code> and space bytes.</li>
+<li><strong>Echo off</strong> — Use <code>XELP_ECHO_OFF</code> to suppress typed text, replay, cursor movements, erase bytes, and the backspace callback. The same edits still change the buffer and cursor. Echo-off alone preserves normal history behavior.</li>
+<li><strong>Mute</strong> - <code>XELP_SET_OUT_ENABLE(cli, 0)</code> in C, <code>outputEnable(false)</code> in C++.</li>
+</ul>
+<p><strong>TIO-11 Entering a secret.</strong> Select a mask before the line starts. The current editor keeps its normal cursor and erase behavior, so Left, Right, Home, End and Backspace still work in a line-editing build. A line that accepts a character under a mask stays marked until submission, Ctrl+U, or input discard. Submitting while a mask is selected also excludes the line from history.</p>
+<ul>
+<li><strong>History</strong> — While a mask is selected or the pending line is marked, Up and Down are no-ops. They save no draft, recall nothing, leave the editor and history unchanged, and send no bytes. Accepting masked text during a browse ends the browse and keeps the current line in the editor.</li>
+<li><strong>Changing echo before submission</strong> — Echo-off makes editing silent. Returning to normal echo while the line is marked also makes editing silent until that line ends. In either case the line stays out of history. Subsequent lines use the selected echo setting.</li>
+<li><strong>Application ownership</strong> — The handler receives the original input span. Masking protects xelp's editor output and history. The application and the client own transport protection, local echo, logging, and any output generated by the handler. Keep client-side echo off for secret entry.</li>
+</ul>
+<p>For example, type <code>login</code> and press Enter. The <code>login</code> command prints instructions, selects <code>*</code> and installs a table whose only command is <code>unlock</code>. Then type <code>unlock</code> followed by your one-word alphanumeric code and press Enter. The whole line is masked from its first byte, including the command name, and stays out of history. The <code>unlock</code> handler restores the normal table and echo after it consumes the argument. To retype the masked line, press Ctrl+U and start again.</p>
+<pre><code class="language-c">#include &quot;xelp.h&quot;
+
+/* Application function. The code is a span valid during the call. */
+extern int check_code(XELP *ths, const char *code, int len);
+
+extern const XELPCLIFuncMapEntry login_commands[];
+
+/* Runs only from unlock_commands, which login installs. */
+static XELPRESULT cmd_unlock(XELP *ths, const char *args, int len) {
+    const char *code;
+    int code_len;
+    int ok;
+
+    ok = XelpArgStr(args, len, 1, &amp;code, &amp;code_len) == XELP_S_OK
+         &amp;&amp; check_code(ths, code, code_len);
+    XELP_SET_FN_CLI(*ths, login_commands);   /* back to the normal table */
+    XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);
+    XelpOut(ths, ok ? &quot;Unlocked\n&quot; : &quot;Invalid code\n&quot;, 0);
+    return ok ? XELP_S_OK : XELP_E_ERR;
+}
+
+/* The table for the masked line: unlock is the only command. */
+static const XELPCLIFuncMapEntry unlock_commands[] = {
+    { &amp;cmd_unlock, &quot;unlock&quot;, &quot;check code&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XELPRESULT cmd_login(XELP *ths, const char *args, int len) {
+    (void)args;
+    (void)len;
+    XelpOut(ths, &quot;Type unlock followed by your code, then press Enter.\n&quot;, 0);
+    XELP_SET_FN_CLI(*ths, unlock_commands);
+    XELP_SET_ECHO(*ths, '*');
+    return XELP_S_OK;
+}
+
+const XELPCLIFuncMapEntry login_commands[] = {
+    { &amp;cmd_login, &quot;login&quot;, &quot;enter a code&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+</code></pre>
+<p>Install <code>login_commands</code> with <code>XELP_SET_FN_CLI(cli, login_commands)</code> after initialization. A typed C++ handler can select and restore echo with <code>cli.echo('*')</code> and <code>cli.echo(XELP_ECHO_NORMAL)</code>, and the table with <code>cli.commands()</code>.</p>
+<ul>
+<li><strong>Select the mask before typing a secret</strong> - this protects the display from the first byte. At Enter, xelp skips history if a mask is selected or the pending line accepted input under a mask. It makes that decision before the handler runs. Typing <code>unlock 1234</code> without <code>login</code> echoes and saves the line like any ordinary command, even though <code>unlock</code> is unknown in the normal table. Keep secrets out of commands that can be typed in the normal state.</li>
+<li><strong>Retries</strong> - a mistyped command while <code>unlock_commands</code> is installed leaves the mask and that table active, so the user can retry <code>unlock</code>. Keep any unknown-command messages generic during masked entry.</li>
+<li><strong>Cancelling</strong> - if the application cancels the entry, discard pending input between input calls, then restore the normal table and echo.</li>
+</ul>
+<p><strong>TIO-13 Output paths.</strong> Ordinary output and errors are separate.</p>
+<ul>
+<li><strong>Ordinary output</strong> - <code>XelpOut</code>, <code>XelpPutc</code>, number output, help, the prompt and the LF after Enter. Mute silences all of it.</li>
+<li><strong>Errors</strong> - with an error callback set, <code>XelpErr</code> and <code>err()</code> always reach it, muted or not. With none set, <code>XELP_ERR_FALLBACK=0</code> drops the text and <code>=1</code> sends it as ordinary output, where mute applies.</li>
+<li><strong>Separate routes</strong> — Direct application writes and bytes delivered to the THR callback follow their own output policy.</li>
+<li><strong>Arduino <code>Print::write</code></strong> - returns the count the console accepted. Whether the transport delivered them is up to the stream.</li>
+</ul>
+<h2 id="line-endings">Line endings</h2>
+<p>xelp writes LF (<code>\n</code>) at the end of its own lines. Arduino's <code>Print::println()</code> writes CR LF. A raw terminal needs one convention on the whole port.</p>
+<p><strong>TIO-14 Line endings on the wire.</strong></p>
+<ul>
+<li><strong>What xelp writes</strong> - LF after Enter, in help, and in portable <code>XelpCLI::println()</code>. Everything else is sent exactly as the application wrote it.</li>
+<li><strong>Raw terminals that need CR LF</strong> - put one filter at the output that adds CR before a bare LF and leaves an existing CR LF alone. Help, Enter and command output then agree.</li>
+<li><strong>Arduino</strong> — Call <code>crlf(true)</code> after <code>begin()</code> to enable conversion on the adapter's normal output stream. It is off by default. <code>crlfEnabled()</code> reports it. A CR LF split across two writes stays one CR LF. Rebinding the stream or changing the setting resets the previous-byte state. Muted output does not advance it. A separately bound error stream keeps its own byte policy.</li>
+<li><strong>C and portable C++</strong> - do the same in the <a href="porting.html#optional-crlf-output">port's output callback</a>, with the last-byte state in the port's context.</li>
+<li><strong>Exact-byte protocols</strong> - leave conversion off.</li>
+</ul>
+<p>With prompt <code>&gt;</code> and a <code>go</code> command that prints <code>ok\n</code>, type <code>gox</code> and press Backspace. The erase bytes remove the displayed <code>x</code> and the buffer now contains <code>go</code>. Press Enter to run it. The captures start after the initial prompt has already been drawn, and the console uses its default erase bytes.</p>
+<table>
+<thead>
+<tr>
+<th>Configuration</th>
+<th>Bytes sent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Normal echo</td>
+<td><code>gox\b \b\nok\n&gt;</code></td>
+</tr>
+<tr>
+<td>Normal echo, CR LF filter</td>
+<td><code>gox\b \b\r\nok\r\n&gt;</code></td>
+</tr>
+<tr>
+<td>Echo off</td>
+<td><code>\nok\n&gt;</code></td>
+</tr>
+<tr>
+<td>Muted</td>
+<td>none. <code>go</code> still runs.</td>
+</tr>
+</tbody>
+</table>
+<p>With line editing and a <code>*</code> mask, typing <code>abc</code>, then Left, then Right sends <code>***\b*</code>. These results are the same on UART, USB and BLE. A CR and LF in separate BLE packets give the same bytes as a serial CR LF.</p>
+<h2 id="keys-xelp-recognizes">Keys xelp recognizes</h2>
+<p>The table lists the cursor sequences xelp recognizes. The decoder consumes complete CSI and SS3 sequences as units. Other escape protocols and terminal behaviors are outside this keyboard subset.</p>
+<p><strong>TIO-02 Escape sequences.</strong></p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Bytes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Up, Down, Right, Left</td>
+<td><code>ESC [ A</code>, <code>ESC [ B</code>, <code>ESC [ C</code>, <code>ESC [ D</code>, or <code>ESC O A</code>, <code>ESC O B</code>, <code>ESC O C</code>, <code>ESC O D</code></td>
+</tr>
+<tr>
+<td>Home</td>
+<td><code>ESC [ H</code>, <code>ESC O H</code>, <code>ESC [ 1 ~</code>, <code>ESC [ 7 ~</code></td>
+</tr>
+<tr>
+<td>End</td>
+<td><code>ESC [ F</code>, <code>ESC O F</code>, <code>ESC [ 4 ~</code>, <code>ESC [ 8 ~</code></td>
+</tr>
+<tr>
+<td>Delete</td>
+<td><code>ESC [ 3 ~</code></td>
+</tr>
+<tr>
+<td>Insert, Page Up, Page Down</td>
+<td><code>ESC [ 2 ~</code>, <code>ESC [ 5 ~</code>, <code>ESC [ 6 ~</code> (available for KEY bindings)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Bare Esc waits</strong> — If Esc is the last byte received, it stays pending. Neither time nor a packet boundary resolves it. A subsequent <code>[</code> or <code>O</code> starts a sequence. Any other byte resolves Esc first. For example, in CLI or THR with KEY available, <code>Esc</code> followed by <code>a</code> switches to KEY, then dispatches <code>a</code> there exactly once. Input discard clears a pending Esc silently without switching modes.</li>
+<li><strong>CSI (<code>ESC [</code>)</strong> — Consume bytes <code>0x20</code> to <code>0x3f</code> until a final byte <code>0x40</code> to <code>0x7e</code>. Complete sequences of up to four bytes keep their packed keycodes in KEY, including the numeric Home and End aliases, which act as Home and End in CLI. Longer CSI keys are consumed and ignored, including their final byte.</li>
+<li><strong>SS3 (<code>ESC O</code>)</strong> — Consume one printable suffix. The listed sequences map to the corresponding arrow, Home or End keycodes. Other printable suffixes are ignored with their prefix.</li>
+<li><strong>Broken sequences</strong> — A byte that cannot belong to an in-progress CSI or SS3 sequence cancels the prefix. xelp handles that byte once as fresh input. For example, <code>ESC [ Ctrl+U</code> in CLI clears the line, and <code>ESC [ Ctrl+T</code> can switch to THR. A <em>bare</em> Esc follows the lookahead rule above, so <code>Esc Ctrl+U</code> can switch to KEY before Ctrl+U is handled.</li>
+</ul>
+<h2 id="lost-bytes-reconnects-and-several-consoles">Lost bytes, reconnects and several consoles</h2>
+<p>These rules are for the port code that feeds xelp.</p>
+<p><strong>TIO-06 Feeding input and recovering.</strong></p>
+<ul>
+<li><strong>Feed bytes in order</strong> — Make one synchronous call to <code>XelpParseKey</code> or <code>parseKey</code> per byte. A partial key carries over to the next packet. The port queues bytes that arrive while the owner is busy, including while a command runs. A dropped byte in that queue is stream loss, distinct from the CLI line reaching its capacity (TIO-19).</li>
+<li><strong>Read command status from <code>r0</code></strong> — <code>XelpParseKey</code> returns <code>XELP_S_OK</code> for processing a byte, including bytes that complete no key or dispatch. Use <code>r0</code> for dispatch results and CLI line overflow.</li>
+<li><strong>After lost bytes or a reconnect</strong> — Drop the damaged input through a known boundary. For CLI, discard through the affected line's terminator, including its paired LF if present. With CLI built in, call <code>XelpDiscardInput()</code> or <code>discardInput()</code> between input calls before feeding new bytes. In a build without CLI, recover by initializing the instance and reinstalling its callbacks, tables, and application context at the boundary. This starts a fresh session with reset registers and the build's starting mode.</li>
+<li><strong>What discard clears</strong> - the line, pending escape and CR LF state, the mask mark, the too-long mark and any history browse. It sends nothing.</li>
+<li><strong>What discard keeps</strong> - saved history, mode, settings and registers. The application can print a fresh prompt.</li>
+<li><strong>New connection</strong> - also reset the output filter's last-byte state.</li>
+</ul>
+<p><strong>TIO-15 Several consoles.</strong></p>
+<ul>
+<li><strong>One instance per console, one owner</strong> — Serialize all calls on an instance. An ISR or fault handler that could interrupt its owner queues input or a recovery request for later. A dedicated interrupt-owned console can run in that context if its callbacks are safe there and access to its instance remains serialized. Running two instances in two contexts at once also needs reentrant code generation: with SDCC's 8051 small model, build with <code>--stack-auto</code> or keep every instance in one context (see <a href="porting.html#8051-sdcc">Porting: 8051</a>).</li>
+<li><strong>From a command handler</strong> — A handler can send output and change echo, mute, and tables. The mode-key call in TIO-04 is a specific use of <code>XelpParseKey</code>. Feed ordinary input and perform discard, copy, or initialization between input calls, after the handler returns.</li>
+<li><strong>Sharing</strong> - consoles can share a const command table and callback functions. A callback finds its port through the instance's application pointer, attached after init or <code>begin()</code>.</li>
+<li><strong>Copies</strong> - a copy keeps the logical state and the borrowed bindings until they are rebound. An Arduino copy keeps its CR LF setting with fresh last-byte state.</li>
+<li><strong>Separate history</strong> - use a fresh instance when a new peer should not see the previous peer's history.</li>
+<li><strong>Shared output</strong> - if two consoles share one physical output, serialize access and convert line endings once, at that output.</li>
+</ul>
+<h2 id="keeping-this-contract">Keeping this contract</h2>
+<p>This page is the public reference for terminal behavior. The <a href="https://github.com/deftio/xelp/blob/master/dev/0.4.2-notes/xelp-0.4.2-plan.md">implementation plan</a> tracks the work to bring 0.4.2 into conformance.</p>
+<ul>
+<li><strong>Stable IDs</strong> - a rule's ID never changes and is never reused. A rule that is dropped stays here, marked with the version that retired it.</li>
+<li><strong>Tests by ID</strong> — Every active rule maps to a test or build fixture. Test assertions start with the rule ID, and <code>REQUIRED</code> in <code>tools/check_terminal_rules.py</code> names the builds each rule must pass in. Verify the applicable profiles and public wrapper entry points, using exact input and output bytes, callback order, and <code>r0</code> where relevant. Check transport chunking at ingress and line-ending conversion at the sink.</li>
+<li><strong>Change the page and the code together</strong> - a pull request that changes terminal behavior updates this page in the same change. CHANGELOG.md lists the change under "Behavior changes" with the rule ID.</li>
+<li><strong>One copy</strong> - other docs link here instead of restating these rules.</li>
+</ul>
+<h2 id="rule-index">Rule index</h2>
+<p>Each rule ID points to its section on this page.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Rule</th>
+<th>Section</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TIO-01</td>
+<td>CLI accepts printable ASCII only</td>
+<td><a href="#cli-typing-and-editing-a-line">CLI</a></td>
+</tr>
+<tr>
+<td>TIO-02</td>
+<td>Escape sequences</td>
+<td><a href="#keys-xelp-recognizes">Keys</a></td>
+</tr>
+<tr>
+<td>TIO-03</td>
+<td>Enter: CR, LF, CR LF</td>
+<td><a href="#cli-typing-and-editing-a-line">CLI</a></td>
+</tr>
+<tr>
+<td>TIO-04</td>
+<td>Switching modes</td>
+<td><a href="#modes-cli-key-and-thr">Modes</a></td>
+</tr>
+<tr>
+<td>TIO-05</td>
+<td>KEY mode</td>
+<td><a href="#modes-cli-key-and-thr">Modes</a></td>
+</tr>
+<tr>
+<td>TIO-06</td>
+<td>Feeding input and recovering</td>
+<td><a href="#lost-bytes-reconnects-and-several-consoles">Lost bytes</a></td>
+</tr>
+<tr>
+<td>TIO-07</td>
+<td>Editing keys</td>
+<td><a href="#cli-typing-and-editing-a-line">CLI</a></td>
+</tr>
+<tr>
+<td>TIO-08</td>
+<td>Echo, mask and mute</td>
+<td><a href="#echo-mask-and-mute">Echo</a></td>
+</tr>
+<tr>
+<td>TIO-09</td>
+<td>Backspace and erase</td>
+<td><a href="#cli-typing-and-editing-a-line">CLI</a></td>
+</tr>
+<tr>
+<td>TIO-10</td>
+<td>History</td>
+<td><a href="#history">History</a></td>
+</tr>
+<tr>
+<td>TIO-11</td>
+<td>Entering a secret</td>
+<td><a href="#echo-mask-and-mute">Echo</a></td>
+</tr>
+<tr>
+<td>TIO-12</td>
+<td>What Enter prints</td>
+<td><a href="#what-enter-prints">What Enter prints</a></td>
+</tr>
+<tr>
+<td>TIO-13</td>
+<td>Output paths</td>
+<td><a href="#echo-mask-and-mute">Echo</a></td>
+</tr>
+<tr>
+<td>TIO-14</td>
+<td>Line endings</td>
+<td><a href="#line-endings">Line endings</a></td>
+</tr>
+<tr>
+<td>TIO-15</td>
+<td>Several consoles</td>
+<td><a href="#lost-bytes-reconnects-and-several-consoles">Lost bytes</a></td>
+</tr>
+<tr>
+<td>TIO-16</td>
+<td>Ctrl+U clears the line</td>
+<td><a href="#clearing-a-line">Clearing a line</a></td>
+</tr>
+<tr>
+<td>TIO-17</td>
+<td>Building with modes on or off</td>
+<td><a href="#build-options">Build options</a></td>
+</tr>
+<tr>
+<td>TIO-18</td>
+<td>THR mode</td>
+<td><a href="#modes-cli-key-and-thr">Modes</a></td>
+</tr>
+<tr>
+<td>TIO-19</td>
+<td>Full line and overflow recovery</td>
+<td><a href="#full-line">Full line</a></td>
+</tr>
+</tbody>
+</table>
+
+</main>
+
+<footer>
+  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a> &middot;
+  source: <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md">docs/terminal.md</a></p>
+</footer>
+
+</body>
+</html>

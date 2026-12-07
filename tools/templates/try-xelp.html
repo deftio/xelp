@@ -1,0 +1,73 @@
+<h1>Try xelp in your browser</h1>
+<p>Run the real embedded C command interpreter against a simulated board.
+Type <code>help</code> to list the commands. Try editing a word with the arrow
+keys and Backspace, or press Up to recall your last command.</p>
+
+<div class="demo-console" id="live-demo">
+  <section class="demo-terminal bw-box-1" aria-label="Terminal">
+    <div class="demo-bar">
+      <strong>Console</strong>
+      <output id="console-mode" aria-label="Console mode">CLI</output>
+      <button type="button" id="reset-console" disabled>Reset</button>
+    </div>
+    <div class="demo-screen">
+      <div class="demo-viewport" id="terminal-screen">
+        <pre aria-label="Terminal output"><span id="screen-transcript"></span><span id="screen-before"></span><span id="screen-cursor"></span><span id="screen-after"></span></pre>
+      </div>
+      <textarea id="terminal-input" aria-label="Type bytes into xelp" aria-describedby="terminal-status" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
+    </div>
+    <p class="demo-status" id="terminal-status" role="status">Loading the WebAssembly console…</p>
+    <div class="demo-keys" id="terminal-keys" aria-label="Send keys to xelp"></div>
+  </section>
+
+  <section class="demo-board bw-box-1" aria-labelledby="board-title">
+    <h2 id="board-title">Simulated board</h2>
+    <div class="demo-led-row">
+      <span id="board-led" aria-hidden="true"></span>
+      <div><strong>RGB LED</strong><output id="led-status">Waiting for console</output></div>
+    </div>
+    <label for="adc-input">Analog input</label>
+    <output id="adc-value" for="adc-input">512</output>
+    <input type="range" id="adc-input" min="0" max="1023" value="512">
+    <div class="demo-keys" aria-label="Mode controls">
+      <button type="button" id="toggle-led-key" disabled>Toggle LED in KEY mode</button>
+      <button type="button" id="return-cli" disabled>Return to CLI</button>
+    </div>
+  </section>
+</div>
+<noscript><p>Enable JavaScript to run the console. The commands and source are available below.</p></noscript>
+
+<h2>Commands to try</h2>
+<ul>
+  <li><code>rgb 0x20 0x80 0xff</code> changes the LED color. Try decimal values from 0 to 255 too.</li>
+  <li><code>blink 250</code> toggles the LED every 250 ms. <code>blink 0</code> holds it steady.</li>
+  <li>Move the analog-input slider, then type <code>adc</code> to read its value.</li>
+  <li>Press <kbd>Esc</kbd> then <kbd>l</kbd> to switch to KEY mode and toggle the LED. Press <kbd>Ctrl</kbd>+<kbd>P</kbd> or use Return to CLI to resume line editing.</li>
+</ul>
+<p>The board owns its LED timing and analog input. xelp receives bytes and
+dispatches the application’s handlers. See the <a href="terminal.html">terminal guide</a>
+for the same editing and key behavior on serial, USB and BLE.</p>
+
+<h2 id="source">Source code</h2>
+<p>The C source is compiled into the WebAssembly console. The C++ version uses
+the portable <code>XelpCLI</code> wrapper. Both share the same
+<a href="demo/board.h" download>board interface</a>. xelp is available under
+the <a href="../LICENSE.txt">BSD 2-Clause license</a>.</p>
+<div class="demo-source-controls" hidden>
+  <div class="bw-tab-item-list" role="tablist" aria-label="Source language">
+    <button type="button" class="bw-tab bw-tab-item" role="tab" id="tab-c" aria-controls="source-c" aria-selected="true">C</button>
+    <button type="button" class="bw-tab bw-tab-item" role="tab" id="tab-cpp" aria-controls="source-cpp" aria-selected="false" tabindex="-1">C++</button>
+  </div>
+  <button type="button" id="copy-source">Copy source</button>
+  <span id="copy-status" role="status"></span>
+</div>
+<section id="source-c" aria-labelledby="source-c-title">
+  <h3 id="source-c-title">C</h3>
+  <p><a href="demo/console.c" download>Download console.c</a></p>
+  <pre tabindex="0"><code>@@SOURCE_C@@</code></pre>
+</section>
+<section id="source-cpp" aria-labelledby="source-cpp-title">
+  <h3 id="source-cpp-title">C++</h3>
+  <p><a href="demo/console.cpp" download>Download console.cpp</a></p>
+  <pre tabindex="0"><code>@@SOURCE_CPP@@</code></pre>
+</section>

@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quick start by platform — xelp</title>
+  <meta name="description" content="Set up xelp on your embedded target, register C or C++ commands, and connect a serial, USB or BLE terminal.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/quickstart.html">
+  <link rel="stylesheet" href="assets/main.css">
+  <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
+</head>
+<body>
+<!-- Generated from docs/quickstart.md by tools/build_pages.py.  Edit the source, then run make pages. -->
+
+<header>
+  <nav>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
+    <a href="examples.html">Examples</a>
+    <a href="api-reference.html">API</a>
+    <a href="configuration.html">Configuration</a>
+    <a href="porting.html">Porting</a>
+    <a href="releases.html">Releases</a>
+    <a href="https://github.com/deftio/xelp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<h1 id="quick-start-by-platform">Quick start by platform</h1>
+<p>A working console on your platform in a few minutes: how to install xelp, the code to start from, and how to build it. Each section matches a copy-ready example under <a href="https://github.com/deftio/xelp/tree/master/examples/cpp"><code>examples/cpp/</code></a> that CI builds, so the code here compiles. Once the console runs, the <a href="terminal.html">terminal guide</a> explains what it does with each key, and the <a href="porting.html">porting guide</a> covers a platform not listed here.</p>
+<p>Every snippet registers one command, <code>hello</code>. Type <code>hello</code> and press Enter, or type <code>help</code> for the list.</p>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Install</th>
+<th>Example to copy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#arduino">Arduino</a> (AVR, ESP32, RP2040, SAMD, ...)</td>
+<td>Library Manager: <strong>xelp</strong></td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/arduino-serial"><code>examples/cpp/arduino-serial</code></a></td>
+</tr>
+<tr>
+<td><a href="#platformio">PlatformIO</a></td>
+<td><code>lib_deps = deftio/xelp</code></td>
+<td>the Arduino or ESP-IDF example</td>
+</tr>
+<tr>
+<td><a href="#esp-idf">ESP-IDF</a></td>
+<td><code>idf.py add-dependency "deftio/xelp"</code></td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/esp-idf"><code>examples/cpp/esp-idf</code></a></td>
+</tr>
+<tr>
+<td><a href="#raspberry-pi-pico-sdk">Raspberry Pi Pico SDK</a></td>
+<td>add three files to CMake</td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/pico-sdk"><code>examples/cpp/pico-sdk</code></a></td>
+</tr>
+<tr>
+<td><a href="#bare-metal-c">Bare metal (C)</a> (STM32, nRF, MSP430, 8051, ...)</td>
+<td>copy three files</td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/bare-metal"><code>examples/bare-metal</code></a></td>
+</tr>
+<tr>
+<td><a href="#bare-metal-c-wrapper">Bare metal (C++ wrapper)</a></td>
+<td>copy four files</td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/bare-metal"><code>examples/cpp/bare-metal</code></a></td>
+</tr>
+<tr>
+<td><a href="#linux-macos-wsl">Linux, macOS, WSL</a></td>
+<td>build from a clone</td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/posix"><code>examples/cpp/posix</code></a></td>
+</tr>
+<tr>
+<td><a href="#usb-and-ble-together-esp32">USB and BLE together (ESP32)</a></td>
+<td>Library Manager: <strong>xelp</strong>, <strong>NimBLE-Arduino</strong></td>
+<td><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/esp32-arduino-ble"><code>examples/cpp/esp32-arduino-ble</code></a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="arduino">Arduino</h2>
+<p>Install <strong>xelp</strong> from the Library Manager (Sketch &gt; Include Library &gt; Manage Libraries). <code>XelpArduino</code> binds a console to any <code>Stream</code>, such as <code>Serial</code>, and is an Arduino <code>Print</code>, so <code>print()</code> takes floats and <code>String</code>.</p>
+<pre><code class="language-cpp">#include &lt;XelpArduino.h&gt;
+
+XelpArduino cli;
+
+static void cmd_hello(XelpArduino&amp; c, int, const char**) { c.println(&quot;hello&quot;); }
+
+static const XelpArduino::Cmd kCmds[] = {
+    { &amp;XelpArduino::cmd&lt;&amp;cmd_hello&gt;, &quot;hello&quot;, &quot;say hello&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+void setup() {
+    Serial.begin(115200);
+    cli.begin(&quot;My Device&quot;, Serial);   // begin() resets the console and binds Serial
+    cli.commands(kCmds);
+    cli.parseKey('\n');               // first prompt
+}
+
+void loop() { cli.poll(); }           // feed whatever Serial has received
+</code></pre>
+<ul>
+<li><strong>Serial Monitor</strong> - 115200 baud, line ending Newline (or Carriage return, or Both).</li>
+<li><strong>A raw terminal</strong> (<code>screen</code>, PuTTY, <code>tio</code>) - add <code>cli.crlf(true);</code> after <code>begin()</code> so lines end in CR LF, and turn the terminal's local echo off. See <a href="terminal.html#connect-a-terminal">Connect a terminal</a>.</li>
+</ul>
+<h2 id="platformio">PlatformIO</h2>
+<p>Add xelp to <code>platformio.ini</code>:</p>
+<pre><code class="language-ini">[env:esp32s3]
+platform = espressif32
+board = esp32-s3-devkitc-1
+framework = arduino
+lib_deps = deftio/xelp
+</code></pre>
+<p>With <code>framework = arduino</code>, use the <a href="#arduino">Arduino</a> code above. With <code>framework = espidf</code>, use the <a href="#esp-idf">ESP-IDF</a> code.</p>
+<h2 id="esp-idf">ESP-IDF</h2>
+<p>Add the component to your project:</p>
+<pre><code class="language-bash">idf.py add-dependency &quot;deftio/xelp&quot;
+</code></pre>
+<p>Then drive a console from one task with the UART driver. This is the core of <a href="https://github.com/deftio/xelp/blob/master/examples/cpp/esp-idf/main/platform.cpp"><code>examples/cpp/esp-idf/main/platform.cpp</code></a>:</p>
+<pre><code class="language-cpp">#include &quot;driver/uart.h&quot;
+#include &quot;XelpCLI.h&quot;
+
+static void out(XELP*, char c) { uart_write_bytes(UART_NUM_0, &amp;c, 1); }
+
+static void cmd_hello(XelpCLI&amp; c, int, const char**) { c.println(&quot;hello&quot;); }
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;cmd_hello&gt;, &quot;hello&quot;, &quot;say hello&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XelpCLI cli;
+
+extern &quot;C&quot; void app_main(void)
+{
+    uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0);
+    cli.init(&quot;My Device&quot;, &amp;out);
+    cli.commands(kCmds);
+    cli.parseKey('\n');                                // first prompt
+    for (;;) {                                         // this task owns the console
+        uint8_t buf[32];
+        int n = uart_read_bytes(UART_NUM_0, buf, sizeof(buf), pdMS_TO_TICKS(20));
+        for (int i = 0; i &lt; n; i++) cli.parseKey((char)buf[i]);
+    }
+}
+</code></pre>
+<p>Add <code>esp_driver_uart</code> to <code>PRIV_REQUIRES</code> in <code>main/CMakeLists.txt</code>, then <code>idf.py set-target esp32s3 &amp;&amp; idf.py build flash monitor</code>. The example also sets the UART parameters and adds an LED command.</p>
+<h2 id="raspberry-pi-pico-sdk">Raspberry Pi Pico SDK</h2>
+<p>Add <code>xelp.c</code> and the <code>src</code> directory to your target in <code>CMakeLists.txt</code>:</p>
+<pre><code class="language-cmake">set(XELP_DIR ${CMAKE_CURRENT_LIST_DIR}/xelp)    # where you put xelp
+add_executable(my_app main.cpp ${XELP_DIR}/src/xelp.c)
+target_include_directories(my_app PRIVATE ${XELP_DIR}/src)
+target_link_libraries(my_app pico_stdlib)
+pico_enable_stdio_usb(my_app 1)                   # console on USB (or UART)
+</code></pre>
+<pre><code class="language-cpp">#include &quot;pico/stdlib.h&quot;
+#include &quot;XelpCLI.h&quot;
+
+static void out(XELP*, char c) { putchar_raw(c); }
+
+static void cmd_hello(XelpCLI&amp; c, int, const char**) { c.println(&quot;hello&quot;); }
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;cmd_hello&gt;, &quot;hello&quot;, &quot;say hello&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XelpCLI cli;
+
+int main()
+{
+    stdio_init_all();
+    cli.init(&quot;My Device&quot;, &amp;out);
+    cli.commands(kCmds);
+    cli.parseKey('\n');                               // first prompt
+    for (;;) {
+        int c = getchar_timeout_us(10000);
+        if (c != PICO_ERROR_TIMEOUT) cli.parseKey((char)c);
+    }
+}
+</code></pre>
+<p>Build with <code>cmake .. -DPICO_BOARD=pico &amp;&amp; make</code>, then copy the <code>.uf2</code> to the board in BOOTSEL mode. For the C API on the Pico, see <a href="https://github.com/deftio/xelp/tree/master/examples/pico-cli"><code>examples/pico-cli</code></a>.</p>
+<h2 id="bare-metal-c">Bare metal (C)</h2>
+<p>Copy <code>src/xelp.c</code>, <code>src/xelp.h</code> and <code>src/xelpcfg.h</code> into your project. xelp needs no OS and no C library; it needs one function that writes a character.</p>
+<pre><code class="language-c">#include &quot;xelp.h&quot;
+
+static void uart_putc(XELP *ths, char c) { (void)ths; (void)c; /* write c to your UART */ }
+
+static XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
+    (void)args; (void)len;
+    XelpOut(ths, &quot;hello\n&quot;, 0);
+    return XELP_S_OK;
+}
+
+static const XELPCLIFuncMapEntry commands[] = {
+    { &amp;cmd_hello, &quot;hello&quot;, &quot;say hello&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static XELP cli;
+
+int main(void) {
+    XelpInit(&amp;cli, &quot;My Device&quot;);
+    XELP_SET_FN_OUT(cli, &amp;uart_putc);
+    XELP_SET_FN_CLI(cli, commands);
+    XelpParseKey(&amp;cli, '\n');                        /* first prompt */
+    for (;;) {
+        if (uart_rx_ready())                         /* your UART */
+            XelpParseKey(&amp;cli, uart_getc());
+    }
+}
+</code></pre>
+<p>Feed bytes from one loop or task. If the UART receive interrupt collects bytes, have it put them in a queue and feed them from the loop (<a href="porting.html#threading-one-owner-per-instance">Threading</a>). Compile with any C89 compiler, for example <code>arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -c xelp.c</code>. To leave features out and save space, see <a href="https://github.com/deftio/xelp/blob/master/docs/build-profiles.md">Build profiles</a>.</p>
+<h2 id="bare-metal-c-wrapper">Bare metal (C++ wrapper)</h2>
+<p>Add <code>src/XelpCLI.h</code> to the three C files. It uses no heap, no exceptions and no standard library.</p>
+<pre><code class="language-cpp">#include &quot;XelpCLI.h&quot;
+
+static void out(XELP*, char c) { /* write c to your UART */ (void)c; }
+
+static void cmd_hello(XelpCLI&amp; c, int, const char**) { c.println(&quot;hello&quot;); }
+
+static const XelpCLI::Cmd kCmds[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;cmd_hello&gt;, &quot;hello&quot;, &quot;say hello&quot; },
+    XELP_FUNC_ENTRY_LAST
+};
+
+int main()
+{
+    XelpCLI cli;                                      // in main's frame: no global constructor needed
+    cli.init(&quot;My Device&quot;, &amp;out);
+    cli.commands(kCmds);
+    cli.parseKey('\n');
+    for (;;) {
+        char c;
+        if (uart_get(&amp;c)) cli.parseKey(c);            // your UART
+    }
+}
+</code></pre>
+<p>Compile with <code>-std=c++11 -fno-exceptions -fno-rtti</code>. See the <a href="https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md">C++ guide</a>.</p>
+<h2 id="linux-macos-wsl">Linux, macOS, WSL</h2>
+<p>From a clone:</p>
+<pre><code class="language-bash">cd examples/cpp/posix
+make run          # type help; Ctrl+C or Ctrl+D quits
+</code></pre>
+<p>The example puts the terminal in raw mode and feeds each key to the console, so line editing, history and the mode keys work as on a device.</p>
+<h2 id="usb-and-ble-together-esp32">USB and BLE together (ESP32)</h2>
+<p><a href="https://github.com/deftio/xelp/tree/master/examples/cpp/esp32-arduino-ble"><code>examples/cpp/esp32-arduino-ble</code></a> runs two consoles from one command table: one on USB serial, one on BLE (Nordic UART Service), with BLE input handed to <code>loop()</code> through a ring buffer. Install <strong>xelp</strong> and <strong>NimBLE-Arduino</strong> from the Library Manager. Connect with any Nordic UART app or the bundled Web Bluetooth page. <code>make hw-esp32s3</code> flashes it to an attached ESP32-S3 and checks both consoles (<a href="https://github.com/deftio/xelp/blob/master/tests/hardware/esp32s3/README.md">hardware checks</a>).</p>
+<h2 id="next">Next</h2>
+<ul>
+<li><strong><a href="terminal.html">Terminal guide</a></strong> - what each key does, Enter and line endings, history, masked input, and modes.</li>
+<li><strong><a href="tutorial.html">Tutorial</a></strong> - arguments, KEY mode, scripts, registers, and more, step by step.</li>
+<li><strong><a href="https://github.com/deftio/xelp/blob/master/docs/build-profiles.md">Build profiles</a></strong> - turn features off to save flash and RAM.</li>
+</ul>
+
+</main>
+
+<footer>
+  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a> &middot;
+  source: <a href="https://github.com/deftio/xelp/blob/master/docs/quickstart.md">docs/quickstart.md</a></p>
+</footer>
+
+</body>
+</html>

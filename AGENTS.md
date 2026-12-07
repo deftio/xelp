@@ -9,6 +9,7 @@ For the llmstxt.org-format project index, see [llms.txt](llms.txt).
 For code written against 0.3.x, see
 [docs/migration-0.4.md](docs/migration-0.4.md).
 For interactive input and output behavior, see the [terminal contract](docs/terminal.md).
+For install and a first console on each platform, see [docs/quickstart.md](docs/quickstart.md).
 
 ## What xelp is
 
@@ -102,15 +103,15 @@ Each instance is in one of three entry modes at a time.
 |------|----------|-------------|-------------|
 | CLI | `XELP_MODE_CLI` (0x00) | Line-buffered input with prompt. Type commands, press ENTER. | `XELP_ENABLE_CLI` |
 | KEY | `XELP_MODE_KEY` (0x01) | Each keypress triggers a command immediately. For menus. | `XELP_ENABLE_KEY` |
-| THR | `XELP_MODE_THR` (0x02) | All keys pass through to another peripheral. | `XELP_ENABLE_THR` |
+| THR | `XELP_MODE_THR` (0x02) | Decoded single-byte keys are forwarded to another peripheral; multi-byte keys are not (TIO-18). | `XELP_ENABLE_THR` |
 
 Default mode switch keys: **ESC** -> KEY, **CTRL-P** -> CLI,
 **CTRL-T** -> THR. Configurable in `xelpcfg.h`. CTRL-P always reaches
 CLI when it is compiled in, even with no command table (built-in help
 and the default handler still run), so KEY mode is never a trap. The
 KEY key needs a key table or a default key handler, and the THR key a
-pass-through function; each is ignored when its mode is not compiled in
-or has none of those.
+pass-through function. When the target mode is unavailable or already
+active, the current mode handles the key like any other (TIO-04).
 
 A typed line longer than the buffer (`XELP_CMDBUFSZ - 1` characters) is discarded at ENTER, never run as its truncated prefix: R0 is set to `XELP_E_CMDBUFFULL` and the line is not saved to history.
 
@@ -672,7 +673,7 @@ flag to remove it.
 | `XELP_ENABLE_THR` | Pass-through mode | ~50-125 bytes |
 | `XELP_ENABLE_HELP` | Built-in help (`XelpHelp` and the `help` command) | ~180-350 bytes |
 | `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv); needs CLI | ~530-700 bytes + XELP_ARGVBUFSZ RAM |
-| `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing is always in) | small |
+| `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing comes with CLI) | small |
 | `XELP_ENABLE_FULL` | Forces CLI, KEY, THR and HELP on | All combined |
 
 Without `XELP_ENABLE_LINE_EDIT`, input is append-only. Both editors use the
@@ -1179,7 +1180,7 @@ requires 100% line coverage of `xelp.c`.
 ```bash
 make validate     # everyday check: lint, unit tests (+ unsigned char, profiles),
                   # compile tests, C++ tests, symcheck, examples, cpp-examples
-make check        # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
+make check        # gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql (run before pushing)
 make tests        # unit tests + gcov coverage
 make tests-cpp    # C++ wrapper: g++ and clang++, C++11/17, freestanding, Arduino stub
 make tests-profiles # unit tests in each tests/profiles/*/xelp_ovr.h, plus every mode combination
@@ -1202,7 +1203,7 @@ static void capture(XELP *ths, char c) {
     if (out_pos < (int)sizeof(out_buf)) out_buf[out_pos++] = c;
 }
 
-XELPRESULT test_my_feature(JumpBug *jb) {
+static XELPRESULT test_my_feature(void) {
     XELP cli;
 
     out_pos = 0;
@@ -1212,18 +1213,24 @@ XELPRESULT test_my_feature(JumpBug *jb) {
 
     /* ... exercise the feature ... */
 
-    JB_ASSERT(jb, out_pos > 0, "should produce output");
-    JB_ASSERT_EQ(jb, XELP_R0(cli), XELP_S_OK, "should succeed");
+    T_EXPECT(out_pos > 0, "should produce output");           /* positive sense; returns on failure */
+    T_EXPECT(XELP_R0(cli) == XELP_S_OK, "should succeed");
 
-    return JB_PASS;
+    return XELP_S_OK;
 }
 ```
 
-Register in test runner:
+Register in the test runner (`run_tests()` in `tests/xelp_unit_tests.c`):
 
 ```c
-JumpBug_RunUnit(&jb, &test_my_feature, "my feature");
+JumpBug_RunUnit(test_my_feature, "my feature");
 ```
+
+JumpBug results are 0 pass, positive warning, negative fail, and the suite
+treats warnings as errors (`JumpBug_SetWarnAsError(1)`). Older tests use
+the inverted `if (JB_ASSERT(failed_condition, msg)) return XELP_E_ERR;`
+form; write new ones with `T_EXPECT(ok, msg)`. See
+[docs/testing.md](docs/testing.md#assertions).
 
 ### Fuzz testing
 
@@ -1242,7 +1249,7 @@ Seed corpora in `tests/fuzz/corpus_parse/`, `tests/fuzz/corpus_buf2argv/`.
 
 ```bash
 make validate       # lint + tests + compile/C++/profile tests + symcheck + examples
-make check          # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (before pushing)
+make check          # gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql (before pushing)
 make tests          # unit tests + coverage
 make tests-cpp      # C++ wrapper tests
 make tests-profiles # unit tests in other feature profiles + mode combinations
@@ -1262,6 +1269,8 @@ make fuzz           # libFuzzer fuzz testing
 make funcsizes      # per-function compiled sizes
 make sizes          # feature profile sizes (Cortex-M0)
 make size-report    # code + RAM on every architecture vs last release (Docker)
+make hw-esp32s3     # flash an attached ESP32-S3, check its USB + BLE consoles
+make pages          # rebuild pages/ terminal, quickstart and porting from docs/
 make version        # extract version as YAML
 make prerelease     # validate + Docker cross-compile + size table update
 make clean          # remove build artifacts (keeps pinned tool caches)
@@ -1381,11 +1390,11 @@ platform, and the C examples.
 |--------------|-------------:|------:|
 | KEY only | 484 | 424 |
 | CLI only | 2164 | 1928 |
-| CLI + line edit | 2708 | 2368 |
-| CLI + line edit + help + key | 3385 | 3045 |
-| + THR | 3429 | 3085 |
-| + argv + number output | 4166 | 3818 |
-| + history (everything on) | 4770 | 4390 |
+| CLI + line edit | 2724 | 2368 |
+| CLI + line edit + help + key | 3397 | 3045 |
+| + THR | 3441 | 3085 |
+| + argv + number output | 4174 | 3818 |
+| + history (everything on) | 4782 | 4390 |
 
 One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
 only, 160 bytes with CLI, line edit and help, and 564 bytes with everything
@@ -1440,4 +1449,4 @@ Full size tables for 20+ architectures in [README.md](README.md).
 
 BSD 2-Clause. See [LICENSE.txt](LICENSE.txt).
 
-Copyright (c) 2011-2026, M. A. Chatterjee.
+Copyright (c) 2005-2026, M. A. Chatterjee.

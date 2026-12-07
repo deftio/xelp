@@ -685,26 +685,30 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Build Profiles
 
-xelp is modular -- enable only what you need. Sizes shown for ARM
-Cortex-M0 (Thumb, `-Os`):
+xelp is modular -- enable only what you need. Sizes are `.text` bytes of
+`xelp.o` for xelp 0.4.2, from `make sizes` (`dev/size_profiles.sh`):
+`arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb`, with every `XELP_ENABLE_*`
+flag off except the ones named. The cross-architecture tables in the
+README come from `make size-report` (plain `-mthumb`) and differ by a few
+percent.
 
 | Profile | .text (bytes) | Flags |
 |---------|------------:|-------|
-| KEY only | 532 | `XELP_ENABLE_KEY` |
-| CLI only | 1512 | `XELP_ENABLE_CLI` |
-| CLI + help | 1612 | + `XELP_ENABLE_HELP` |
-| CLI + key | 1616 | + `XELP_ENABLE_KEY` |
-| CLI + help + key | 1990 | + both |
-| CLI + help + key + thru | 2030 | + `XELP_ENABLE_THR` |
-| CLI + line edit | 1956 | + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 2052 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 2470 | + `XELP_ENABLE_KEY` |
-| Full | 2510 | + `XELP_ENABLE_THR` |
-| Full + argv | 2855 | + `XELP_ENABLE_ARGV` |
-| Full + history | 2926 | + `XELP_ENABLE_HISTORY` |
-| Full + argv + history | 3275 | + both |
+| KEY only | 484 | `XELP_ENABLE_KEY` |
+| CLI only | 2164 | `XELP_ENABLE_CLI` |
+| CLI + help | 2423 | + `XELP_ENABLE_HELP` |
+| CLI + key | 2260 | CLI + `XELP_ENABLE_KEY` |
+| CLI + help + key | 2821 | CLI + both |
+| CLI + help + key + thru | 2861 | + `XELP_ENABLE_THR` |
+| CLI + line edit | 2724 | CLI + `XELP_ENABLE_LINE_EDIT` |
+| CLI + LE + help | 2983 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3397 | + `XELP_ENABLE_KEY` |
+| + thru | 3441 | + `XELP_ENABLE_THR` |
+| + argv | 3786 | + `XELP_ENABLE_ARGV` |
+| + number output | 4174 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4782 | + `XELP_ENABLE_HISTORY` |
 
-Use `dev/size_profiles.sh` to regenerate this table for your toolchain.
+Run `make sizes` to regenerate this table for your toolchain.
 
 ## Output Control
 

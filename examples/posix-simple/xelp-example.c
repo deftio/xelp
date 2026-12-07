@@ -1,7 +1,7 @@
 /*
 
 @xelp-example.c - implementation
-@copy Copyright (C) <2012>  <M. A. Chatterjee>
+@copy Copyright (c) 2005-2026, M. A. Chatterjee
 @author M A Chatterjee <deftio [at] deftio [dot] com>
 
 @license:

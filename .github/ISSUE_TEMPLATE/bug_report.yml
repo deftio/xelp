@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in xelp does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. For a security problem, please use the private form instead: Security tab > Report a vulnerability.
+  - type: input
+    id: version
+    attributes:
+      label: xelp version
+      description: The release (XELP_VERSION in src/xelp.h) or the commit.
+      placeholder: 0.4.2
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Target and toolchain
+      description: Board or CPU, compiler and version, and the build system (Arduino, PlatformIO, ESP-IDF, Pico SDK, make, CMake).
+      placeholder: ESP32-S3, Arduino core 3.3.8
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: Your xelp_ovr.h, or the XELP_* defines you changed. Write "defaults" if none.
+      render: c
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: For terminal behaviour, the exact bytes typed and received help most, and the rule in docs/terminal.md (TIO-xx) if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest code that shows it
+      render: c

@@ -35,7 +35,7 @@ they are not part of `validate`. `make check` runs `gh-settings`, then
 | `make sdk-examples` | The ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images |
 | `make codeql` | CodeQL with the same configuration as CI, failing on any finding |
 | `make m0-check` | Cortex-M0 in the cross-build image: `symcheck --m0`, and C and C++ apps linked with `-nostdlib` and no libgcc (fails if this checkout does not link) |
-| `make size-report` | Code and RAM on every cross-build architecture, compared with the previous release; fails if ARM Thumb FULL is over 5 KB. See [Size report](#size-report) |
+| `make size-report` | Code and RAM on every cross-build architecture, compared with the previous release (information; nothing fails on size). See [Size report](#size-report) |
 | `make check` | `gh-settings` + `validate` + `arduino` + `sdk-examples` + `m0-check` + `codeql`; run it before pushing |
 
 ### Feature profiles
@@ -79,12 +79,27 @@ Each rule in [the terminal contract](terminal.md) has an ID such as
 `TIO-07`. A test that checks a rule starts its assertion message with the
 ID (`"TIO-07: Home and Delete"`) and compares output byte for byte through
 the output callback. `REQUIRED` in `tools/check_terminal_rules.py` lists
-the builds each rule must pass in. `make io-contract` reads the logs of
-the runs `make validate` just made and fails when a rule has no passing
-assertion in one of its builds, when any rule assertion failed, or when
-the contract and `REQUIRED` disagree. A comment naming a rule does not
-count. When you add a rule, add its tests and its `REQUIRED` entry in the
-same change.
+the builds each rule must pass in. `make io-contract` runs the C, profile
+and C++ suites first (also under `make -j`), then reads their logs and
+fails when a rule has no passing assertion in one of its builds, when any
+rule assertion failed (`FAIL`, or `PASSWARN` should warnings ever be allowed),
+when a log is older than the sources it was built from, or when the
+contract and `REQUIRED` disagree. A comment naming a rule does not count.
+
+Each run writes its own log: the default build `xelp-test-log.yaml` at the
+root (the visual report reads it there), the unsigned-char build
+`build/unsigned-char/`, each profile `build/profiles/<name>/`, and each C++
+compiler and standard `build/cpp/<compiler>-<std>-test-log.yaml`, where a
+rule must pass in all four. The compile-time defines `XELP_TEST_LOG` and
+`XELP_CPP_TEST_LOG` set a build's log path; the checker follows `BUILD_DIR`.
+
+What the matrix covers: every mode combination builds and runs either the
+unit suite (builds with CLI) or `tests/xelp_terminal_profiles.c` (builds
+without it), and `REQUIRED` picks, per rule, the builds that must show a
+passing assertion for it. The editor rules run in the three editor builds
+(default, append-only, CLI only); mode rules in the KEY and THR terminal
+profiles. When you add a rule, add its tests and its `REQUIRED` entry in
+the same change.
 
 ### Size report
 
@@ -96,15 +111,23 @@ records:
 - **Code** - `.text` bytes of `xelp.o` at `-Os`, read-only tables included
 - **RAM** - `sizeof(XELP)`, the bytes of one console instance, found by a
   compile-time probe so it works with every compiler
-- **Static RAM** - `.data` + `.bss` of `xelp.o`, which is 0: xelp keeps no
-  globals
+- **Static RAM** - `.data` + `.bss` of `xelp.o`: 0 on every target whose
+  toolchain reports it (18 of 22). xelp's source has no mutable globals; on
+  compilers that place parameters and locals in static memory (SDCC's small
+  8051 model) the measurement and the source-level property differ, see
+  [Porting: 8051](porting.md)
 
 `tools/size_tables.py` writes `build/sizes.json` and `build/sizes.md`,
-compares FULL with the newest earlier release in `dev/sizes/`, and with
-`--check` fails if ARM Thumb FULL is over 5 KB (`--budget`,
-`--budget-target`). `tools/update_sizes.sh` puts the same table in
-README.md and `pages/index.html` and records this release's
-`dev/sizes/xelp-X.Y.Z-sizes.json`. Stack use is not measured.
+compares FULL with the newest earlier release in `dev/sizes/`, and lists
+the 32-bit targets above a 5 KB reference line (`--reference`), as
+information. The report records the version of the source it measured
+(`XELP_SRC_DIR` can point the cross-build at another tree). `make
+size-report` only writes `build/`; `tools/update_sizes.sh` patches the
+published tables in README.md and `pages/index.html` and records this
+release's `dev/sizes/xelp-X.Y.Z-sizes.json`, and refuses a report measured
+from another version or with missing figures (`--dry-run` writes nothing).
+The release script runs it and commits that snapshot. Stack use and
+application buffers are not measured.
 
 ### Compile tests
 
@@ -114,10 +137,20 @@ a 0.3.x-style callback passed to each `XELP_SET_FN_*` setter and a setter
 given `0`. They must fail as hard errors in a build with no `-Werror`, so
 every user gets the error, not a warning.
 
+### Hardware checks
+
+`make hw-esp32s3` flashes `examples/cpp/esp32-arduino-ble` to an attached
+ESP32-S3 and checks its USB serial and BLE consoles from the host: editing
+bytes, Enter, overflow recovery, interleaved consoles, reconnects and the
+fresh console for a new BLE peer. It needs the board, `arduino-cli` and
+Bluetooth; bleak is installed into `build/hw-venv`. See
+[tests/hardware/esp32s3/README.md](../tests/hardware/esp32s3/README.md).
+It is not part of `make check`.
+
 ## What is JumpBug?
 
 JumpBug is a minimal unit-test framework designed for embedded C projects.
-It compiles under C89 and later, uses no dynamic memory, and needs only a
+It compiles under C89 (strict, `-pedantic`) and later, uses no dynamic memory, and needs only a
 single function-pointer for character output -- making it portable to bare-metal
 targets, RTOSes, and POSIX hosts alike.
 
@@ -133,13 +166,22 @@ Key properties:
 
 ## Result Codes
 
+Every check, test function and unit returns one of these.
+
 | Constant | Value | Meaning |
 |----------|-------|---------|
-| `JB_PASS` | 0 | Test passed |
-| `JB_PASSWARN` | 1 | Passed with warning |
-| `JB_FAIL` | -1 | Test failed |
+| `JB_PASS` | 0 | Passed |
+| `JB_PASSWARN` | any positive value | Passed with a warning |
+| `JB_FAIL` | any negative value | Failed |
 
-`JB_NOTFAIL(x)` returns 1 when `x >= 0` (pass or warning), 0 otherwise.
+`JB_NOTFAIL(x)` is 1 when `x >= 0`. `JB_FAILED(x)` is 1 when `x` counts as
+a failure under the current settings.
+
+**Warnings as errors.** `JumpBug_SetWarnAsError(1)` makes every warning a
+failure: the case counts as failed, its unit fails, and the build fails.
+The xelp C and C++ suites turn it on, because the C suite reports a failed
+check as 1 (see [Assertions](#assertions)). Warnings are always printed,
+with file and line, whether or not they are errors.
 
 ## Initialization
 
@@ -149,6 +191,7 @@ Key properties:
 int putcharc(char x) { return putchar(x); }
 
 JumpBug_InitGlobal("ModuleName", putcharc, flogout);
+JumpBug_SetWarnAsError(1);
 ```
 
 `JumpBug_InitGlobal` takes a module name, a console output function, and an
@@ -163,59 +206,67 @@ Register each unit with `JumpBug_RunUnit`:
 JumpBug_RunUnit(test_MyFunction, "MyFunction");
 ```
 
-`JumpBug_RunUnit` calls `JumpBug_InitUnit()` internally, runs the test
-function, and updates global pass/fail statistics.
+`JumpBug_RunUnit` resets the unit's counters, runs the test function
+(`int f(void)`), and updates the totals. A unit fails if it returns a
+failing result or if any of its cases failed. With warnings as errors, a
+unit that warned or ran no cases also fails.
 
 ## Assertions
 
-### Basic assertion
+### Positive checks (use these for new tests)
 
 ```c
-JB_ASSERT(result_expr, "message")
+JB_EXPECT(ok, "message")
 ```
 
-Returns `JB_PASS` (0) on success, `JB_FAIL` (-1) on failure.  Logs the result
-(including file name and line number) via `JumpBug_LogTestF`.
+Passes when `ok` is true and fails (`JB_FAIL`) when it is false. It returns
+that result, logged with the file and line. In `tests/xelp_unit_tests.c`,
+`T_EXPECT(ok, msg)` wraps it and returns `XELP_E_ERR` from the test on
+failure:
 
-The traditional two-line pattern used throughout the xelp test suite:
+```c
+T_EXPECT(XELP_R0(cli) == XELP_S_OK, "TIO-12: Enter runs the line");
+```
+
+### `JB_ASSERT(result, msg)`
+
+Logs `result` as given (0 pass, positive warning, negative fail) and
+returns it unchanged.
+
+Most of the existing xelp C suite uses an inverted form: the expression is
+the *failure* condition, so a failed check logs 1, a warning, which the
+suite's warnings-as-errors setting makes a failure:
 
 ```c
 if (JB_ASSERT(actual != expected, "description"))
     return XELP_E_ERR;
 ```
 
-### Convenience macros
+Both forms are correct. Prefer `T_EXPECT` / `JB_EXPECT` in new code, which
+reads the way the check is meant.
 
-These macros reduce boilerplate for the most common patterns.
+### Convenience macros
 
 #### `JB_ASSERT_RET(result, msg, retval)`
 
-Assert and return on failure in a single statement:
+Assert, and return `retval` when the result counts as a failure (negative,
+or positive with warnings as errors):
 
 ```c
 JB_ASSERT_RET(r != XELP_S_OK, "init failed", XELP_E_ERR);
 ```
 
-Equivalent to:
-
-```c
-if (JB_ASSERT(r != XELP_S_OK, "init failed"))
-    return XELP_E_ERR;
-```
-
 #### `JB_ASSERT_EQ(actual, expected, msg)`
 
-Equality check for `int` values.  On failure the framework prints both the
-expected and actual values:
+Equality check for `int` values (positive sense: equal passes). On failure
+the framework prints both values:
 
 ```c
 JB_ASSERT_EQ(result, 42, "should return 42");
 ```
 
-On failure output:
-
 ```
-Unit TestCase: 5 FAIL: should return 42
+FAIL tests/xelp_unit_tests.c:812: case 5: should return 42
   expected: 42, actual: 7
 ```
 
@@ -236,24 +287,38 @@ JB_ASSERT_EQ_RET(count, 3, "expected 3 items", XELP_E_ERR);
 After all units have run:
 
 ```c
-JumpBug_PrintResults();   /* print summary to console */
+JumpBug_PrintResults();        /* print summary to console */
 int ok = JumpBug_BuildPass();  /* JB_PASS if all tests passed */
-return ok;                /* exit code 0 = CI pass */
+return ok;                     /* exit code 0 = CI pass */
+```
+
+`JumpBug_BuildPass` passes only when at least one case ran and every case
+and unit passed. Each failure or warning is printed as it happens:
+
+```
+FAIL tests/xelp_unit_tests.c:6773: case 4: TIO-07: insert redraws the tail with no byte past the end
+Failed Unit Test: TIO editing keys
 ```
 
 ## YAML Logging
 
 When `JUMPBUG_LOGGING_SUPPORT` is defined (default), JumpBug emits
-structured YAML to the log output function.  The xelp test suite writes
+structured YAML to the log output function. The xelp test suite writes
 this to `xelp-test-log.yaml` and the companion `jumpbug-report.html`
 page renders it in a browser.
+
+Each case records `testName`, `testFileLocation`, `testLineNo`,
+`resultCode` (the value logged) and one `result`: `PASS`, `PASSWARN` or
+`FAIL` (a warning that counts as an error is `FAIL`). Messages are escaped
+(quotes, backslashes, newlines and control bytes), so the file is valid
+YAML that any parser reads.
 
 ## Adding a New Test
 
 1. Write a test function in `tests/xelp_unit_tests.c`:
 
 ```c
-XELPRESULT test_MyFeature() {
+static XELPRESULT test_MyFeature(void) {
     /* setup */
     XELP x;
     XelpInit(&x, "MyFeature");
@@ -304,9 +369,12 @@ When adding state variables that hold negative values or sentinels, prefer
 | `JumpBug_InitGlobal(name, fout, flog)` | Initialize global test state |
 | `JumpBug_InitStats(data, name, fout, flog)` | Initialize a `JB_UnitTestData` struct |
 | `JumpBug_RunUnit(fn, name)` | Run a test unit function |
-| `JB_ASSERT(result, msg)` | Log a test case result |
+| `JumpBug_SetWarnAsError(on)` | Count warnings (positive results) as failures |
+| `JB_EXPECT(ok, msg)` | Positive check: passes when `ok` is true |
+| `JB_ASSERT(result, msg)` | Log a result code (0 pass, positive warning, negative fail) |
+| `JB_FAILED(result)` | Is this result a failure under the current settings? |
 | `JB_ASSERT_RET(result, msg, retval)` | Assert + return on fail |
 | `JB_ASSERT_EQ(actual, expected, msg)` | Equality assertion with value printing |
 | `JB_ASSERT_EQ_RET(actual, expected, msg, retval)` | Equality + return on fail |
 | `JumpBug_PrintResults()` | Print summary to console |
-| `JumpBug_BuildPass()` | Return `JB_PASS` if all tests passed |
+| `JumpBug_BuildPass()` | Return `JB_PASS` if at least one case ran and all passed |

@@ -12,7 +12,10 @@ and documents every configuration knob.
 ## Three Profiles
 
 Most projects fit one of three profiles. Pick the one closest to your needs
-and adjust from there.
+and adjust from there. `xelpcfg.h` turns every feature on, so each profile
+is an `xelp_ovr.h` that `#undef`s what it leaves out, built with
+`-DXELP_CONFIG_OVERRIDE` (see [Configuration](configuration.md#config-override)).
+These are the configurations behind the KEY, CLI and FULL size columns.
 
 ### KEY only (~1 KB)
 
@@ -24,8 +27,11 @@ ENTER, no prompt, no line buffer. Good for:
 - Minimal footprint on tiny targets (ATtiny85, 8051)
 
 ```c
-/* xelpcfg.h */
-#define XELP_ENABLE_KEY   1
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_CLI      /* also turns off line editing, history and argv */
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 ```
 
 Representative size: **~520 bytes** on ARM Thumb, **~1000 bytes** on AVR.
@@ -37,31 +43,26 @@ ANSI key recognition, command dispatch, tokenizer, scripting, and help.
 This is the typical interactive configuration.
 
 ```c
-/* xelpcfg.h */
-#define XELP_ENABLE_CLI        1
-#define XELP_ENABLE_LINE_EDIT  1
-#define XELP_ENABLE_KEY        1
-#define XELP_ENABLE_HELP       1
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_NUMOUT
 ```
 
 Representative size: **~3550 bytes** on ARM Thumb, **~6050 bytes** on AVR.
 
 ### Full (~3-8 KB)
 
-Everything in CLI plus THR (pass-through) mode, which forwards all
-keystrokes to another peripheral -- a modem, radio module, or debug port.
-Adds ~50-125 bytes over CLI.
+Every feature: the default `xelpcfg.h`, with no override. It adds
+history, argv parsing, number output and THR (pass-through) mode, which
+forwards decoded single-byte keys to another peripheral -- a modem, radio
+module, or debug port. Multi-byte keys such as arrows are not forwarded;
+see [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
-```c
-/* xelpcfg.h */
-#define XELP_ENABLE_FULL  1
-```
-
-Or equivalently, add `XELP_ENABLE_THR` to the CLI profile.
-
-Representative size: **~3600 bytes** on ARM Thumb, **~6150 bytes** on AVR.
-With every option on (argv, number output and history, the published
-FULL column) it is **~5000 bytes** on ARM Thumb and **~8400 bytes** on AVR.
+Representative size: **~5000 bytes** on ARM Thumb and **~8400 bytes** on
+AVR (the published FULL column). THR alone adds ~50-125 bytes to the CLI
+profile (**~3600 bytes** on ARM Thumb, **~6150 bytes** on AVR).
 
 Every flag is independent -- mix and match. For example, you can enable CLI
 without KEY, or KEY without HELP.
@@ -75,18 +76,14 @@ without KEY, or KEY without HELP.
 | `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete, multi-byte ANSI key recognition | `XELP_ENABLE_CLI` | ~800-1000 bytes |
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall of previous commands) | `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT` | ~550 bytes |
 | `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | `XELP_ENABLE_CLI` | ~530-700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_THR` | Pass-through mode -- redirect all keys to another peripheral | -- | ~50-125 bytes |
+| `XELP_ENABLE_THR` | Pass-through mode -- forward decoded single-byte keys to another peripheral (TIO-18) | -- | ~50-125 bytes |
 | `XELP_ENABLE_HELP` | `XelpHelp()` and the built-in `help` command listing all registered commands | -- | ~180-350 bytes |
-| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing is always included. | -- | small; division-free |
+| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing comes with CLI. | -- | small; division-free |
 | `XELP_ENABLE_FULL` | Shorthand: enables KEY, CLI, THR, and HELP | -- | All combined |
 
-`XELP_ENABLE_FULL` does *not* enable `XELP_ENABLE_LINE_EDIT`. To get line
-editing with FULL, define both:
-
-```c
-#define XELP_ENABLE_FULL       1
-#define XELP_ENABLE_LINE_EDIT  1
-```
+`XELP_ENABLE_FULL` forces only those four on. It does not turn line
+editing, history, argv or number output back on if the override removed
+them; the default `xelpcfg.h` already has all of them.
 
 ## Key Mappings
 

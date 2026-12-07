@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Release History — xelp</title>
+  <meta name="description" content="Release notes, compatibility changes and fixes for the xelp embedded command-line interpreter.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/releases.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -11,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -40,6 +44,10 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
 <ul>
   <li><strong>KEY-only and THR-only builds</strong> with the default settings now
   compile (argv parsing is turned off without CLI) and start in their own mode.</li>
+  <li><strong>Mid-line insertion</strong> no longer writes a trailing blank, so a
+  line that exactly fills the terminal row does not wrap.</li>
+  <li><strong>The BLE examples</strong> no longer send one client's queued output to
+  the next client, and a new client gets a fresh console.</li>
 </ul>
 
 <h3>Tests and tooling</h3>
@@ -47,10 +55,11 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
   <li><strong>Every mode combination is tested:</strong> the unit suite runs in 15
   profiles, and builds without CLI have their own labelled checks.</li>
   <li><strong><code>make io-contract</code></strong> requires every terminal rule to
-  have a passing, labelled test in each build that must cover it.</li>
+  have a passing, labelled test in each build that must cover it, reading only
+  logs from the current run.</li>
   <li><strong><code>make size-report</code></strong> reports code and RAM per console
   instance on every architecture, as JSON and Markdown, compared with the previous
-  release.</li>
+  release. Sizes are information, not a gate.</li>
 </ul>
 
 <h2>v0.4.1 (2026-12-03)</h2>

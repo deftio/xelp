@@ -12,7 +12,7 @@
  *
  * Flash the resulting .uf2 file and open a serial terminal at 115200.
  *
- * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
+ * Copyright (C) 2005-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see xelp.h for full license text.
  */
 

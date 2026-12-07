@@ -43,4 +43,3 @@ _return $sum
 From the prompt, _set reading (sample_sum 0 16) should work. The only device-specific helper is read_adc. The script owns argument passing, repetition, storage, and math. With a comparison and _if, the operator can decide what to do with reading without asking the firmware author to write another command.
 
 That’s why I’d put one useful loop, named integer storage, arithmetic, comparisons, and reliable argument and result passing in the first useful version. Every application should get those pieces in the same language, even if the builtins are implemented in C. An optional set of C helpers can give a particular board its own equivalent of BASIC’s system commands.
-  

@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>API Reference — xelp</title>
+  <title>C and C++ API reference — xelp embedded CLI</title>
+  <meta name="description" content="Reference for the xelp C API and C++ wrapper, including per-instance callbacks, command tables, numbers and argument parsing.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/api-reference.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -11,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -656,27 +660,31 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 
 <h2 id="build-profiles">Build Profiles</h2>
 
-<p>xelp is modular -- enable only what you need. Sizes shown for ARM
-Cortex-M0 (Thumb, <code>-Os</code>):</p>
+<p>xelp is modular -- enable only what you need. Sizes are <code>.text</code> bytes of
+<code>xelp.o</code> for xelp 0.4.2, from <code>make sizes</code> (<code>dev/size_profiles.sh</code>):
+<code>arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb</code>, with every <code>XELP_ENABLE_*</code>
+flag off except the ones named. The cross-architecture tables on the home page
+come from <code>make size-report</code> (plain <code>-mthumb</code>) and differ by a few
+percent.</p>
 <table>
 <thead><tr><th>Profile</th><th>.text (bytes)</th><th>Flags</th></tr></thead>
 <tbody>
-<tr><td>KEY only</td><td>532</td><td><code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI only</td><td>1512</td><td><code>XELP_ENABLE_CLI</code></td></tr>
-<tr><td>CLI + help</td><td>1612</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + key</td><td>1616</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI + help + key</td><td>1990</td><td>+ both</td></tr>
-<tr><td>CLI + help + key + thru</td><td>2030</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>CLI + line edit</td><td>1956</td><td>+ <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
-<tr><td>CLI + LE + help</td><td>2052</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + LE + help + key</td><td>2470</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>Full</td><td>2510</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>Full + argv</td><td>2855</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
-<tr><td>Full + history</td><td>2926</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
-<tr><td>Full + argv + history</td><td>3275</td><td>+ both</td></tr>
+<tr><td>KEY only</td><td>484</td><td><code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI only</td><td>2164</td><td><code>XELP_ENABLE_CLI</code></td></tr>
+<tr><td>CLI + help</td><td>2423</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + key</td><td>2260</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI + help + key</td><td>2821</td><td>CLI + both</td></tr>
+<tr><td>CLI + help + key + thru</td><td>2861</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>CLI + line edit</td><td>2724</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
+<tr><td>CLI + LE + help</td><td>2983</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + LE + help + key</td><td>3397</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>+ thru</td><td>3441</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>+ argv</td><td>3786</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
+<tr><td>+ number output</td><td>4174</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
+<tr><td>+ history (everything)</td><td>4782</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
 </tbody>
 </table>
-<p>Use <code>dev/size_profiles.sh</code> to regenerate this table for your toolchain.</p>
+<p>Run <code>make sizes</code> to regenerate this table for your toolchain.</p>
 
 <h2 id="output-control">Output Control</h2>
 

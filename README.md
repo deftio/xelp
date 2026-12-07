@@ -28,71 +28,25 @@ console. xelp replaces that with a proper CLI that:
 - Fits in ~1 KB (key dispatch only) to ~5 KB (full CLI with line editing)
 - Uses zero dynamic memory -- no malloc, no heap, and no library calls (`xelp.o` has no undefined symbols)
 - Supports multiple independent instances -- one per UART, no globals. Every callback receives its instance, and each instance can carry a pointer to your own data (`XELP_SET_APP_PTR`), so one output function serves every port
-- Multiple commands can be saved as strings (scripts) and run from C or from the CLI.
-- Scripts are ROM-able const strings -- the parser never modifies its input (e.g. no strtok style processing)
+- Runs scripts: command sequences saved as const strings (ROM-able; the parser never modifies its input) and run from C or from the CLI
 - Function dispatch tables make any C/C++ function callable from the CLI. Tables can be `const` and live in flash, and have no size limit
+- A real line editor: cursor keys, insert and delete, history, Ctrl+U, and masked input for secrets, with every terminal behaviour specified and tested ([terminal guide](docs/terminal.md))
 - Built-in `help` command and live help listing (optional, compile-time removable)
 - Number parsing and printing without `printf` (`XelpStrToNum`, `XelpOutNum`, decimal and hex, `long` by default)
-- CLI commands can be called from C or C functions can be called from the CLI.
 - A portable C++11 wrapper (`XelpCLI.h`) and an Arduino layer (`XelpArduino.h`), with copy-ready examples for POSIX, Arduino, ESP32, ESP-IDF, the Pico SDK and bare metal (still no memory allocation)
 
-## History
-Xelp was first built for some embedded projects in the late 90s (though under different names) and then made more uniform in the late 2000s.
+## Install
 
-
-## Build Profiles
-
-xelp is modular -- enable only what you need. Three profiles cover most use cases.
-
-### KEY only (~1 KB)
-
-Single-keypress dispatch: each key triggers a function immediately, no
-ENTER needed. Ideal for debug menus and hardware test jigs.
-
-```c
-#define XELP_ENABLE_KEY  1
-```
-
-### CLI Lean (~2-4 KB)
-
-Append-only command line with tokenizer, scripting, and command dispatch.
-No line editing, no cursor movement, no help listing. Ideal for the
-most size-constrained targets that still need a CLI.
-
-```c
-#define XELP_ENABLE_CLI  1
-```
-
-### CLI (~3-5.5 KB)
-
-Line-buffered command prompt with cursor movement, line editing, multi-byte
-ANSI key recognition, tokenizer, scripting, and help. This is the typical
-interactive configuration.
-
-```c
-#define XELP_ENABLE_CLI        1
-#define XELP_ENABLE_LINE_EDIT  1
-#define XELP_ENABLE_KEY        1
-#define XELP_ENABLE_HELP       1
-```
-
-Optional: add `XELP_ENABLE_HISTORY` for UP/DOWN arrow command recall
-(~550 bytes, requires `XELP_ENABLE_LINE_EDIT`).
-
-### Full (~3-6 KB)
-
-Adds THR pass-through mode (~50-125 bytes more) for forwarding all
-keystrokes to another peripheral such as a modem or radio module. This enables 
-the cli to flip in to a mode where one can send raw commands (such AT commands) to another device.  
-
-```c
-#define XELP_ENABLE_FULL  1
-```
-
-Every flag is independent -- mix and match. For the full reference see
-[Build Profiles & Configuration Guide](docs/build-profiles.md).
+- **Arduino IDE** - Library Manager, search for **xelp**.
+- **PlatformIO** - `lib_deps = deftio/xelp`
+- **ESP-IDF** - `idf.py add-dependency "deftio/xelp"`
+- **Anything else** - copy `src/xelp.c`, `src/xelp.h` and `src/xelpcfg.h` into your build. For C++, add `src/XelpCLI.h`; on Arduino, `src/XelpArduino.h`.
 
 ## Quick Start (Pure C)
+
+The core of a console in C. For Arduino, PlatformIO, ESP-IDF, the Pico SDK and
+Linux, see [Quick start by platform](docs/quickstart.md). Once it runs, the
+[terminal guide](docs/terminal.md) shows what each key does.
 
 Add these three files to your project: `xelp.c`, `xelp.h`, `xelpcfg.h`.
 For C++, see [Quick Start (C++)](#quick-start-c) below.
@@ -215,6 +169,25 @@ void loop()  { cli.poll(); }
 
 See the [C++ guide](docs/cpp-guide.md).
 
+## Three Modes
+
+```
+   Ctrl+P            Esc             Ctrl+T
+     |                |                |
+     v                v                v
+  CLI mode         KEY mode        THR mode
+  (type a line,    (one key, one   (keys go to another
+   press Enter)     command)        device, e.g. a modem)
+```
+
+Each switch key goes straight to its mode, from any mode.
+
+- **CLI**: Line-buffered input with prompt. Type commands, press ENTER.
+- **KEY**: Each keypress triggers a command immediately. For menus.
+- **THR**: Typed keys are forwarded one byte at a time to another peripheral. For debugging modems, serial devices. Multi-byte keys such as arrows are decoded and not forwarded, so use your own transport route for binary data ([TIO-18](docs/terminal.md#modes-cli-key-and-thr)).
+
+Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI when it is compiled in. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set. When the target mode is unavailable or already active, the key is handled by the current mode like any other key: for example, Ctrl+T in THR is passed through ([TIO-04](docs/terminal.md#modes-cli-key-and-thr)).
+
 ## Scripting
 
 Anything typed at the CLI can be run as a script. Scripts are const strings
@@ -228,118 +201,120 @@ XelpParse(&cli, startup_script, XelpStrLen(startup_script));
 Scripts support semicolons (`;`), newlines, `#` comments, quoted strings
 (`"..."`), and escape characters (backtick at CLI, backslash in quotes).
 
-## Three Modes
-
-```
-         CTRL-P           ESC            CTRL-T
-CLI mode -------> KEY mode -----> THR mode
-   ^                                |
-   +--------------------------------+
-              mode switch keys
-```
-
-- **CLI**: Line-buffered input with prompt. Type commands, press ENTER.
-- **KEY**: Each keypress triggers a command immediately. For menus.
-- **THR**: All keys pass through to another peripheral. For debugging modems, serial devices.
-
-Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set; otherwise, or when the mode is not compiled in, the key is ignored.
-
-## Building and Testing
-
-### Local development (fast, no Docker)
-
-```bash
-make validate       # lint + C and C++ tests + profiles + compile tests + symcheck + examples (the everyday check)
-make check          # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
-make tests          # unit tests + coverage only
-make tests-cpp      # C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
-make arduino        # Arduino examples on the pinned board matrix + arduino-lint
-make sdk-examples   # ESP-IDF, Pico SDK and bare-metal C++ examples (Docker)
-make codeql         # CodeQL with the CI configuration
-make examples       # build all examples (no interactive launch)
-make example        # build and run the posix ncurses demo (interactive)
-make coverage       # tests + coverage summary
-make fuzz           # fuzz testing with libFuzzer (requires clang)
-make funcsizes      # per-function compiled sizes (x86-32, ARM32)
-make sizes          # print compiled sizes for all feature profiles
-make clean          # remove test build artifacts
-make clean-all      # clean tests + all examples
-```
-
-64 test units, 2428 test cases, 100% line coverage of `xelp.c`. See the
-[Testing Guide](docs/testing.md) for every test target.
-
-Feature profile sizes: `dev/size_profiles.sh` (uses Docker for ARM Cortex-M0, falls back to host GCC).
-
-### Pre-release (validates + updates size tables)
-
-```bash
-make prerelease     # tests + examples + Docker cross-compile + update README size tables
-```
-
-Runs `make validate`, then `tools/crossbuild.sh` (Docker), then
-`tools/update_sizes.sh` to patch the compiled-size tables in README.md
-and pages/index.html. Does not tag, push, or publish.
-
-### Full release
-
-```bash
-./tools/release.sh             # release the version in src/xelp.h (one prompt)
-./tools/release.sh --yes       # the same, with no prompt
-./tools/release.sh --validate  # local CI only (no git, no push)
-```
-
-After the version bump and the notes, the script does the rest: manifest
-sync, badges, size tables (Docker cross-build), local CI, the release PR
-and GitHub CI. It then asks once, and squash-merges, tags and publishes to
-GitHub, PlatformIO, ESP-IDF and (from the tag) the Arduino Library Manager.
-See [tools/release.md](tools/release.md).
-
 ## Compiled Sizes
 
 Compiled `.text` section sizes with `-Os`, and RAM for one console
 instance (`sizeof(XELP)`, default buffers). Three configurations: KEY
 (single-key dispatch only), CLI (typical interactive use), FULL (all
-features including history, argv, and THR). xelp keeps no static
-variables, so RAM grows only with the instances you create. The largest
+features including history, argv, and THR). RAM here is one instance; stack
+use and your own buffers are not included. xelp's source has no mutable
+globals, and its static RAM (`.data` + `.bss`) measures 0 on every target
+whose toolchain reports it (18 of 22), so RAM grows with the instances you
+create. On SDCC's 8051 small model, parameters and locals also live in
+fixed memory ([Porting: 8051](docs/porting.md#8051-sdcc)). The largest
 builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
 | CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.1 | KEY RAM | CLI RAM | FULL RAM |
 |-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 1002 | 5877 | 8133 | +648 | 33 | 113 | 507 |
-| AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6061 | 8359 | +678 | 33 | 113 | 507 |
-| Z80 | 8 | SDCC | 1752 | 10036 | 13442 | +587 | 33 | 113 | 507 |
-| 6502 | 8 | cc65 | 1806 | 9296 | 13295 | +651 | 33 | 113 | 507 |
-| 6800 (HC08) | 8 | SDCC | 2041 | 11625 | 15713 | +871 | 33 | 113 | 507 |
-| MCS-51 (8051) | 8 | SDCC | 2244 | 13159 | 17820 | +524 | 37 | 122 | 516 |
-| MSP430 | 16 | msp430-gcc | 774 | 5136 | 6890 | +612 | 34 | 114 | 508 |
-| 68HC11 | 16 | m68hc11-gcc | 1802 | 9238 | 13465 | +860 | 43 | 123 | 525 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 524 | 3529 | 4962 | +384 | 64 | 160 | 564 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3531 | 4926 | +364 | 64 | 160 | 564 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 649 | 3988 | 5491 | +416 | 64 | 160 | 564 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4146 | 5772 | +442 | 64 | 160 | 564 |
-| m68k | 32 | m68k-linux-gnu-gcc | 702 | 4529 | 6232 | +578 | 60 | 154 | 558 |
-| ARM32 | 32 | arm-none-eabi-gcc | 924 | 5357 | 7310 | +564 | 64 | 160 | 564 |
-| x86-32 | 32 | GCC | 1010 | 6466 | 8568 | +673 | 64 | 160 | 564 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1184 | 6736 | 8984 | +576 | 64 | 160 | 564 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1384 | 7825 | 10354 | +608 | 64 | 160 | 564 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4660 | 6458 | +466 | 104 | 232 | 640 |
-| x86-64 | 64 | GCC | 1024 | 6791 | 9100 | +740 | 104 | 232 | 640 |
-| x86-64 | 64 | Clang | 1045 | 7031 | 9739 | +320 | 104 | 232 | 640 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7696 | 10472 | +688 | 104 | 232 | 640 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7185 | 9506 | +596 | 104 | 232 | 640 |
+| AVR (ATtiny85) | 8 | avr-gcc | 1002 | 5903 | 8163 | +678 | 33 | 113 | 507 |
+| AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6087 | 8387 | +706 | 33 | 113 | 507 |
+| Z80 | 8 | SDCC | 1752 | 10068 | 13474 | +619 | 33 | 113 | 507 |
+| 6502 | 8 | cc65 | 1806 | 9331 | 13330 | +686 | 33 | 113 | 507 |
+| 6800 (HC08) | 8 | SDCC | 2041 | 11664 | 15694 | +852 | 33 | 113 | 507 |
+| MCS-51 (8051) | 8 | SDCC | 2244 | 13183 | 17844 | +548 | 37 | 122 | 516 |
+| MSP430 | 16 | msp430-gcc | 774 | 5150 | 6904 | +626 | 34 | 114 | 508 |
+| 68HC11 | 16 | m68hc11-gcc | 1802 | 9323 | 13551 | +946 | 43 | 123 | 525 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 524 | 3541 | 4966 | +388 | 64 | 160 | 564 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3539 | 4930 | +368 | 64 | 160 | 564 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 649 | 4000 | 5503 | +428 | 64 | 160 | 564 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4160 | 5786 | +456 | 64 | 160 | 564 |
+| m68k | 32 | m68k-linux-gnu-gcc | 702 | 4557 | 6260 | +606 | 60 | 154 | 558 |
+| ARM32 | 32 | arm-none-eabi-gcc | 924 | 5373 | 7326 | +580 | 64 | 160 | 564 |
+| x86-32 | 32 | GCC | 1010 | 6505 | 8607 | +712 | 64 | 160 | 564 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1184 | 6768 | 9000 | +592 | 64 | 160 | 564 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1384 | 7849 | 10378 | +632 | 64 | 160 | 564 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4676 | 6474 | +482 | 104 | 232 | 640 |
+| x86-64 | 64 | GCC | 1024 | 6824 | 9133 | +773 | 104 | 232 | 640 |
+| x86-64 | 64 | Clang | 1045 | 7047 | 9755 | +336 | 104 | 232 | 640 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7728 | 10504 | +720 | 104 | 232 | 640 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7209 | 9538 | +628 | 104 | 232 | 640 |
 <!-- Build Size Table -->
 
-x86-64 GCC row is measured directly; others from cross-compilation via
-`tools/Dockerfile.crossbuild`.  This is for size tracking, older versions / cousins of xelp were compiled and run on several (but not all of the above platforms)
+Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
+`make size-report` regenerates it. These builds track size; xelp and its
+predecessors have run on several of these platforms, but not all of them.
 
 ## Configuration
 
 All compile-time options (buffer size, key mappings, prompt, escape
 characters, register count) are controlled via `#define` flags in
 `src/xelpcfg.h`. See the
+[Build Profiles & Configuration Guide](docs/build-profiles.md).
+
+### Build profiles
+
+xelp is modular -- enable only what you need. `xelpcfg.h` turns every feature on, so a profile is an `xelp_ovr.h` that `#undef`s what you leave out (see [Configuration](docs/configuration.md#config-override)). The KEY, CLI and Full profiles below are the KEY, CLI and FULL columns of the size table.
+
+#### KEY only (~1 KB)
+
+Single-keypress dispatch: each key triggers a function immediately, no
+ENTER needed. Ideal for debug menus and hardware test jigs.
+
+```c
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_CLI      /* also turns off line editing, history and argv */
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
+```
+
+#### CLI Lean (~2-4 KB)
+
+Append-only command line with tokenizer, scripting, and command dispatch.
+No line editing, no cursor movement, no help listing. Ideal for the
+most size-constrained targets that still need a CLI.
+
+```c
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_LINE_EDIT   /* also turns off history */
+#undef XELP_ENABLE_KEY
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_NUMOUT
+```
+
+#### CLI (~3.5-6 KB)
+
+Line-buffered command prompt with cursor movement, line editing, multi-byte
+ANSI key recognition, tokenizer, scripting, and help. This is the typical
+interactive configuration.
+
+```c
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_NUMOUT
+```
+
+Optional: keep `XELP_ENABLE_HISTORY` for UP/DOWN arrow command recall
+(~550 bytes, requires `XELP_ENABLE_LINE_EDIT`).
+
+#### Full (~5-10 KB)
+
+Everything: the default `xelpcfg.h` with no override. It adds history, argv
+parsing, number output and THR pass-through mode, which forwards typed keys
+to another peripheral such as a modem or radio module, so you can send it
+raw commands (such as AT commands). THR forwards decoded keys, not a raw
+byte stream: see [THR mode](docs/terminal.md#modes-cli-key-and-thr) (TIO-18).
+
+`XELP_ENABLE_FULL` is a narrower shorthand: it forces CLI, KEY, THR and help
+on whatever the override says, and leaves the other options as they are.
+
+Every flag is independent -- mix and match. For the full reference see
 [Build Profiles & Configuration Guide](docs/build-profiles.md).
 
 ## Porting
@@ -371,44 +346,14 @@ Docker cross-compilation (`tools/Dockerfile.crossbuild`):
 | MSP430 | msp430-gcc | 16-bit |
 | m68k (68000) | m68k-linux-gnu-gcc | 32-bit |
 | AVR (ATmega, ATtiny) | avr-gcc | 8-bit |
-| 8051 | SDCC | 8-bit (compiles, not in size table) |
+| 8051 | SDCC | 8-bit |
 | 68HC11/12 | m68hc11-gcc | 16-bit |
 | PowerPC | powerpc-linux-gnu-gcc | 32-bit |
 
-## Repository Structure
-
-```
-xelp/
-  src/            xelp.c, xelp.h, xelpcfg.h (the library -- add these to your project)
-                  XelpCLI.h (C++ wrapper), XelpArduino.h (Arduino layer)
-  tests/          unit tests (jumpbug framework), fuzz harnesses, 100% coverage
-  examples/       cpp/ (C++ per platform), bare-metal, multi-instance, POSIX, scripting, Arduino, ESP32, Pico
-  tools/          cross-build scripts, release script, banner generator
-  docs/           API reference, configuration guide, porting guide
-  pages/          GitHub Pages site
-  dev/            design notes, planning docs, size profiling tools
-  .github/        CI workflows (build, test, fuzz, PlatformIO)
-```
-
-## Contributing
-
-PRs welcome. `master` is protected -- all changes go through pull requests.
-CI must pass (zero warnings, all tests, coverage) before merge.  Please note that 
-PRs which affect multi-instance support or require dynamic memory may not be accepted.
-
-```bash
-git checkout -b dev-my-feature master
-# make changes...
-make validate    # must pass, zero warnings
-make check       # before pushing: also GitHub settings, Arduino, SDK examples, Cortex-M0 links and CodeQL
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines: coding standards,
-what we welcome, branch model, and the release process.
-
 ## Documentation
 
-- [Terminal guide](docs/terminal.md) -- user-visible editing, mode switches, and transport behavior
+- [Quick start by platform](docs/quickstart.md) -- install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal and Linux
+- [Terminal guide](docs/terminal.md) -- what each key does: editing, history, masked input, mode switches, line endings, and transport behavior
 - [Tutorial](docs/tutorial.md) -- step-by-step introduction to xelp
 - [Examples](docs/examples.md) -- annotated code for various platforms
 - [API Reference](docs/api-reference.md) -- all public functions, macros, types
@@ -430,8 +375,77 @@ provides machine-readable context files for accurate code generation:
 - [AGENTS.md](AGENTS.md) -- comprehensive coding reference: architecture, function signatures, parser internals, setup patterns, testing, common mistakes
 - [llms.txt](llms.txt) -- project overview and full documentation index ([llmstxt.org](https://llmstxt.org) format)
 
+## Contributing
+
+PRs welcome. `master` is protected -- all changes go through pull requests.
+CI must pass (zero warnings, all tests, coverage) before merge.
+PRs which affect multi-instance support or require dynamic memory may not be accepted.
+
+```bash
+git checkout -b dev-my-feature master
+# make changes...
+make validate    # must pass, zero warnings
+make check       # before pushing: also GitHub settings, Arduino, SDK examples, Cortex-M0 links and CodeQL
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines: coding standards,
+what we welcome, branch model, and the release process.
+
+## Building and Testing (contributors)
+
+### Local development (fast, no Docker)
+
+```bash
+make validate       # lint + C and C++ tests + profiles + compile tests + symcheck + examples (the everyday check)
+make check          # gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql (run before pushing)
+make tests          # unit tests + coverage only
+make tests-cpp      # C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
+make arduino        # Arduino examples on the pinned board matrix + arduino-lint
+make sdk-examples   # ESP-IDF, Pico SDK and bare-metal C++ examples (Docker)
+make codeql         # CodeQL with the CI configuration
+make examples       # build all examples (no interactive launch)
+make example        # build and run the posix ncurses demo (interactive)
+make coverage       # tests + coverage summary
+make fuzz           # fuzz testing with libFuzzer (requires clang)
+make funcsizes      # per-function compiled sizes (x86-32, ARM32)
+make sizes          # print compiled sizes for all feature profiles
+make clean          # remove test build artifacts
+make clean-all      # clean tests + all examples
+```
+
+75 test units, 2495 test cases in the default build, 100% line coverage of `xelp.c`. See the
+[Testing Guide](docs/testing.md) for every test target.
+
+Feature profile sizes: `dev/size_profiles.sh` (uses Docker for ARM Cortex-M0, falls back to host GCC).
+
+Releases: see [Release Management](release_management.md).
+
+## Repository Structure
+
+```
+xelp/
+  src/            xelp.c, xelp.h, xelpcfg.h (the library -- add these to your project)
+                  XelpCLI.h (C++ wrapper), XelpArduino.h (Arduino layer)
+  tests/          unit tests (jumpbug framework), fuzz harnesses, 100% coverage
+  examples/       cpp/ (C++ per platform), bare-metal, multi-instance, POSIX, scripting, Arduino, ESP32, Pico
+  tools/          cross-build scripts, release script, banner generator
+  docs/           API reference, configuration guide, porting guide
+  pages/          GitHub Pages site
+  dev/            design notes, planning docs, size profiling tools
+  .github/        CI workflows (build, test, fuzz, PlatformIO)
+```
+
+## Security, conduct and privacy
+
+- **Security** - report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
+- **Code of conduct** - [Contributor Covenant 2.1](CODE_OF_CONDUCT.md).
+- **Privacy** - xelp collects no data and makes no network connections. It keeps only what your application gives it, in each console instance.
+
+## History
+Xelp was first built for some embedded projects in the late 90s (though under different names) and then made more uniform in the late 2000s.
+
 ## License
 
 BSD 2-Clause. See [LICENSE.txt](LICENSE.txt).
 
-Copyright (c) 2011-2026, M. A. Chatterjee
+Copyright (c) 2005-2026, M. A. Chatterjee

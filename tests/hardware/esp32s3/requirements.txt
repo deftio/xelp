@@ -1,0 +1,9 @@
+# BLE client for ble_check.py, installed by run.sh into build/hw-venv.
+# bleak: github.com/hbldh/bleak (Henrik Blidh, MIT), checked 2026-12-06.
+# pyobjc: github.com/ronaldoussoren/pyobjc (macOS CoreBluetooth bridge, MIT).
+bleak==3.1.0
+pyobjc-core==13.1; sys_platform == "darwin"
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-CoreBluetooth==13.1; sys_platform == "darwin"
+pyobjc-framework-libdispatch==13.1; sys_platform == "darwin"
+typing_extensions==4.16.0

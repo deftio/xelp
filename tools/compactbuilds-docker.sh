@@ -233,14 +233,16 @@ build_target() {
     CSV_ROWS="${CSV_ROWS}${cpu},${width},${compiler},${key_sz},${cli_sz},${full_sz},${key_ram},${cli_ram},${full_ram},${static_ram}\n"
 }
 
-# --- Buffer settings behind the RAM figures (host compiler, FULL config) ---
+# --- Buffer settings behind the RAM figures (host compiler, FULL config), and
+# the version of the source measured (which XELP_SRC_DIR may point elsewhere) ---
 CFG_PROBE=/tmp/xelp_cfg_probe.c
 cat > "$CFG_PROBE" << 'EOF'
 #include <stdio.h>
 #include "xelp.h"
 int main(void) {
-    printf("cmdbufsz=%d,hist_depth=%d,argvbufsz=%d,regs=%d\n",
-           (int)XELP_CMDBUFSZ, (int)XELP_HIST_DEPTH, (int)XELP_ARGVBUFSZ, (int)XELP_REGS_SZ);
+    printf("cmdbufsz=%d,hist_depth=%d,argvbufsz=%d,regs=%d,xelp_version=%lu\n",
+           (int)XELP_CMDBUFSZ, (int)XELP_HIST_DEPTH, (int)XELP_ARGVBUFSZ, (int)XELP_REGS_SZ,
+           (unsigned long)XELP_VERSION);
     return 0;
 }
 EOF

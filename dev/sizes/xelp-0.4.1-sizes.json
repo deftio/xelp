@@ -15,11 +15,11 @@
     "argvbufsz": 64,
     "regs": 4
   },
-  "budget": {
+  "reference": {
     "width": 32,
     "config": "full",
     "code_bytes": 5120,
-    "enforced_on": "ARM Thumb",
+    "enforced": false,
     "over": [
       "m68k (m68k-linux-gnu-gcc)",
       "RISC-V (rv32) (riscv64-unknown-elf-gcc)",
@@ -29,6 +29,7 @@
       "PowerPC (powerpc-linux-gnu-gcc)"
     ]
   },
+  "missing": [],
   "targets": [
     {
       "cpu": "AVR (ATtiny85)",

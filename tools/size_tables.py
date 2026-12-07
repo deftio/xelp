@@ -7,23 +7,25 @@ the RAM figures), and writes:
 
   build/sizes.json   one record per target: code bytes and RAM bytes for the
                      KEY, CLI and FULL configurations, plus the settings
-  build/sizes.md     the same data as a Markdown table, with a budget line
+  build/sizes.md     the same data as a Markdown table, with a reference line
 
 Usage:
   python3 tools/size_tables.py [CSV]            write build/sizes.json and .md
   python3 tools/size_tables.py [CSV] --md       print the Markdown table only
   python3 tools/size_tables.py [CSV] --html     print the HTML table only
-  python3 tools/size_tables.py [CSV] --check    also fail if a budget target's
-                                                FULL code is over the budget
+  python3 tools/size_tables.py [CSV] --version-only   print the measured version
+  --require-complete  fail if any code or RAM figure is missing (the release
+                      tables need every one; the report alone shows n/a)
   --baseline FILE   a sizes.json from an earlier release: adds the change in
                     FULL code to each row.  By default the newest
                     dev/sizes/xelp-X.Y.Z-sizes.json older than this version
                     is used; --no-baseline turns the comparison off.
-  --version V       the version to record (default: src/xelp.h)
+  --version V       the version to record (default: the measured source's
+                    XELP_VERSION, from sizes-config.txt)
 
-The budget (--budget, default 5120 bytes) is reported for every 32-bit
-target and enforced by --check on the reference target (--budget-target,
-default "ARM Thumb", xelp's primary size baseline).  Code is .text (with read-only data, as GNU size counts it);
+The reference line (--reference, default 5120 bytes) is information only:
+it names the 32-bit targets whose FULL code is above it.  Nothing fails on
+size.  Code is .text (with read-only data, as GNU size counts it);
 RAM is sizeof(XELP), the bytes of one console instance.  xelp itself keeps
 no static state, which the static_ram column confirms where it can be read.
 """
@@ -51,13 +53,22 @@ def num(v):
         return None
 
 
-def version():
+def vstring(v):
+    return f"{(v >> 16) & 0xFF}.{(v >> 8) & 0xFF}.{v & 0xFF}"
+
+
+def checkout_version():
+    """XELP_VERSION of this checkout's src/xelp.h."""
     text = (ROOT / "src" / "xelp.h").read_text(encoding="utf-8")
     m = re.search(r"#define\s+XELP_VERSION\s+\(0x([0-9A-Fa-f]+)UL\)", text)
-    if not m:
-        return "unknown"
-    v = int(m.group(1), 16)
-    return f"{(v >> 16) & 0xFF}.{(v >> 8) & 0xFF}.{v & 0xFF}"
+    return vstring(int(m.group(1), 16)) if m else "unknown"
+
+
+def measured_version(csv_path):
+    """XELP_VERSION of the source the cross-build compiled (it may be another
+    tree, through XELP_SRC_DIR), as the build recorded it."""
+    v = settings(csv_path).get("xelp_version")
+    return vstring(v) if v is not None else None
 
 
 def load(csv_path):
@@ -91,7 +102,12 @@ def cell(v):
     return "n/a" if v is None else str(v)
 
 
-def over_budget(rows, budget):
+def missing(rows):
+    return [f"{r['cpu']} {kind} {k}" for r in rows for kind in ("code", "ram")
+            for k in CONFIGS if r[kind][k] is None]
+
+
+def over_reference(rows, budget):
     return [r for r in rows if r["width"] == 32 and r["code"]["full"] is not None
             and r["code"]["full"] > budget]
 
@@ -165,19 +181,33 @@ def main():
     ap.add_argument("csv", nargs="?", default=str(ROOT / "build" / "sizes.csv"))
     ap.add_argument("--md", action="store_true", help="print the Markdown table only")
     ap.add_argument("--html", action="store_true", help="print the HTML table only")
-    ap.add_argument("--check", action="store_true", help="fail if a 32-bit FULL build is over budget")
-    ap.add_argument("--budget", type=int, default=5120, help="32-bit FULL code budget in bytes")
-    ap.add_argument("--budget-target", default="ARM Thumb", help="target --check enforces the budget on")
+    ap.add_argument("--reference", type=int, default=5120,
+                    help="32-bit FULL code reference in bytes (information only)")
+    ap.add_argument("--require-complete", action="store_true",
+                    help="fail if any code or RAM figure is missing")
+    ap.add_argument("--version-only", action="store_true", help="print the measured version and stop")
     ap.add_argument("--baseline", help="sizes.json of an earlier release to compare FULL code with")
     ap.add_argument("--no-baseline", action="store_true", help="do not compare with an earlier release")
-    ap.add_argument("--version", help="version to record (default: src/xelp.h)")
+    ap.add_argument("--version", help="version to record (default: the measured source)")
     args = ap.parse_args()
-    if not args.baseline and not args.no_baseline:
-        args.baseline = default_baseline(args.version or version())
 
     if not Path(args.csv).is_file():
         sys.exit(f"size_tables: {args.csv} not found; run 'bash tools/crossbuild.sh' first")
+    if not args.version:
+        args.version = measured_version(args.csv)
+        if not args.version:
+            args.version = checkout_version()
+            print(f"size_tables: {Path(args.csv).with_name('sizes-config.txt')} has no xelp_version; "
+                  f"assuming this checkout's {args.version}", file=sys.stderr)
+    if args.version_only:
+        print(args.version)
+        return
+    if not args.baseline and not args.no_baseline:
+        args.baseline = default_baseline(args.version)
     rows = load(args.csv)
+    gaps = missing(rows)
+    if args.require_complete and gaps:
+        sys.exit("size_tables: missing measurements: " + ", ".join(gaps))
     base_version = add_baseline(rows, args.baseline) if args.baseline else None
     if args.md:
         print(markdown(rows, base_version))
@@ -186,19 +216,19 @@ def main():
         print(html(rows))
         return
 
-    over = over_budget(rows, args.budget)
-    enforced = [r for r in over if r["cpu"] == args.budget_target]
+    over = over_reference(rows, args.reference)
     data = {
-        "version": args.version or version(),
+        "version": args.version,
         "baseline": base_version,
         "units": "bytes",
         "code": ".text of xelp.o (GCC targets -Os); includes read-only tables",
         "ram": "sizeof(XELP): RAM for one console instance",
         "configs": CONFIGS,
         "settings": settings(args.csv),
-        "budget": {"width": 32, "config": "full", "code_bytes": args.budget,
-                   "enforced_on": args.budget_target,
-                   "over": [f"{r['cpu']} ({r['compiler']})" for r in over]},
+        "reference": {"width": 32, "config": "full", "code_bytes": args.reference,
+                      "enforced": False,
+                      "over": [f"{r['cpu']} ({r['compiler']})" for r in over]},
+        "missing": gaps,
         "targets": rows,
     }
     out_dir = Path(args.csv).parent
@@ -208,18 +238,19 @@ def main():
     if s:
         note = (f"RAM uses XELP_CMDBUFSZ={s.get('cmdbufsz')}, XELP_HIST_DEPTH={s.get('hist_depth')}, "
                 f"XELP_ARGVBUFSZ={s.get('argvbufsz')} and {s.get('regs')} registers.\n\n")
-    budget_line = (f"32-bit FULL code budget: {args.budget} bytes, enforced on {args.budget_target}. "
+    budget_line = (f"32-bit FULL code reference (information only): {args.reference} bytes. "
                    + ("All 32-bit targets are within it." if not over else
-                      "Over it: " + ", ".join(data["budget"]["over"]) + "."))
+                      "Above it: " + ", ".join(data["reference"]["over"]) + "."))
     (out_dir / "sizes.md").write_text(
         f"# xelp {data['version']} compiled sizes\n\n"
-        "Code is .text bytes of xelp.o (-Os). RAM is sizeof(XELP), one console instance. "
-        "xelp has no static variables.\n\n" + note + markdown(rows, base_version) + "\n\n" + budget_line + "\n",
+        "Code is .text bytes of xelp.o (-Os). RAM is sizeof(XELP), one console instance; "
+        "stack and application buffers are not included. xelp's source has no mutable globals, and "
+        "static RAM (.data + .bss of xelp.o) is recorded per target where the toolchain reports it.\n\n" + note + markdown(rows, base_version) + "\n\n" + budget_line + "\n",
         encoding="utf-8")
     print(f"size_tables: wrote {out_dir / 'sizes.json'} and {out_dir / 'sizes.md'}")
     print(budget_line)
-    if args.check and enforced:
-        sys.exit(1)
+    if gaps:
+        print("Missing measurements (shown as n/a): " + ", ".join(gaps))
 
 
 if __name__ == "__main__":

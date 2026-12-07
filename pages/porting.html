@@ -4,19 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Porting Guide — xelp</title>
+  <meta name="description" content="Port the xelp embedded C command interpreter to a new board, RTOS or serial transport using byte input and output callbacks.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/porting.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
 <body>
+<!-- Generated from docs/porting.md by tools/build_pages.py.  Edit the source, then run make pages. -->
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -24,30 +29,23 @@
 
 <main>
 
-<h1>Porting Guide</h1>
-
-<p>xelp is designed to be trivially portable. The library has no
-dependencies on standard headers, no assembly, and no dynamic memory.
-Porting requires implementing a small number of function pointers and
-compiling two files.</p>
-
-<h2>Files to include</h2>
-
+<h1 id="porting-guide">Porting Guide</h1>
+<p>xelp is designed to be trivially portable. The library has no dependencies
+on standard headers, no assembly, and no dynamic memory. Porting requires
+implementing a small number of function pointers and compiling two files.</p>
+<h2 id="files-to-include">Files to Include</h2>
 <p>Add to your project:</p>
 <ul>
-  <li><code>src/xelp.c</code> &mdash; implementation</li>
-  <li><code>src/xelp.h</code> &mdash; public header</li>
-  <li><code>src/xelpcfg.h</code> &mdash; configuration (edit for your platform)</li>
+<li><code>src/xelp.c</code> -- implementation</li>
+<li><code>src/xelp.h</code> -- public header</li>
+<li><code>src/xelpcfg.h</code> -- configuration (edit for your platform)</li>
 </ul>
-
-<h2>Required: output function</h2>
-
-<p>xelp needs a way to emit characters. Provide a function with the
-signature <code>void fn(XELP *ths, char c)</code> and register it. Every
-platform callback receives the instance that called it, so one function can
-serve several consoles.</p>
-
-<pre><code>void uart_putc(XELP *ths, char c) {
+<h2 id="required-output-function">Required: Output Function</h2>
+<p>xelp needs a way to emit characters. Provide a function with the signature
+<code>void fn(XELP *ths, char c)</code> and register it. Every platform callback
+receives the instance that called it, so one function can serve several
+consoles.</p>
+<pre><code class="language-c">void uart_putc(XELP *ths, char c) {
     (void)ths;
     while (!UART_TX_READY);
     UART_TX_REG = c;
@@ -55,55 +53,59 @@ serve several consoles.</p>
 
 XELP_SET_FN_OUT(myXelp, &amp;uart_putc);
 </code></pre>
-
-<p>The <code>XELP_SET_FN_*</code> setters check the callback's argument list
-at compile time, so a callback written for 0.3.x (without the
-<code>XELP*</code> argument) is a compile error. The setters also cannot take
-<code>0</code>. <code>XelpInit()</code> already clears every callback; to
-unbind one later use <code>XELP_CLR_FN_OUT</code>,
-<code>XELP_CLR_FN_ERR</code>, <code>XELP_CLR_FN_BKSP</code>,
-<code>XELP_CLR_FN_THR</code> or <code>XELP_CLR_FN_EMCHG</code>. See
-<a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">Migrating to 0.4.0</a>
-for the full list of 0.4.0 changes.</p>
-
-<h2>Required: character feeding</h2>
-
-<p>Feed received characters one at a time via <code>XelpParseKey</code>,
-from the loop or task that owns the instance:</p>
-
-<pre><code>/* main loop (or the one task that owns this console) */
+<p>The <code>XELP_SET_FN_*</code> setters check the callback's argument list at compile
+time, so a callback written for 0.3.x (without the <code>XELP*</code> argument) is a
+compile error. The setters also cannot take <code>0</code>. <code>XelpInit()</code> already clears
+every callback; to unbind one later use <code>XELP_CLR_FN_OUT</code>, <code>XELP_CLR_FN_ERR</code>,
+<code>XELP_CLR_FN_BKSP</code>, <code>XELP_CLR_FN_THR</code> or <code>XELP_CLR_FN_EMCHG</code>. See
+<a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">migration-0.4.md</a> for the full list of 0.4.0 changes.</p>
+<h2 id="required-character-feeding">Required: Character Feeding</h2>
+<p>Feed received characters one at a time via <code>XelpParseKey</code>, from the loop or
+task that owns the instance:</p>
+<pre><code class="language-c">/* main loop (or the one task that owns this console) */
 for (;;) {
     char c;
     if (uart_rx_get(&amp;c))          /* filled by the UART ISR, see below */
         XelpParseKey(&amp;myXelp, c);
 }
 </code></pre>
-
-<h2>Threading: one owner per instance</h2>
-
+<h2 id="threading-one-owner-per-instance">Threading: One Owner per Instance</h2>
 <p>xelp has no locks and never blocks. Every call on an instance (input,
-dispatch, configuration, <code>XelpCopy</code>) must come from one owner, a
-single loop or task.</p>
-
+dispatch, configuration, <code>XelpCopy</code>) must come from one owner, a single loop
+or task.</p>
 <ul>
-  <li><strong>Interrupts</strong> - a UART receive ISR puts the byte in a
-  small ring buffer or queue and returns. The main loop takes bytes out and
-  calls <code>XelpParseKey</code>. Calling <code>XelpParseKey</code> from the
-  ISR itself runs command handlers in interrupt context.</li>
-  <li><strong>Other tasks</strong> - on an RTOS, a task that receives data
-  (BLE, USB, a network socket) hands bytes to the owning task through a
-  queue. <code>examples/cpp/esp32-arduino-ble</code> shows a BLE callback
-  handing input to <code>loop()</code>.</li>
-  <li><strong>Several instances</strong> - different instances are
-  independent, so each can have its own owner.</li>
+<li><strong>Interrupts</strong> - a UART receive ISR puts the byte in a small ring buffer
+  or queue and returns. The main loop takes bytes out and calls
+  <code>XelpParseKey</code>. Calling <code>XelpParseKey</code> from the ISR itself runs command
+  handlers in interrupt context.</li>
+<li><strong>Other tasks</strong> - on an RTOS, a task that receives data (BLE, USB, a
+  network socket) hands bytes to the owning task through a queue.
+  <code>examples/cpp/esp32-arduino-ble</code> shows a BLE callback handing input to
+  <code>loop()</code>.</li>
+<li><strong>Several instances</strong> - different instances are independent, so each can
+  have its own owner.</li>
 </ul>
+<h2 id="optional-crlf-output">Optional: CRLF Output</h2>
+<p>Use this output callback when a terminal needs CR LF. Keep its previous-byte
+state in the port context and initialize it to zero when binding the port or
+starting a new session. Attach the context with <code>XELP_SET_APP_PTR</code> after
+<code>XelpInit</code>. <code>uart_putc</code> is the byte writer from the example above.</p>
+<pre><code class="language-c">typedef struct { int previous_cr; } Port;
 
-<h2>Optional: backspace handler</h2>
-
-<p>Both CLI builds erase a visible tail cell with <code>\b \b</code> by default.
-Install a callback if your display needs a different operation.</p>
-
-<pre><code>void handle_bksp(XELP *ths) {
+void terminal_putc(XELP *ths, char c) {
+    Port *port = (Port *)XELP_GET_APP_PTR(*ths);
+    if (c == '\n' &amp;&amp; !port-&gt;previous_cr) uart_putc(ths, '\r');
+    uart_putc(ths, c);
+    port-&gt;previous_cr = (c == '\r');
+}
+</code></pre>
+<p>A bare LF sends <code>\r\n</code>. An existing CR LF stays <code>\r\n</code> even if written in
+separate calls. Two consecutive LFs send <code>\r\n\r\n</code>. Backspace bytes
+<code>\b \b</code> pass through unchanged. <a href="terminal.html#line-endings">Line-ending contract</a></p>
+<h2 id="optional-backspace-handler">Optional: Backspace Handler</h2>
+<p>Both CLI builds erase a visible tail cell with <code>\b \b</code> by default. Install
+a backspace callback for a display that needs a different erase operation.</p>
+<pre><code class="language-c">void handle_bksp(XELP *ths) {
     uart_putc(ths, '\b');
     uart_putc(ths, ' ');
     uart_putc(ths, '\b');
@@ -111,39 +113,55 @@ Install a callback if your display needs a different operation.</p>
 
 XELP_SET_FN_BKSP(myXelp, &amp;handle_bksp);
 </code></pre>
-
 <p>BS and DEL both erase backward. Echo-off and mute suppress the callback.
-The line editor redraws mid-line changes itself. See the
-<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md">terminal contract</a>.</p>
-
-<h2>Optional: other callbacks</h2>
-
-<p>These callbacks are optional. Each one receives the calling instance
-first.</p>
-
+The line editor handles mid-line redraw itself. <a href="terminal.html#cli-typing-and-editing-a-line">Terminal erase rules</a></p>
+<h2 id="optional-command-history">Optional: Command History</h2>
+<p>If you enable <code>XELP_ENABLE_HISTORY</code> (requires <code>XELP_ENABLE_CLI</code> + <code>XELP_ENABLE_LINE_EDIT</code>),
+users can recall previous commands with UP/DOWN arrows. No extra setup needed --
+it works automatically. Be aware of the RAM cost:</p>
+<pre><code>RAM = XELP_HIST_DEPTH * XELP_CMDBUFSZ + XELP_CMDBUFSZ + 4 ints
+    = 4 * 64 + 64 + 16 = 336 bytes  (default settings, 32-bit target)
+</code></pre>
+<p>Reduce <code>XELP_HIST_DEPTH</code> (default 4) or <code>XELP_CMDBUFSZ</code> (default 64) if RAM is tight.
+Override via compiler flag (<code>-DXELP_HIST_DEPTH=2</code>) or <code>xelp_ovr.h</code> when using
+<code>XELP_CONFIG_OVERRIDE</code>.</p>
+<h2 id="optional-other-callbacks">Optional: Other Callbacks</h2>
+<p>These callbacks are optional. Each one receives the calling instance first.</p>
 <table>
-<thead><tr><th>Callback</th><th>Signature</th><th>Purpose</th></tr></thead>
+<thead>
+<tr>
+<th>Callback</th>
+<th>Signature</th>
+<th>Purpose</th>
+</tr>
+</thead>
 <tbody>
-<tr><td><code>XELP_SET_FN_ERR</code></td><td><code>void fn(XELP *ths, char c)</code></td><td>Error output (separate channel, used by <code>XelpErr</code>, ignores mute)</td></tr>
-<tr><td><code>XELP_SET_FN_THR</code></td><td><code>void fn(XELP *ths, char c)</code></td><td>Pass-through output (modem, etc.)</td></tr>
-<tr><td><code>XELP_SET_FN_EMCHG</code></td><td><code>void fn(XELP *ths, int mode)</code></td><td>Mode change notification</td></tr>
+<tr>
+<td><code>XELP_SET_FN_ERR</code></td>
+<td><code>void fn(XELP *ths, char c)</code></td>
+<td>Error output (separate channel, used by <code>XelpErr</code>, ignores mute)</td>
+</tr>
+<tr>
+<td><code>XELP_SET_FN_THR</code></td>
+<td><code>void fn(XELP *ths, char c)</code></td>
+<td>Pass-through output (modem, etc.)</td>
+</tr>
+<tr>
+<td><code>XELP_SET_FN_EMCHG</code></td>
+<td><code>void fn(XELP *ths, int mode)</code></td>
+<td>Mode change notification</td>
+</tr>
 </tbody>
 </table>
-
-<p>All callbacks are cleared by <code>XelpInit()</code> and skipped if not
-set. With no error callback, <code>XELP_ERR_FALLBACK</code> decides whether
-<code>XelpErr</code> text is dropped (0, the default) or sent through the
-normal output (1).</p>
-
-<h2>Several ports: the application pointer</h2>
-
-<p>Each instance carries <code>mpAppPtr</code>, a pointer to your own data
-for that console, such as a port descriptor. xelp stores it and returns it,
-and never reads, frees or copies what it points at. One output function can
-then serve every port by looking up the port of the console that called
-it.</p>
-
-<pre><code>typedef struct { int uart; } Port;
+<p>All callbacks are cleared by <code>XelpInit()</code> and skipped if not set. With no
+error callback, <code>XELP_ERR_FALLBACK</code> decides whether <code>XelpErr</code> text is dropped
+(0, the default) or sent through the normal output (1).</p>
+<h2 id="several-ports-the-application-pointer">Several Ports: the Application Pointer</h2>
+<p>Each instance carries <code>mpAppPtr</code>, a pointer to your own data for that
+console, such as a port descriptor. xelp stores it and returns it, and never
+reads, frees or copies what it points at. One output function can then serve
+every port by looking up the port of the console that called it.</p>
+<pre><code class="language-c">typedef struct { int uart; } Port;
 static Port gPorts[2] = { {0}, {1} };            /* must outlive the consoles */
 
 static void port_putc(XELP *ths, char c) {
@@ -151,78 +169,89 @@ static void port_putc(XELP *ths, char c) {
     if (p) uart_write(p-&gt;uart, c);
 }
 
-XelpInit(&amp;cli[i], "console");
+XelpInit(&amp;cli[i], &quot;console&quot;);
 XELP_SET_FN_OUT(cli[i], &amp;port_putc);             /* same function for every port */
 XELP_SET_APP_PTR(cli[i], &amp;gPorts[i]);            /* after XelpInit, which clears it */
 </code></pre>
-
-<p>Command handlers can read the same pointer with
-<code>XELP_GET_APP_PTR(*ths)</code>. See <code>examples/multi-instance</code>
-for a complete two-UART version.</p>
-
-<h2>Platform-specific notes</h2>
-
-<h3>8051 (SDCC)</h3>
+<p>Command handlers can read the same pointer with <code>XELP_GET_APP_PTR(*ths)</code>.
+See <code>examples/multi-instance</code> for a complete two-UART version.</p>
+<h2 id="char-signedness">Char Signedness</h2>
+<p>Plain <code>char</code> is signed on x86 and Apple ARM64, but <strong>unsigned</strong> on most ARM
+Linux and embedded MCU toolchains. xelp is built and tested both ways
+(<code>make tests-unsigned-char</code>), so no action is needed to port it.</p>
+<p>It matters for your own code: if you store a negative value or a <code>-1</code>
+sentinel in a plain <code>char</code>, it silently becomes <code>255</code> on unsigned-<code>char</code>
+targets and never compares equal to <code>-1</code>. This is what broke history recall
+in <a href="https://github.com/deftio/xelp/issues/18">issue #18</a>. Use <code>int</code> for
+state variables and sentinels, or compile with an explicit
+<code>-fsigned-char</code> / <code>-funsigned-char</code> so behavior does not vary by toolchain.</p>
+<h2 id="platform-specific-notes">Platform-Specific Notes</h2>
+<h3 id="8051-sdcc">8051 (SDCC)</h3>
 <pre><code>sdcc -c xelp.c --model-small
 </code></pre>
-<p>xelp automatically adds <code>__reentrant</code> qualifiers when compiled
-with SDCC for 8051 targets. The <code>REENTRANT_SDCC</code> macro handles
-this.</p>
-
-<h3>AVR / Arduino</h3>
+<p>xelp adds <code>__reentrant</code> to its callback and handler pointer types when
+compiled with SDCC for 8051 (the <code>REENTRANT_SDCC</code> macro), so your handlers
+and callbacks may be reentrant functions.</p>
+<p>xelp's own functions are not marked reentrant. In the small model without
+<code>--stack-auto</code>, SDCC keeps their parameters and locals in fixed memory, so
+two calls into xelp must never overlap:</p>
+<ul>
+<li><strong>Nested calls</strong> - a handler that calls <code>XelpParseKey</code> (the
+  <a href="terminal.html#modes-cli-key-and-thr">bridge example</a>) overwrites the running call's
+  state. Set a flag in the handler and feed the key from the owner loop
+  after the call returns, as that page shows.</li>
+<li><strong>Two contexts</strong> - an instance driven from an interrupt while another is
+  driven from the main loop can interrupt xelp mid-call. Keep all instances
+  in one context, or build with <code>--stack-auto</code>.</li>
+</ul>
+<p>The size tables use <code>--model-small</code> without <code>--stack-auto</code>. A
+<code>--stack-auto</code> build is larger and has not been measured or run on
+hardware by the project. The cross-build's static RAM column reads
+<code>.data</code> + <code>.bss</code>, which on SDCC does not include the overlaid parameter
+and local storage, so it measures something different from "no globals".</p>
+<h3 id="avr--arduino">AVR / Arduino</h3>
 <pre><code>avr-gcc -c xelp.c -Os -mmcu=atmega328p -Isrc
 </code></pre>
-<p>Use <code>-Os</code> for size optimization. Consider using
-<code>PROGMEM</code> for command name and help strings to save RAM.</p>
-<p><code>int</code> is 16 bits on AVR. The number parsers use
-<code>XELPNUM</code> (default <code>long</code>, at least 32 bits), so values
-such as timestamps still parse. If 32-bit arithmetic is too costly, see the
-<code>XELPNUM</code> settings in <a href="configuration.html">Configuration</a>.</p>
-<p>For C++ on Arduino, start from <code>examples/cpp/arduino-serial</code>,
-which uses <code>XelpArduino.h</code>.</p>
-
-<h3>ARM (bare metal)</h3>
+<p>Use <code>-Os</code> for size optimization. Consider using <code>PROGMEM</code> for command name
+and help strings to save RAM.</p>
+<p><code>int</code> is 16 bits on AVR. The number parsers use <code>XELPNUM</code> (default <code>long</code>, at
+least 32 bits), so values such as timestamps still parse. If 32-bit
+arithmetic is too costly, see the <code>XELPNUM</code> settings in
+<a href="configuration.html">configuration.md</a>.</p>
+<p>For C++ on Arduino, start from <code>examples/cpp/arduino-serial</code>, which uses
+<code>XelpArduino.h</code>.</p>
+<h3 id="arm-bare-metal">ARM (bare metal)</h3>
 <pre><code>arm-none-eabi-gcc -c xelp.c -Os -mthumb -mcpu=cortex-m0 -Isrc
 </code></pre>
 <p>Thumb mode gives the smallest code. No special considerations needed.
-<code>examples/bare-metal</code> (C) and <code>examples/cpp/bare-metal</code>
-(C++) are porting templates.</p>
-
-<h3>MSP430</h3>
+<code>examples/bare-metal</code> (C) and <code>examples/cpp/bare-metal</code> (C++) are porting
+templates.</p>
+<h3 id="msp430">MSP430</h3>
 <pre><code>msp430-gcc -c xelp.c -Os -mmcu=msp430f2012 -Isrc
 </code></pre>
-<p>Watch <code>int</code> size (16-bit on MSP430). If you need 32-bit
-registers, override <code>XELPREG</code> in <code>xelpcfg.h</code>:</p>
-<pre><code>#define XELPREG long
+<p>Watch <code>int</code> size (16-bit on MSP430). If you need 32-bit registers, override
+<code>XELPREG</code> in <code>xelpcfg.h</code>:</p>
+<pre><code class="language-c">#define XELPREG long
 </code></pre>
-
-<h2>Cross-compilation test</h2>
-
-<p>The <code>tools/compactbuilds-docker.sh</code> script compiles xelp with
-various cross-toolchains inside Docker and reports code sizes in three
+<h2 id="cross-compilation-test">Cross-Compilation Test</h2>
+<p>The <code>tools/compactbuilds-docker.sh</code> script compiles xelp with various
+cross-toolchains inside Docker and reports code sizes in three
 configurations (KEY-only, CLI, FULL) grouped by word size. Run via
 the crossbuild wrapper:</p>
-
-<pre><code>bash tools/crossbuild.sh            # builds Docker image (first time) and runs
+<pre><code class="language-bash">bash tools/crossbuild.sh            # builds Docker image (first time) and runs
 bash tools/crossbuild.sh --build    # force rebuild the Docker image
 </code></pre>
-
-<h2>C++ ports</h2>
-
-<p>The C++ wrapper (<code>src/XelpCLI.h</code>) is plain C++11 and includes
-only <code>xelp.h</code>, so it builds on any platform with a C++11 compiler.
-Copy the example for your platform from <code>examples/cpp/</code> (posix,
-arduino-serial, esp32-arduino-ble, esp-idf, pico-sdk, bare-metal), change the
-lines marked <code>PORT:</code>, and keep your commands in
-<code>commands.cpp</code>. See the
-<a href="https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md">C++ guide</a>.</p>
-
-<h2>Minimal example</h2>
-
-<p>This is the whole C integration: an output function, a backspace
-function, a command table and an input loop.</p>
-
-<pre><code>#include "xelp.h"
+<h2 id="c-ports">C++ Ports</h2>
+<p>The C++ wrapper (<code>src/XelpCLI.h</code>) is plain C++11 and includes only
+<code>xelp.h</code>, so it builds on any platform with a C++11 compiler. Copy the
+example for your platform from <code>examples/cpp/</code> (posix, arduino-serial,
+esp32-arduino-ble, esp-idf, pico-sdk, bare-metal), change the lines marked
+<code>PORT:</code>, and keep your commands in <code>commands.cpp</code>. See
+<a href="https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md">cpp-guide.md</a>.</p>
+<h2 id="minimal-example">Minimal Example</h2>
+<p>This is the whole C integration: an output function, a backspace function,
+a command table and an input loop.</p>
+<pre><code class="language-c">#include &quot;xelp.h&quot;
 
 /* Platform HAL */
 void my_putc(XELP *ths, char c) { (void)ths; /* ... */ }
@@ -231,20 +260,20 @@ void my_bksp(XELP *ths)         { my_putc(ths, '\b'); my_putc(ths, ' '); my_putc
 /* Commands */
 XELPRESULT cmd_hello(XELP *ths, const char *args, int len) {
     (void)args; (void)len;
-    XelpOut(ths, "Hello!\n", 0);
+    XelpOut(ths, &quot;Hello!\n&quot;, 0);
     return XELP_S_OK;
 }
 
 /* help is built in */
 static const XELPCLIFuncMapEntry cmds[] = {
-    {&amp;cmd_hello, "hello", "say hello"},
+    {&amp;cmd_hello, &quot;hello&quot;, &quot;say hello&quot;},
     XELP_FUNC_ENTRY_LAST
 };
 
 XELP x;
 
 void main(void) {
-    XelpInit(&amp;x, "My Device v1.0");
+    XelpInit(&amp;x, &quot;My Device v1.0&quot;);
     XELP_SET_FN_OUT(x, &amp;my_putc);
     XELP_SET_FN_BKSP(x, &amp;my_bksp);
     XELP_SET_FN_CLI(x, cmds);
@@ -259,7 +288,8 @@ void main(void) {
 </main>
 
 <footer>
-  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a></p>
+  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a> &middot;
+  source: <a href="https://github.com/deftio/xelp/blob/master/docs/porting.md">docs/porting.md</a></p>
 </footer>
 
 </body>

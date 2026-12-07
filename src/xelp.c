@@ -1,13 +1,15 @@
 /*
+ SPDX-License-Identifier: BSD-2-Clause
+
  @xelp.c - implementation
  		
- @copy Copyright (C) <2012>  <M. A. Chatterjee>
+ @copy Copyright (c) 2005-2026, M. A. Chatterjee
  @author M A Chatterjee <deftio [at] deftio [dot] com>
  
  This file contains implementation for the xelp simple embedded command  interpreter.
  
  @license: 
-	Copyright (c) M. A. Chatterjee <deftio at deftio dot com>
+	Copyright (c) 2005-2026, M. A. Chatterjee <deftio at deftio dot com>
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without
@@ -190,18 +192,20 @@ static int _xelpKeyAccum(XELP *ths, char byte, int *reprocess) {
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
 /*****************************************
- _xelpRedrawFromCursor() - reprint from cursor to end, erase trailing, reposition
+ _xelpRedrawFromCursor() - reprint from cursor to end, reposition.  After a
+ deletion (erase=1) a blank also clears the cell the line no longer uses; an
+ insertion writes nothing past the new end, so a line that exactly fills the
+ row never wraps.
  */
-static void _xelpRedrawFromCursor(XELP *ths) {
+static void _xelpRedrawFromCursor(XELP *ths, int erase) {
     char *p;
     int tail;
     if (!_xelpEditorVisible(ths)) return;
     /* print from cursor to end of content */
     for (p = ths->mCur; p < ths->mCmdXB.p; p++) _ECHO(*p);
-    /* erase one trailing char (covers deletion case) */
-    _xelp_emit(ths, ' ');
+    if (erase) _xelp_emit(ths, ' ');
     /* backspace to cursor position */
-    tail = (int)(ths->mCmdXB.p - ths->mCur) + 1;
+    tail = (int)(ths->mCmdXB.p - ths->mCur) + erase;
     while (tail-- > 0)
         _xelp_emit(ths, '\b');
 }
@@ -1115,7 +1119,7 @@ static void _xelpEditByte(XELP *ths, char ch) {
         } else {
             _xelp_memmove(ths->mCur, ths->mCur + 1, (int)(ths->mCmdXB.p - ths->mCur));
             _CURSOR('\b');
-            _xelpRedrawFromCursor(ths);
+            _xelpRedrawFromCursor(ths, 1);
         }
 #else
         if (ths->mCmdXB.p == ths->mCmdXB.s) return;
@@ -1165,7 +1169,7 @@ static void _xelpEditByte(XELP *ths, char ch) {
         *ths->mCur++ = ch;
         ths->mCmdXB.p++;
         _ECHO(ch);
-        _xelpRedrawFromCursor(ths);
+        _xelpRedrawFromCursor(ths, 0);
         return;
     }
     ths->mCur++;
@@ -1268,7 +1272,7 @@ XELPRESULT XelpParseKey (XELP *ths, char key)
 								int tail = (int)(ths->mCmdXB.p - ths->mCur - 1);
 								_xelp_memmove(ths->mCur, ths->mCur + 1, tail);
 								ths->mCmdXB.p--;
-								_xelpRedrawFromCursor(ths);
+								_xelpRedrawFromCursor(ths, 1);
 							}
 							break;
 						}
