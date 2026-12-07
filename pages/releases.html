@@ -60,6 +60,23 @@ can opt in to CRLF output with <code>crlf(true)</code>. See the
   <li><strong><code>make size-report</code></strong> reports code and RAM per console
   instance on every architecture, as JSON and Markdown, compared with the previous
   release. Sizes are information, not a gate.</li>
+  <li><strong>ESP32-S3 hardware checks:</strong> <code>make hw-esp32s3</code> flashes
+  the USB + BLE example and runs 23 USB serial and 14 BLE checks against the board.</li>
+  <li><strong>JumpBug 1.1.0:</strong> warnings can fail the run (the xelp suites turn
+  this on), failures print file and line, and the YAML log is valid YAML.</li>
+</ul>
+
+<h3>Docs and site</h3>
+<ul>
+  <li><strong><a href="quickstart.html">Quick start by platform</a>:</strong> install
+  and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal (C
+  and C++) and Linux.</li>
+  <li><strong><a href="terminal.html">Terminal guide</a>:</strong> what each key does,
+  with an "At a glance" walkthrough of keys and screens.</li>
+  <li><strong><a href="try.html">Try xelp in your browser</a>:</strong> the C library
+  compiled to WebAssembly, driving a simulated board.</li>
+  <li><strong>Project files:</strong> a security policy, a code of conduct, issue and
+  pull request templates, and SPDX license tags on every source file.</li>
 </ul>
 
 <h2>v0.4.1 (2026-12-03)</h2>

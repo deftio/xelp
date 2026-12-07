@@ -19,6 +19,8 @@ Xelp is instance based so it's possible to run distinct copies on different port
 
 <img src="https://deftio.github.io/xelp/img/xelp-cli-demo.png" width="70%" alt="xelp CLI demo session">
 
+[Try xelp in your browser](https://deftio.github.io/xelp/pages/try.html): the real C library, compiled to WebAssembly, driving a simulated board.
+
 ## Why xelp
 
 Many embedded projects end up with an ad-hoc `if (char == 'x')` debug
