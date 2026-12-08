@@ -19,6 +19,10 @@
 #include <stddef.h>
 #include <type_traits>        /* tests only: the headers themselves use no std library */
 
+#ifndef XELP_CPP_TEST_LOG       /* -DXELP_CPP_TEST_LOG: each compiler and standard its own */
+#define XELP_CPP_TEST_LOG "build/xelp-cpp-test-log.yaml"
+#endif
+
 /* ---- layout and type rules ------------------------------------------- */
 
 static_assert(std::is_standard_layout<XelpCLI>::value, "XelpCLI must be standard-layout (from() relies on it)");
@@ -33,8 +37,7 @@ static_assert(std::is_same<XelpCLI::Key, XELPKeyFuncMapEntry>::value, "Key is th
 
 int check(bool ok, const char* msg, int line)
 {
-    return JumpBug_LogTestF(ok ? JB_PASS : JB_FAIL, const_cast<char*>(msg),
-                            const_cast<char*>(__FILE__), line);
+    return JumpBug_LogTestF(ok ? JB_PASS : JB_FAIL, msg, __FILE__, line);
 }
 #define CHECK(cond, msg) check((cond), (msg), __LINE__)
 
@@ -177,6 +180,12 @@ int t_two_consoles_one_table()
     pa.clear();
     typeLine(a, "help\n");
     CHECK(pa.has("add <a> <b>") && pb.empty(), "built-in help from a C++ table");
+#if XELP_HELP_PAD > 0 && defined(XELP_HELP_CMD)
+    /* longest name is "hello" (5): descriptions start at column 7 */
+    CHECK(pa.has("\nadd    add <a> <b>\n") && pa.has("\nhello  void handler\n") &&
+          pa.has("\n" XELP_HELP_CMD "   " XELP_HELP_CMD_STR "\n"),
+          "TIO-20: help aligns descriptions past the longest name");
+#endif
     pa.clear();
     typeLine(a, "hello\n");
     CHECK(pa.has(XELP_CLI_PROMPT) && pb.empty(), "prompt on the right console");
@@ -368,6 +377,66 @@ struct Temp : public Printable {
     size_t printTo(Print& p) const override { return p.print("T=21"); }
 };
 
+static int t_arduino_crlf()
+{
+    StubStream normal, errors;
+    XelpArduino cli;
+    cli.begin("terminal", normal);
+    cli.errOutput(errors);
+    cli.parseKey('\n');
+    cli.println("print");
+    CHECK(!cli.crlfEnabled() && normal.out.has("\nxelp>print\r\n"), "TIO-14: begin leaves output raw");
+
+    normal.out.clear();
+    cli.crlf(true);
+    cli.parseKey('\n');
+    XelpOut(cli.raw(), "one\r", 0);
+    cli.write('\n');
+    cli.println("two");
+    cli.write('\n');
+    const char* expected = "\r\nxelp>one\r\ntwo\r\n\r\n";
+    CHECK(cli.crlfEnabled() && normal.out.n == XelpStrLen(expected) && normal.out.has(expected),
+          "TIO-14: Enter, C, and Print agree across split writes");
+
+    normal.out.clear();
+    cli.write('\r');
+    cli.outputEnable(false);
+    cli.write('x');
+    cli.err("raw\n");
+    cli.outputEnable(true);
+    cli.write('\n');
+    CHECK(normal.out.n == 2 && normal.out.has("\r\n"), "TIO-14: mute preserves previous output byte");
+    CHECK(errors.out.n == 4 && errors.out.has("raw\n"), "TIO-13: errors retain raw bytes");
+
+    cli.write('\r');
+    normal.out.clear();
+    XelpArduino copy(cli), assigned;
+    assigned = cli;
+    copy.write('\n');
+    assigned.write('\n');
+    CHECK(copy.crlfEnabled() && assigned.crlfEnabled() && normal.out.n == 4 && normal.out.has("\r\n\r\n"),
+          "TIO-15: copies retain policy with fresh previous-byte state");
+    normal.out.clear();
+    cli.crlf(false);
+    cli.crlf(true);
+    cli.write('\n');
+    CHECK(normal.out.n == 2 && normal.out.has("\r\n"), "TIO-14: toggling policy resets previous byte");
+    normal.out.clear();
+    cli.begin("new session", normal);
+    const uint8_t raw[] = {0, 0xff, '\n'};
+    CHECK(cli.write(raw, sizeof raw) == sizeof raw && !cli.crlfEnabled() && normal.out.n == 3 &&
+          normal.out.buf[0] == 0 && (unsigned char)normal.out.buf[1] == 0xff && normal.out.buf[2] == '\n',
+          "TIO-14: rebinding restores default and preserves raw binary output");
+#if XELP_HELP_PAD > 0 && defined(XELP_HELP_CMD)
+    cli.crlf(true);
+    normal.out.clear();
+    cli.help();
+    CHECK(normal.out.has("\r\n" XELP_HELP_CMD "  " XELP_HELP_CMD_STR "\r\n"),
+          "TIO-20: help lines end in CR LF when crlf(true) is set");
+#endif
+    return XELP_S_OK;
+}
+
 void a_temp(XelpArduino& c, int, const char**) { c.println(36.5, 2); }
 XELPRESULT a_who(XelpArduino& c, int, const char**) { c.print(static_cast<const char*>(c.appPtr())); return XELP_S_OK; }
 XELPRESULT a_rawc(XELP* x, const char*, int)
@@ -479,17 +548,19 @@ int putlog(char c) { if (gLog) fputc(c, gLog); return 0; }
 
 int main()
 {
-    gLog = fopen("build/xelp-cpp-test-log.yaml", "w");
-    JumpBug_InitGlobal(const_cast<char*>("XelpCPP"), putcon, putlog);
-    JumpBug_RunUnit(t_identity_and_layout,             const_cast<char*>("identity and layout"));
-    JumpBug_RunUnit(t_two_consoles_one_table,          const_cast<char*>("two consoles, one table"));
-    JumpBug_RunUnit(t_results_and_run,                 const_cast<char*>("results and run"));
-    JumpBug_RunUnit(t_unknown_hook,                    const_cast<char*>("unknown hook"));
-    JumpBug_RunUnit(t_big_table,                       const_cast<char*>("40-entry table"));
-    JumpBug_RunUnit(t_echo_mute_print,                 const_cast<char*>("echo, mute, print"));
-    JumpBug_RunUnit(t_copy_and_reinit,                 const_cast<char*>("copy and reinit"));
-    JumpBug_RunUnit(t_arduino_two_consoles,            const_cast<char*>("Arduino: two consoles"));
-    JumpBug_RunUnit(t_arduino_common_table_and_copies, const_cast<char*>("Arduino: common table, copies"));
+    gLog = fopen(XELP_CPP_TEST_LOG, "w");   /* tools/cpp-check.sh: one per build */
+    JumpBug_InitGlobal("XelpCPP", putcon, putlog);
+    JumpBug_SetWarnAsError(1);
+    JumpBug_RunUnit(t_identity_and_layout,             "identity and layout");
+    JumpBug_RunUnit(t_two_consoles_one_table,          "two consoles, one table");
+    JumpBug_RunUnit(t_results_and_run,                 "results and run");
+    JumpBug_RunUnit(t_unknown_hook,                    "unknown hook");
+    JumpBug_RunUnit(t_big_table,                       "40-entry table");
+    JumpBug_RunUnit(t_echo_mute_print,                 "echo, mute, print");
+    JumpBug_RunUnit(t_copy_and_reinit,                 "copy and reinit");
+    JumpBug_RunUnit(t_arduino_two_consoles,            "Arduino: two consoles");
+    JumpBug_RunUnit(t_arduino_crlf,                    "TIO Arduino output");
+    JumpBug_RunUnit(t_arduino_common_table_and_copies, "Arduino: common table, copies");
     JumpBug_PrintResults();
     int r = JumpBug_BuildPass();
     if (gLog) fclose(gLog);

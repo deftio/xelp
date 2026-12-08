@@ -82,7 +82,13 @@ Targets compiled:
 | PowerPC | powerpc-linux-gnu-gcc |
 
 The report also writes `build/sizes.csv` (CSV with columns:
-`cpu,width,compiler,key,cli,full`).
+`cpu,width,compiler,key,cli,full,key_ram,cli_ram,full_ram,static_ram`) and
+`build/sizes-config.txt` (the buffer sizes behind the RAM columns), then
+runs `size_tables.py`. The `*_ram` columns are `sizeof(XELP)` in each
+configuration, found by a compile-time binary search that works with every
+compiler; `static_ram` is `.data` + `.bss` of `xelp.o` where GNU `size` can
+read it. `XELP_SRC_DIR=<dir>` measures another copy of `src/` (for example
+an older release checked out with `git worktree`) with these tools.
 
 Supporting files:
 
@@ -132,8 +138,19 @@ Without Docker, shows host GCC sizes only.
 
 ## Size Table Updater
 
+**`size_tables.py`** -- Turn `build/sizes.csv` into `build/sizes.json` and
+`build/sizes.md` (code and RAM per target, the change in FULL code since
+the newest earlier release in `dev/sizes/`, and a 5 KB reference line,
+information only). The version is the measured source's, recorded by the
+cross-build in `build/sizes-config.txt`. `--md` and `--html` print just the
+table; `--version-only` prints the measured version; `--require-complete`
+fails if any code or RAM figure is missing. `make size-report` runs the
+cross-build, which runs this.
+
 **`update_sizes.sh`** -- Read `build/sizes.csv` and patch the compiled-size
-tables in `README.md` and `pages/index.html`.
+tables in `README.md` and `pages/index.html` (tables from
+`size_tables.py`), and record the release's sizes as
+`dev/sizes/xelp-X.Y.Z-sizes.json`, the next release's baseline.
 
 Tables are delimited by a pair of `<!-- Build Size Table -->` markers.
 Rows are sorted by CPU width ascending (8 → 16 → 32 → 64), then KEY size
@@ -238,3 +255,38 @@ the C preprocessor. `./tools/release.sh --help` prints the steps.
 ```
 
 See `tools/release.md` for detailed documentation and troubleshooting.
+
+---
+
+## Site Pages
+
+**`build_pages.py`** -- Build `pages/terminal.html`, `pages/quickstart.html`
+and `pages/porting.html` from `docs/terminal.md`, `docs/quickstart.md` and
+`docs/porting.md`, so each guide has one source. Links to other guides that
+have a page point at the page; other repository files point at GitHub. The
+terminal page also gets an "At a glance" walkthrough of keys and screens.
+`make pages` writes them; `make pages-check` (part of `make check`) fails if
+a page is out of date. Needs Python-Markdown (`pip install markdown`).
+
+The same generator creates `pages/try.html` and embeds its C and C++ source
+tabs from `pages/demo/`. To rebuild the module hosted by the demo, run
+`bash tools/build_web_demo.sh` with a Clang that supports wasm32 and a
+`wasm-ld` on `PATH`. Use `WEB_CC` and `WEB_WASM_LD` to select other paths.
+The build also checks the C++ example with the wasm32 target. The checked-in
+module serves directly from GitHub Pages. Building the site HTML does not
+require the WebAssembly toolchain.
+
+Rebuild the module whenever `src/` changes, or the demo shows the old
+behavior; nothing checks it automatically. Without a local wasm toolchain,
+the cross-build image has Clang 14 with wasm32, and Ubuntu's `lld-14`
+package adds `wasm-ld`:
+
+```bash
+docker run --rm --platform linux/amd64 -v "$PWD":/w -w /w xelp-crossbuild:latest \
+  bash -c 'apt-get update -qq && apt-get install -y -qq lld-14 &&
+           WEB_CC=clang-14 WEB_WASM_LD=wasm-ld-14 bash tools/build_web_demo.sh'
+```
+
+Different Clang versions produce different bytes for the same source (the
+0.4.2 module was rebuilt this way), so check a rebuilt module by running it,
+not by comparing bytes.

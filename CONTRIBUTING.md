@@ -6,13 +6,17 @@ small, portable, and reliable — so the bar for new features is "does
 every embedded C programmer want this?" and the bar for bug fixes is
 "are you making something that used to work wrong now work right?"
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report security problems privately, as [SECURITY.md](SECURITY.md) describes,
+not in a public issue.
+
 ## Quick start
 
 ```bash
 git clone https://github.com/deftio/xelp.git
 cd xelp
 make validate      # lint, C and C++ tests, build all examples
-make check         # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (before pushing)
+make check         # gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql (before pushing)
 make clean         # remove build artifacts
 ```
 
@@ -107,7 +111,7 @@ Avoid: `update stuff`, `fix`, `wip`, `clean up code`.
 
 ```bash
 make validate           # the everyday check (see below)
-make check              # gh-settings + validate + arduino + sdk-examples + m0-check + codeql -- run before pushing
+make check              # gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql -- run before pushing
 make tests              # unit tests + gcov only
 make tests-unsigned-char # unit tests built with -funsigned-char
 make tests-profiles     # unit tests rebuilt in each tests/profiles/ feature profile

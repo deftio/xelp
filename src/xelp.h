@@ -1,14 +1,15 @@
 /*
+  SPDX-License-Identifier: BSD-2-Clause
 
   @xelp.h - header file for xelp command interpreter
  		
-  @copy Copyright (C) <2011>  <M. A. Chatterjee>
+  @copy Copyright (c) 2005-2026, M. A. Chatterjee
   @author M A Chatterjee <deftio [at] deftio [dot] com>
   
   This file contains header definitions for the xelp simple embedded command interpreter.
 
   @license: 
-	Copyright (c) 2011, M. A. Chatterjee <deftio at deftio dot com>
+	Copyright (c) 2005-2026, M. A. Chatterjee <deftio at deftio dot com>
 	All rights reserved.
 
 	Redistribution and use in source and binary forms, with or without
@@ -44,7 +45,7 @@ extern "C"
 {
 #endif
 
-#define XELP_VERSION      (0x00000401UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
+#define XELP_VERSION      (0x00000402UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -270,7 +271,7 @@ typedef struct
 
 #define XELPKEY_ENTER    ('\n')  /* Enter Key for Cmd Mode */
 #define XELPKEY_SPC      (0x20)  /* space char             */
-#define XELPKEY_BKSP	 (0x7)	 /* back space (legacy)    */
+#define XELPKEY_BKSP	 (0x7)	 /* legacy constant: BEL, ignored in CLI */
 #define XELPKEY_BS       (0x08)  /* ASCII BS               */
 #define XELPKEY_DEL		 (0x7f)	 /* DEL                    */
 #define XELPKEY_ESC 	 (0x1b)  /* Escape                 */
@@ -320,9 +321,7 @@ typedef struct XELP_tag
 	XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int) REENTRANT_SDCC; /* default handler for unknown commands */
 	char					mCmdMsgBuf[XELP_CMDBUFSZ]; 	/* cli string buffer storage        */
     XelpBuf                 mCmdXB;          /* buffer ptrs for parsing                     */
-	char					mLineOver;		 /* overlong line: bit 0 = this line lost a char,
-	                                            bit 1 = the line saved by a history browse did.
-	                                            ENTER discards a line with bit 0 set.        */
+	char					mLineOver;		 /* line flags: overflow, saved overflow, masked */
 #endif
 
 #ifdef XELP_ENABLE_ARGV						 /* if structured argv parsing enabled          */
@@ -335,10 +334,10 @@ typedef struct XELP_tag
 
 	/* Key accumulator for multi-byte sequences (e.g. arrow keys) */
 	XELPKEYCODE				mKeyAccum;		 /* packed key being assembled                  */
-	char					mKeyLen;		 /* bytes accumulated (0 = idle)                */
+	char					mKeyLen;		 /* decoder state (0 = idle)                   */
 
-#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
-	char					mLastWasCR;		 /* 1 after CR, swallow next LF to coalesce CRLF */
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+	char					mLastWasCR;		 /* a CR submitted a CLI line; consume paired LF */
 #endif
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)

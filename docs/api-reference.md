@@ -1,7 +1,7 @@
 # API Reference
 
 All public types, functions, and macros defined in `xelp.h`, plus the C++
-wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.1.
+wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.2.
 For changes from 0.3.x, see [migration-0.4.md](migration-0.4.md).
 
 ## Types
@@ -272,7 +272,9 @@ XELPRESULT XelpHelp(XELP *ths);
 Print the about text and all registered KEY and CLI commands, plus the
 built-in help command when the table has no entry of that name. Only
 available when `XELP_ENABLE_HELP` is defined. Strings print in full unless
-`XELP_HELP_MAXSTR` sets a limit.
+`XELP_HELP_MAXSTR` sets a limit. Descriptions line up two spaces past the
+longest name in each section, up to `XELP_HELP_PAD` columns
+([TIO-20](terminal.md#help)).
 
 ## Tokenizer
 
@@ -657,13 +659,13 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Constants
 
-`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.1 is
-`0x00000401`. Settings in this table are described in
+`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.2 is
+`0x00000402`. Settings in this table are described in
 [configuration.md](configuration.md).
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `XELP_VERSION` | 0x00000401 | Library version (32-bit hex: `0x00MMmmpp`) |
+| `XELP_VERSION` | 0x00000402 | Library version (32-bit hex: `0x00MMmmpp`) |
 | `XELP_VER_MAJOR(v)` | | Extract major version byte |
 | `XELP_VER_MINOR(v)` | | Extract minor version byte |
 | `XELP_VER_PATCH(v)` | | Extract patch version byte |
@@ -675,6 +677,7 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 | `XELP_ESC_MAP` | `"n\x0A" "t\x09" ""` | Escape expansion table for quoted strings in `XelpBuf2Argv` |
 | `XELP_HELP_CMD` | `"help"` | Command word answered by the built-in help |
 | `XELP_HELP_MAXSTR` | 0 | Max bytes read from each help string (0 = no limit) |
+| `XELP_HELP_PAD` | 16 | Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab |
 | `XELP_ERR_FALLBACK` | 0 | `XelpErr` with no error callback: 0 drops, 1 uses normal output |
 | `XELPNUM_MAX`, `XELPNUM_MIN`, `XELPUNUM_MAX` | `LONG_MAX`, `LONG_MIN`, `ULONG_MAX` | Range of the number types |
 | `XELP_MODE_CLI` | 0x00 | CLI mode identifier |
@@ -685,26 +688,30 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Build Profiles
 
-xelp is modular -- enable only what you need. Sizes shown for ARM
-Cortex-M0 (Thumb, `-Os`):
+xelp is modular -- enable only what you need. Sizes are `.text` bytes of
+`xelp.o` for xelp 0.4.2, from `make sizes` (`dev/size_profiles.sh`):
+`arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb`, with every `XELP_ENABLE_*`
+flag off except the ones named. The cross-architecture tables in the
+README come from `make size-report` (plain `-mthumb`) and differ by a few
+percent.
 
 | Profile | .text (bytes) | Flags |
 |---------|------------:|-------|
-| KEY only | 532 | `XELP_ENABLE_KEY` |
-| CLI only | 1512 | `XELP_ENABLE_CLI` |
-| CLI + help | 1612 | + `XELP_ENABLE_HELP` |
-| CLI + key | 1616 | + `XELP_ENABLE_KEY` |
-| CLI + help + key | 1990 | + both |
-| CLI + help + key + thru | 2030 | + `XELP_ENABLE_THR` |
-| CLI + line edit | 1956 | + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 2052 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 2470 | + `XELP_ENABLE_KEY` |
-| Full | 2510 | + `XELP_ENABLE_THR` |
-| Full + argv | 2855 | + `XELP_ENABLE_ARGV` |
-| Full + history | 2926 | + `XELP_ENABLE_HISTORY` |
-| Full + argv + history | 3275 | + both |
+| KEY only | 484 | `XELP_ENABLE_KEY` |
+| CLI only | 2156 | `XELP_ENABLE_CLI` |
+| CLI + help | 2491 | + `XELP_ENABLE_HELP` |
+| CLI + key | 2252 | CLI + `XELP_ENABLE_KEY` |
+| CLI + help + key | 2953 | CLI + both |
+| CLI + help + key + thru | 2993 | + `XELP_ENABLE_THR` |
+| CLI + line edit | 2716 | CLI + `XELP_ENABLE_LINE_EDIT` |
+| CLI + LE + help | 3051 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3529 | + `XELP_ENABLE_KEY` |
+| + thru | 3573 | + `XELP_ENABLE_THR` |
+| + argv | 3918 | + `XELP_ENABLE_ARGV` |
+| + number output | 4306 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4914 | + `XELP_ENABLE_HISTORY` |
 
-Use `dev/size_profiles.sh` to regenerate this table for your toolchain.
+Run `make sizes` to regenerate this table for your toolchain.
 
 ## Output Control
 
@@ -726,9 +733,9 @@ Default after `XelpInit`: **1** (enabled).
 
 ### Echo Control (`mEchoChar`)
 
-Controls how printable characters are echoed during interactive input.
-Does **not** affect `XelpOut` calls from commands, ENTER newline echo,
-cursor movement, or prompt output.
+Controls the interactive editor's output, including redraw and cursor movement.
+Command output, the submission LF, and the prompt use the separate ordinary
+output gate. [Terminal output rules](terminal.md#echo-mask-and-mute)
 
 | Macro | Description |
 |-------|-------------|
@@ -742,17 +749,7 @@ Values:
 
 Default after `XelpInit`: `XELP_ECHO_NORMAL`.
 
-### Password Entry Example
-
-```c
-XELPRESULT cmd_pass(XELP *ths, const char *args, int len) {
-    XELP_SET_ECHO(*ths, '*');       /* mask input */
-    /* ... user types password, sees ****** ... */
-    /* on ENTER, read buffer, then: */
-    XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore */
-    return XELP_S_OK;
-}
-```
+For a complete masked input lifecycle, see the [terminal example](terminal.md#echo-mask-and-mute).
 
 ## C++ Wrapper: `XelpCLI` (XelpCLI.h)
 

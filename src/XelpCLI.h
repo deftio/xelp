@@ -1,4 +1,6 @@
 /*
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
  * XelpCLI.h -- C++ wrapper for xelp.  Pure, platform-ignorant C++11.
  *
  * It does what the C API does, with C++ syntax, and includes nothing but
@@ -52,7 +54,7 @@
  *     statics with run-time initialization (__cxa_guard: a mutex on ESP32,
  *     unsafe in an ISR), exceptions and RTTI.  `make tests-cpp` checks this.
  *
- * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
+ * Copyright (C) 2005-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see xelp.h for full license text.
  */
 

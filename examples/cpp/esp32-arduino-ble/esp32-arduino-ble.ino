@@ -66,41 +66,32 @@ static NimBLECharacteristic* gTx = nullptr;
 /* Connection state lives in gLink, under the same lock as the receive ring;
    loop() reads gLink.connected(), its own snapshot taken in drain(). */
 
-/* transmit: a Stream whose writes collect in a buffer that loop() sends,
-   one notification per pass.  Only loop() touches it. */
+/* transmit: a Stream whose writes collect in a batch that loop() sends, one
+   notification per pass, addressed to the connection the batch was written
+   for.  If that peer disconnects first, the batch is dropped, so one
+   client's output never reaches the next.  Only loop() touches it. */
+static bool notifyTo(const uint8_t* d, int n, uint16_t handle)
+{
+    return gTx && gTx->notify(d, (size_t)n, handle);
+}
 class BleOut : public Stream {
 public:
-    size_t write(uint8_t c) override
-    {
-        if (!gLink.connected() || m_n >= (int)sizeof(m_buf)) return 0;   /* drop when away or full */
-        m_buf[m_n++] = c;
-        return 1;
-    }
+    size_t write(uint8_t c) override { return (size_t)m_tx.put(c); }   /* drops when away or full */
     using Print::write;
     int available() override { return 0; }      /* input arrives through gLink, not here */
     int read() override { return -1; }
     int peek() override { return -1; }
     void flush() override {}
 
-    void drip()                                  /* PORT: chunk size for your MTU */
-    {
-        if (m_n == 0 || !gLink.connected() || !gTx) return;
-        int k = m_n < 20 ? m_n : 20;
-        gTx->setValue(m_buf, k);
-        if (gTx->notify()) {
-            memmove(m_buf, m_buf + k, m_n - k);
-            m_n -= k;
-        }
-    }
-    void clear() { m_n = 0; }
+    void drip() { m_tx.drip(&notifyTo, 20); }    /* PORT: chunk size for your MTU */
+    void clear() { m_tx.clear(); }
 private:
-    uint8_t m_buf[1024];
-    int     m_n = 0;
+    BleTx<1024, BleLink<512, MuxLock> > m_tx{gLink};
 };
 static BleOut gBleOut;
 
 class ServerCallbacks : public NimBLEServerCallbacks {
-    void onConnect(NimBLEServer*, NimBLEConnInfo&) override { gLink.onConnect(); }
+    void onConnect(NimBLEServer*, NimBLEConnInfo& info) override { gLink.onConnect(info.getConnHandle()); }
     void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override
     {
         gLink.onDisconnect();                    /* state and data, ordered, under the lock */
@@ -154,7 +145,9 @@ static XELPRESULT cmd_stream(XelpCLI& c, int argc, const char** argv)
         c.echo(XELP_ECHO_OFF);                   /* the line protocol: no echo, no prompt */
         c.outputEnable(false);
         ctx->streaming = true;
-        c.err(ctx->name); c.err(": stream on\n");    /* diagnostics: USB, never the stream */
+        c.err(ctx->name); c.err(": stream on\r\n");  /* diagnostics: USB, never the stream.  The error
+                                                       stream keeps its own line endings (crlf() covers
+                                                       normal output), so write CR LF for the terminal */
         return XELP_S_OK;
     }
     if (XelpCLI::argIs(argv, argc, 1, "off")) {
@@ -182,9 +175,6 @@ static const XelpCLI::Cmd kCmds[] = {
 
 static XelpArduino usb, ble;
 
-static void bleSessionReset(void*) { gBleOut.clear(); gBleCtx.streaming = false; ble.outputEnable(true); ble.echo(XELP_ECHO_NORMAL); }
-static void bleInputLost(void*)    { ble.err("ble: input lost, partial line discarded\n"); }
-
 static void setupConsole(XelpArduino& c, Stream& s, Console& ctx)
 {
     c.begin(kAbout, s);                          /* begin() resets everything ... */
@@ -195,6 +185,16 @@ static void setupConsole(XelpArduino& c, Stream& s, Console& ctx)
     ctx.out = &s;
 }
 
+/* A new BLE peer gets a fresh console: no draft, history, echo or stream
+   state from the previous one.  (discardInput() alone would keep history.) */
+static void bleSessionReset(void*)
+{
+    gBleOut.clear();
+    gBleCtx.streaming = false;
+    setupConsole(ble, gBleOut, gBleCtx);
+}
+static void bleInputLost(void*)    { ble.err("ble: input lost, partial line discarded\r\n"); }
+
 void setup()
 {
     Serial.begin(115200);                        /* PORT: USB serial speed */
@@ -202,6 +202,7 @@ void setup()
     pinMode(LED_BUILTIN, OUTPUT);
 #endif
     setupConsole(usb, Serial, gUsbCtx);
+    usb.crlf(true);                              /* raw USB terminal needs CR LF */
     setupConsole(ble, gBleOut, gBleCtx);
 
     NimBLEDevice::init("xelp-ble");              /* PORT: advertised name */

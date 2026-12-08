@@ -883,9 +883,9 @@ t_full_new_release() {
     # The Docker cross-build and the size-table update, as stubs that change
     # only what the real ones change.
     printf '#!/bin/bash\nmkdir -p build && echo "target,key,cli,full" > build/sizes.csv\n' > tools/crossbuild.sh
-    printf '#!/bin/bash\nsed -i.bak "s/sizes: old/sizes: new/" README.md && rm -f README.md.bak\n' > tools/update_sizes.sh
     local v sha rc=0 today
     v=$(gcc tools/extract_version.c -Isrc -o "$SANDBOX/ev" && "$SANDBOX/ev" | sed -n 's/^version: "\(.*\)"/\1/p')
+    printf '#!/bin/bash\nsed -i.bak "s/sizes: old/sizes: new/" README.md && rm -f README.md.bak\nmkdir -p dev/sizes && echo "{\\"version\\": \\"%s\\"}" > dev/sizes/xelp-%s-sizes.json\n' "$v" "$v" > tools/update_sizes.sh
     today=$(date -u +%F)
     printf '{\n    "version": "0.3.5"\n}\n' > library.json
     printf 'version=0.3.5\n' > library.properties
@@ -913,6 +913,7 @@ t_full_new_release() {
     g show "$sha:library.properties" | grep -qxF "version=$v" || die_case "manifest not synced"
     g show "$sha:README.md" | grep -q "version-$v-blue" || die_case "badge not updated"
     g show "$sha:README.md" | grep -q "sizes: new" || die_case "size tables not updated"
+    g show "$sha:dev/sizes/xelp-$v-sizes.json" | grep -q "\"$v\"" || die_case "size snapshot not committed"
     grep -q "Tree .* of $sha is the tree of PR head" "$SANDBOX/full.out" || die_case "tested tree not confirmed"
     grep -q "release.yml run 9.* succeeded" "$SANDBOX/full.out" || die_case "release run not seen"
     grep -q "released: v$v on $sha" "$SANDBOX/full.out" || die_case "no final report"

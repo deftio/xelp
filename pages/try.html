@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try xelp in your browser — xelp</title>
+  <meta name="description" content="Try the real xelp embedded C CLI in your browser. Use line editing and history, control a simulated board, and view the C and C++ source.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/try.html">
+  <link rel="stylesheet" href="assets/main.css">
+  <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
+  <link rel="stylesheet" href="libs/bitwrench.css">
+  <link rel="stylesheet" href="demo/console.css">
+  <script defer src="libs/bitwrench.min.js"></script>
+  <script type="module" src="demo/console.js"></script>
+</head>
+<body>
+<!-- Generated from tools/templates/try-xelp.html by tools/build_pages.py.  Edit the source, then run make pages. -->
+
+<header>
+  <nav>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
+    <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
+    <a href="examples.html">Examples</a>
+    <a href="api-reference.html">API</a>
+    <a href="configuration.html">Configuration</a>
+    <a href="porting.html">Porting</a>
+    <a href="releases.html">Releases</a>
+    <a href="https://github.com/deftio/xelp">GitHub</a>
+  </nav>
+</header>
+
+<main>
+
+<h1>Try xelp in your browser</h1>
+<p>Run the real embedded C command interpreter against a simulated board.
+Type <code>help</code> to list the commands. Try editing a word with the arrow
+keys and Backspace, or press Up to recall your last command.</p>
+
+<div class="demo-console" id="live-demo">
+  <section class="demo-terminal bw-box-1" aria-label="Terminal">
+    <div class="demo-bar">
+      <strong>Console</strong>
+      <output id="console-mode" aria-label="Console mode">CLI</output>
+      <button type="button" id="reset-console" disabled>Reset</button>
+    </div>
+    <div class="demo-screen">
+      <div class="demo-viewport" id="terminal-screen">
+        <pre aria-label="Terminal output"><span id="screen-transcript"></span><span id="screen-before"></span><span id="screen-cursor"></span><span id="screen-after"></span></pre>
+      </div>
+      <textarea id="terminal-input" aria-label="Type bytes into xelp" aria-describedby="terminal-status" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
+    </div>
+    <p class="demo-status" id="terminal-status" role="status">Loading the WebAssembly console…</p>
+    <div class="demo-keys" id="terminal-keys" aria-label="Send keys to xelp"></div>
+  </section>
+
+  <section class="demo-board bw-box-1" aria-labelledby="board-title">
+    <h2 id="board-title">Simulated board</h2>
+    <div class="demo-led-row">
+      <span id="board-led" aria-hidden="true"></span>
+      <div><strong>RGB LED</strong><output id="led-status">Waiting for console</output></div>
+    </div>
+    <label for="adc-input">Analog input</label>
+    <output id="adc-value" for="adc-input">512</output>
+    <input type="range" id="adc-input" min="0" max="1023" value="512">
+    <div class="demo-keys" aria-label="Mode controls">
+      <button type="button" id="toggle-led-key" disabled>Toggle LED in KEY mode</button>
+      <button type="button" id="return-cli" disabled>Return to CLI</button>
+    </div>
+  </section>
+</div>
+<noscript><p>Enable JavaScript to run the console. The commands and source are available below.</p></noscript>
+
+<h2>Commands to try</h2>
+<ul>
+  <li><code>rgb 0x20 0x80 0xff</code> changes the LED color. Try decimal values from 0 to 255 too.</li>
+  <li><code>blink 250</code> toggles the LED every 250 ms. <code>blink 0</code> holds it steady.</li>
+  <li>Move the analog-input slider, then type <code>adc</code> to read its value.</li>
+  <li>Press <kbd>Esc</kbd> then <kbd>l</kbd> to switch to KEY mode and toggle the LED. Press <kbd>Ctrl</kbd>+<kbd>P</kbd> or use Return to CLI to resume line editing.</li>
+</ul>
+<p>The board owns its LED timing and analog input. xelp receives bytes and
+dispatches the application’s handlers. See the <a href="terminal.html">terminal guide</a>
+for the same editing and key behavior on serial, USB and BLE.</p>
+
+<h2 id="source">Source code</h2>
+<p>The C source is compiled into the WebAssembly console. The C++ version uses
+the portable <code>XelpCLI</code> wrapper. Both share the same
+<a href="demo/board.h" download>board interface</a>. xelp is available under
+the <a href="../LICENSE.txt">BSD 2-Clause license</a>.</p>
+<div class="demo-source-controls" hidden>
+  <div class="bw-tab-item-list" role="tablist" aria-label="Source language">
+    <button type="button" class="bw-tab bw-tab-item" role="tab" id="tab-c" aria-controls="source-c" aria-selected="true">C</button>
+    <button type="button" class="bw-tab bw-tab-item" role="tab" id="tab-cpp" aria-controls="source-cpp" aria-selected="false" tabindex="-1">C++</button>
+  </div>
+  <button type="button" id="copy-source">Copy source</button>
+  <span id="copy-status" role="status"></span>
+</div>
+<section id="source-c" aria-labelledby="source-c-title">
+  <h3 id="source-c-title">C</h3>
+  <p><a href="demo/console.c" download>Download console.c</a></p>
+  <pre tabindex="0"><code>/* SPDX-License-Identifier: BSD-2-Clause */
+#include "xelp.h"
+#include "board.h"
+
+static XELP console;
+static DemoBoard board;
+
+static XELPRESULT rgb(XELP *x, const char *line, int len)
+{
+    DemoBoard *device = (DemoBoard *)XELP_GET_APP_PTR(*x);
+    XELPNUM rgb[3];
+    const char *argv[4];
+    int argc, i;
+
+    if (XelpBuf2Argv(x, line, len, &amp;argc, argv, 4) != XELP_S_OK || argc != 4)
+        goto usage;
+    for (i = 0; i &lt; 3; i++) {
+        if (XelpArgvNum(argv, argc, i + 1, &amp;rgb[i]) != XELP_S_OK ||
+            rgb[i] &lt; 0 || rgb[i] &gt; 255)
+            goto usage;
+    }
+    for (i = 0; i &lt; 3; i++) device-&gt;rgb[i] = (int)rgb[i];
+    device-&gt;enabled = 1;
+    update_led(device);
+    XelpOut(x, "Color set\n", 0);
+    return XELP_S_OK;
+
+usage:
+    XelpOut(x, "Usage: rgb &lt;red&gt; &lt;green&gt; &lt;blue&gt; (0-255)\n", 0);
+    return XELP_E_ERR;
+}
+
+static XELPRESULT blink(XELP *x, const char *line, int len)
+{
+    DemoBoard *device = (DemoBoard *)XELP_GET_APP_PTR(*x);
+    XELPNUM interval;
+    const char *argv[2];
+    int argc;
+
+    if (XelpBuf2Argv(x, line, len, &amp;argc, argv, 2) != XELP_S_OK || argc != 2 ||
+        XelpArgvNum(argv, argc, 1, &amp;interval) != XELP_S_OK || interval &lt; 0 ||
+        (interval != 0 &amp;&amp; interval &lt; 250) || interval &gt; 5000) {
+        XelpOut(x, "Usage: blink &lt;0 or 250-5000 ms&gt;\n", 0);
+        return XELP_E_ERR;
+    }
+    device-&gt;interval_ms = (int)interval;
+    device-&gt;enabled = 1;
+    update_led(device);
+    XelpOut(x, interval ? "Blinking\n" : "Steady\n", 0);
+    return XELP_S_OK;
+}
+
+static XELPRESULT adc(XELP *x, const char *line, int len)
+{
+    const char *extra;
+    int extra_len;
+
+    if (XelpArgStr(line, len, 1, &amp;extra, &amp;extra_len) == XELP_S_OK) {
+        XelpOut(x, "Usage: adc\n", 0);
+        return XELP_E_ERR;
+    }
+    XelpOut(x, "ADC = ", 0);
+    XelpOutUNum(x, (XELPUNUM)board_adc(), XELP_NUM_DEC);
+    XelpPutc(x, '\n');
+    return XELP_S_OK;
+}
+
+static XELPRESULT toggle(XELP *x, XELPKEYCODE key)
+{
+    DemoBoard *device = (DemoBoard *)XELP_GET_APP_PTR(*x);
+    (void)key;
+    device-&gt;enabled = !device-&gt;enabled;
+    update_led(device);
+    return XELP_S_OK;
+}
+
+static void output(XELP *x, char c)
+{
+    (void)x;
+    board_putc((unsigned char)c);
+}
+
+static void mode_changed(XELP *x, int mode)
+{
+    (void)x;
+    board_mode(mode);
+}
+
+static const XELPCLIFuncMapEntry commands[] = {
+    { &amp;rgb, "rgb", "&lt;r&gt; &lt;g&gt; &lt;b&gt;  Set color (0-255, decimal or 0x hex)" },
+    { &amp;blink, "blink", "&lt;ms&gt;  Blink every 250-5000 ms, or 0 for steady" },
+    { &amp;adc, "adc", "Read the analog input slider" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static const XELPKeyFuncMapEntry keys[] = {
+    { &amp;toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+void demo_reset(void)
+{
+    reset_board(&amp;board);
+    XelpInit(&amp;console, "xelp browser demo");
+    XELP_SET_APP_PTR(console, &amp;board);
+    XELP_SET_FN_OUT(console, &amp;output);
+    XELP_SET_FN_EMCHG(console, &amp;mode_changed);
+    XELP_SET_FN_CLI(console, commands);
+    XELP_SET_FN_KEY(console, keys);
+    board_mode(XELP_MODE_CLI);
+    /* Empty Enter draws the configured prompt through the normal byte path. */
+    XelpParseKey(&amp;console, '\n');
+}
+
+void demo_input(int byte)
+{
+    XelpParseKey(&amp;console, (char)byte);
+}
+</code></pre>
+</section>
+<section id="source-cpp" aria-labelledby="source-cpp-title">
+  <h3 id="source-cpp-title">C++</h3>
+  <p><a href="demo/console.cpp" download>Download console.cpp</a></p>
+  <pre tabindex="0"><code>/* SPDX-License-Identifier: BSD-2-Clause */
+#include "XelpCLI.h"
+#include "board.h"
+
+static XelpCLI console;
+static DemoBoard board;
+
+static XELPRESULT rgb(XelpCLI&amp; cli, int argc, const char** argv)
+{
+    auto&amp; device = *static_cast&lt;DemoBoard*&gt;(cli.appPtr());
+    XELPNUM rgb[3];
+
+    if (argc != 4) goto usage;
+    for (int i = 0; i &lt; 3; i++) {
+        if (XelpCLI::argNum(argv, argc, i + 1, &amp;rgb[i]) != XELP_S_OK ||
+            rgb[i] &lt; 0 || rgb[i] &gt; 255)
+            goto usage;
+    }
+    for (int i = 0; i &lt; 3; i++) device.rgb[i] = static_cast&lt;int&gt;(rgb[i]);
+    device.enabled = 1;
+    update_led(&amp;device);
+    cli.println("Color set");
+    return XELP_S_OK;
+
+usage:
+    cli.println("Usage: rgb &lt;red&gt; &lt;green&gt; &lt;blue&gt; (0-255)");
+    return XELP_E_ERR;
+}
+
+static XELPRESULT blink(XelpCLI&amp; cli, int argc, const char** argv)
+{
+    auto&amp; device = *static_cast&lt;DemoBoard*&gt;(cli.appPtr());
+    XELPNUM interval;
+
+    if (argc != 2 || XelpCLI::argNum(argv, argc, 1, &amp;interval) != XELP_S_OK ||
+        interval &lt; 0 || (interval != 0 &amp;&amp; interval &lt; 250) || interval &gt; 5000) {
+        cli.println("Usage: blink &lt;0 or 250-5000 ms&gt;");
+        return XELP_E_ERR;
+    }
+    device.interval_ms = static_cast&lt;int&gt;(interval);
+    device.enabled = 1;
+    update_led(&amp;device);
+    cli.println(interval ? "Blinking" : "Steady");
+    return XELP_S_OK;
+}
+
+static XELPRESULT adc(XelpCLI&amp; cli, int argc, const char**)
+{
+    if (argc != 1) {
+        cli.println("Usage: adc");
+        return XELP_E_ERR;
+    }
+    cli.print("ADC = ");
+    cli.println(static_cast&lt;unsigned int&gt;(board_adc()));
+    return XELP_S_OK;
+}
+
+static XELPRESULT toggle(XELP* x, XELPKEYCODE)
+{
+    auto&amp; device = *static_cast&lt;DemoBoard*&gt;(XelpCLI::from(x).appPtr());
+    device.enabled = !device.enabled;
+    update_led(&amp;device);
+    return XELP_S_OK;
+}
+
+static void output(XELP*, char c)
+{
+    board_putc(static_cast&lt;unsigned char&gt;(c));
+}
+
+static void mode_changed(XELP*, int mode)
+{
+    board_mode(mode);
+}
+
+static const XelpCLI::Cmd commands[] = {
+    { &amp;XelpCLI::cmd&lt;&amp;rgb&gt;, "rgb", "&lt;r&gt; &lt;g&gt; &lt;b&gt;  Set color (0-255, decimal or 0x hex)" },
+    { &amp;XelpCLI::cmd&lt;&amp;blink&gt;, "blink", "&lt;ms&gt;  Blink every 250-5000 ms, or 0 for steady" },
+    { &amp;XelpCLI::cmd&lt;&amp;adc&gt;, "adc", "Read the analog input slider" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+static const XelpCLI::Key keys[] = {
+    { &amp;toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)" },
+    XELP_FUNC_ENTRY_LAST
+};
+
+void demo_reset(void)
+{
+    reset_board(&amp;board);
+    console.init("xelp browser demo", &amp;output);
+    console.setAppPtr(&amp;board);
+    console.setModeChangeHandler(&amp;mode_changed);
+    console.commands(commands);
+    console.keys(keys);
+    board_mode(XELP_MODE_CLI);
+    console.parseKey('\n');
+}
+
+void demo_input(int byte)
+{
+    console.parseKey(static_cast&lt;char&gt;(byte));
+}
+</code></pre>
+</section>
+
+
+</main>
+
+<footer>
+  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a> &middot;
+  source: <a href="https://github.com/deftio/xelp/blob/master/tools/templates/try-xelp.html">tools/templates/try-xelp.html</a></p>
+</footer>
+
+</body>
+</html>

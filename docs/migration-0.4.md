@@ -1,6 +1,6 @@
 # Migrating to xelp 0.4.0
 
-xelp 0.4.0 changes the platform callbacks, the number APIs and the C++ wrapper. Almost every change makes the compiler point at the line to fix, so the work is mechanical. This guide covers C first, then C++ and Arduino.
+xelp 0.4.0 changes the platform callbacks, the number APIs and the C++ wrapper. (0.4.2 keeps that API and specifies terminal behaviour in the [terminal guide](terminal.md).) Almost every change makes the compiler point at the line to fix, so the work is mechanical. This guide covers C first, then C++ and Arduino.
 
 **Arduino Library Manager users:** the Library Manager never indexed 0.3.1 to 0.3.5 (the releases contained symlinks, which it rejects), so it goes from 0.3.0 straight to 0.4.0. The section [Coming from 0.3.0](#coming-from-030) at the end lists what changed in between.
 

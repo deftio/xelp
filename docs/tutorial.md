@@ -4,6 +4,10 @@ A step-by-step introduction to xelp. By the end you will have a working
 CLI with custom commands, KEY mode shortcuts, scripting, token parsing,
 and several consoles sharing one command table, in C and in C++.
 
+To get a console running on your board first, see
+[Quick start by platform](quickstart.md). For what each key does at the
+prompt, see the [terminal guide](terminal.md).
+
 ## Prerequisites
 
 You need a compiler and the library sources.
@@ -506,7 +510,7 @@ XelpOutUNum(ths, 255, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 6);  /* 0x00
 
 ## 11. THR (pass-through) mode
 
-THR mode redirects all keystrokes to another peripheral -- useful for
+THR mode forwards typed keys to another peripheral -- useful for
 interacting with a modem or a second MCU through the same terminal:
 
 ```c
@@ -518,27 +522,20 @@ void modem_send(XELP *ths, char c) {
 XELP_SET_FN_THR(cli, &modem_send);
 ```
 
-When the user presses CTRL-T, all subsequent keystrokes go to
-`modem_send()` instead of the xelp parser. Press CTRL-P to return to
-CLI mode.
+When the user presses CTRL-T, each following key goes to `modem_send()`
+instead of the command line, one byte at a time, including CR, LF, Tab and
+Backspace. xelp still decodes the input first: CTRL-P returns to CLI and
+is not forwarded, and multi-byte keys such as arrows are consumed, not
+forwarded. To send arbitrary binary data, use your own route to the
+peripheral. See [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
 ## 12. Line editing
 
-When `XELP_ENABLE_LINE_EDIT` is defined (it is by default), the CLI
-prompt supports cursor movement and mid-line editing:
-
-- **Left/Right arrow** -- move cursor within the line
-- **Home/End** -- jump to beginning/end of line
-- **Delete** -- delete character at cursor
-- **Insert** -- insert characters at cursor position (shift model)
-
-Multi-byte key sequences (arrow keys, Home/End, Delete) are automatically
-recognized by xelp's key accumulator. No terminal configuration needed
-beyond standard VT100/ANSI support.
-
-Without `XELP_ENABLE_LINE_EDIT`, CLI uses append-only input with
-backspace via the `mpfBksp` callback. Both BS (0x08) and DEL (0x7F), which
-most terminals send for the Backspace key, erase the last character.
+In the default editor, move Left or Right and type to insert at the cursor.
+Home and End move to the line's edges. Backspace erases before the cursor
+and Delete erases at the cursor. Ctrl+U clears the line. The
+[terminal guide](terminal.md#cli-typing-and-editing-a-line) shows an editing
+session and the corresponding append-only behavior.
 
 ## 12a. Command history
 

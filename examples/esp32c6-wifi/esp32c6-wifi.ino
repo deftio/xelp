@@ -77,12 +77,14 @@ static BleLink<512, MuxLock> gLink;   /* also holds the connection state, under 
 
 static void serialOut(XELP*, char c) { Serial.write(c); }
 
+/* Send only to the connection loop() last saw: if that peer has gone, even
+   if another has connected since, the byte is dropped, never sent to it. */
 static void bleOut(XELP*, char c)
 {
-    if (!gLink.connected() || !pTxChar) return;
+    uint16_t handle;
+    if (!pTxChar || !gLink.live(gLink.session(), &handle)) return;
     uint8_t byte = (uint8_t)c;
-    pTxChar->setValue(&byte, 1);
-    pTxChar->notify();
+    pTxChar->notify(&byte, 1, handle);
 }
 
 /* ------------------------------------------------------------------ */
@@ -266,8 +268,8 @@ XELPCLIFuncMapEntry commands[] = {
 
 class ServerCallbacks : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer *s, NimBLEConnInfo &connInfo) override {
-        (void)s; (void)connInfo;
-        gLink.onConnect();
+        (void)s;
+        gLink.onConnect(connInfo.getConnHandle());
         Serial.println("[BLE] client connected");
     }
     void onDisconnect(NimBLEServer *s, NimBLEConnInfo &connInfo, int reason) override {
@@ -322,6 +324,14 @@ static void bleSetup(void)
 /* Setup                                                               */
 /* ------------------------------------------------------------------ */
 
+/* The BLE console, set up at boot and again for each new peer, so a peer
+   never sees the previous one's draft or history. */
+static void bleConsoleInit(void*)
+{
+    cliBle.init("XIAO ESP32-C6 xelp (BLE)\n", &bleOut);
+    cliBle.commands(commands);
+}
+
 void setup()
 {
     Serial.begin(115200);
@@ -338,8 +348,7 @@ void setup()
     cliSerial.commands(commands);
 
     /* BLE CLI */
-    cliBle.init("XIAO ESP32-C6 xelp (BLE)\n", &bleOut);
-    cliBle.commands(commands);
+    bleConsoleInit(nullptr);
 
     /* Start BLE */
     bleSetup();
@@ -361,5 +370,6 @@ void loop()
 {
     while (Serial.available() > 0)
         cliSerial.parseKey((char)Serial.read());
-    gLink.drain(cliBle);               /* BLE input, handed over by the NimBLE task */
+    gLink.drain(cliBle, &bleConsoleInit);   /* BLE input, handed over by the NimBLE task;
+                                               a new peer gets a fresh console */
 }

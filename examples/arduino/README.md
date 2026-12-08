@@ -50,5 +50,5 @@ arduino-cli monitor -p /dev/ttyACM0 -c baudrate=115200
 - Manual `Serial.available()` / `XelpParseKey()` loop
 - Token parsing with `XelpTokN()` and `XelpNumToks()`
 
-For the C++ wrapper approach, see [arduino-cpp](../arduino-cpp/).
-For the Easy API with lambdas, see [pico-cli-arduino](../pico-cli-arduino/).
+For the C++ wrapper (`XelpArduino`) on Arduino, see
+[cpp/arduino-serial](../cpp/arduino-serial/).

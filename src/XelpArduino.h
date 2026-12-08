@@ -1,4 +1,6 @@
 /*
+ * SPDX-License-Identifier: BSD-2-Clause
+ *
  * XelpArduino.h -- xelp for Arduino: a console bound to a Stream, with full
  * Arduino Print (floats, String, Printable, printf where the core has it).
  *
@@ -36,7 +38,7 @@
  * that call, like raw() pointers: don't keep it beyond the adapter's life.
  * Platform printing may allocate (String, printf), so keep it out of ISRs.
  *
- * Copyright (C) 2011-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
+ * Copyright (C) 2005-2026  M. A. Chatterjee <deftio [at] deftio [dot] com>
  * BSD-2-Clause -- see xelp.h for full license text.
  */
 
@@ -54,19 +56,21 @@ public:
 
     /* ---- Life cycle ------------------------------------------------------- */
 
-    XelpArduino() : m_stream(nullptr), m_err(nullptr), m_unknown(nullptr) { m_cli._bindAdapter(this); }
+    XelpArduino() : m_stream(nullptr), m_err(nullptr), m_unknown(nullptr), m_crlf(false), m_prevCR(false)
+    {
+        m_cli._bindAdapter(this);
+    }
 
     /** Initialize (or fully reset) the console and bind it to a Stream for
         input (poll) and output.  Attach setAppPtr() after this call. */
     void begin(const char* about, Stream& s)
     {
         m_cli.init(about, &_out);
-#ifdef XELP_ENABLE_CLI
-        m_cli.setBackspace(&_bksp);
-#endif
         m_stream = &s;
         m_err = nullptr;
         m_unknown = nullptr;
+        m_crlf = false;
+        m_prevCR = false;
         m_cli._bindAdapter(this);
     }
 
@@ -86,7 +90,8 @@ public:
         and the application pointer still refer to the original objects until
         you rebind them. */
     XelpArduino(const XelpArduino& o)
-        : Print(o), m_cli(o.m_cli), m_stream(o.m_stream), m_err(o.m_err), m_unknown(o.m_unknown)
+        : Print(o), m_cli(o.m_cli), m_stream(o.m_stream), m_err(o.m_err), m_unknown(o.m_unknown),
+          m_crlf(o.m_crlf), m_prevCR(false)
     {
         m_cli._bindAdapter(this);
     }
@@ -97,6 +102,8 @@ public:
             m_stream = o.m_stream;
             m_err = o.m_err;
             m_unknown = o.m_unknown;
+            m_crlf = o.m_crlf;
+            m_prevCR = false;
             m_cli._bindAdapter(this);
         }
         return *this;
@@ -118,6 +125,14 @@ public:
         path, so mute applies and output goes to this console's Stream. */
     size_t write(uint8_t c) override { XelpPutc(m_cli.raw(), (char)c); return 1; }
     using Print::write;
+
+    /** Add a CR before bare LF on the normal output stream. begin() resets this. */
+    void crlf(bool enabled)
+    {
+        if (m_crlf != enabled) m_prevCR = false;
+        m_crlf = enabled;
+    }
+    bool crlfEnabled() const { return m_crlf; }
 
     /* ---- Tables and handlers ----------------------------------------------- */
 
@@ -239,11 +254,18 @@ private:
     Stream*    m_stream;
     Stream*    m_err;
     UnknownFn  m_unknown;
+    bool       m_crlf;
+    bool       m_prevCR;
 
     static void _out(XELP* x, char c)
     {
         XelpArduino* a = from(x);
-        if (a && a->m_stream) a->m_stream->write((uint8_t)c);
+        if (!a || !a->m_stream) return;
+        if (a->m_crlf && c == '\n' && !a->m_prevCR) {
+            if (!a->m_stream->write('\r')) return;
+            a->m_prevCR = true;
+        }
+        if (a->m_stream->write((uint8_t)c)) a->m_prevCR = c == '\r';
     }
     static void _errOut(XELP* x, char c)
     {
@@ -251,11 +273,6 @@ private:
         if (a && a->m_err) a->m_err->write((uint8_t)c);
     }
 #ifdef XELP_ENABLE_CLI
-    static void _bksp(XELP* x)
-    {
-        XelpArduino* a = from(x);
-        if (a && a->m_stream) { a->m_stream->write('\b'); a->m_stream->write(' '); a->m_stream->write('\b'); }
-    }
     static XELPRESULT _unknownThunk(XELP* x, const char* line, int len)
     {
         XelpArduino* a = from(x);

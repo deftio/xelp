@@ -20,6 +20,18 @@ LOG_FILE=/xelp/build/crossbuild.log
 
 SEP="============================================================"
 
+# Per-instance RAM is sizeof(XELP) in each configuration, found by a
+# compile-time binary search (a negative array size fails to compile), so it
+# works with every compiler here, whatever its object format (the size test
+# avoids ?:, which cc65 does not accept as a constant).  Static RAM is
+# .data + .bss of xelp.o in the FULL configuration, where `size` can read it.
+PROBE_SRC=/tmp/xelp_sizeof_probe.c
+cat > "$PROBE_SRC" << 'EOF'
+#include "xelp.h"
+typedef char xelp_sizeof_probe[1 - 2 * ((int)sizeof(XELP) > XELP_PROBE_N)];
+int xelp_sizeof_probe_anchor;
+EOF
+
 # Accumulate summary rows: "group|target|key_size|cli_size|full_size"
 SUMMARY=""
 
@@ -149,6 +161,36 @@ get_text_size() {
     echo "$sz"
 }
 
+# --- Helper: sizeof(XELP) for one compiler and config --------------------
+# Usage: get_instance_ram <cc_cmd with $SRC>.  Prints bytes or "unavail".
+probe_ok() {
+    rm -f "$OBJ" xelp_sizeof_probe.rel xelp_sizeof_probe.o 2>/dev/null
+    eval "$1 -DXELP_PROBE_N=$2" >/dev/null 2>&1 || return 1
+    [ -f "$OBJ" ] || [ -f xelp_sizeof_probe.rel ] || [ -f xelp_sizeof_probe.o ]
+}
+
+get_instance_ram() {
+    local cmd="${1//$SRC/$PROBE_SRC}"
+    local lo=1 hi=16384 mid
+    probe_ok "$cmd" "$hi" || { echo "unavail"; return; }
+    while [ "$lo" -lt "$hi" ]; do
+        mid=$(( (lo + hi) / 2 ))
+        if probe_ok "$cmd" "$mid"; then hi=$mid; else lo=$((mid + 1)); fi
+    done
+    rm -f "$OBJ" xelp_sizeof_probe.* 2>/dev/null
+    echo "$lo"
+}
+
+# .data + .bss of xelp.o (GNU size targets only; "unavail" elsewhere)
+get_static_ram() {
+    rm -f "$OBJ" 2>/dev/null
+    eval "$1" >/dev/null 2>&1 || true
+    local out
+    out=$(size "$OBJ" 2>/dev/null | awk 'NR==2 { print $2 + $3 }')
+    rm -f "$OBJ" 2>/dev/null
+    echo "${out:-unavail}"
+}
+
 # --- Helper: build one target in all three configs -------------------------
 # Prints a row, accumulates summary data, and appends a CSV row.
 #
@@ -178,12 +220,35 @@ build_target() {
     echo "  CONFIG: FULL" >> "$LOG_FILE"
     full_sz=$(get_text_size "$cc_base -DXELP_CONFIG_OVERRIDE -I $CFG_DIR/full")
 
-    echo "  RESULT: KEY=$key_sz CLI=$cli_sz FULL=$full_sz" >> "$LOG_FILE"
+    local key_ram cli_ram full_ram static_ram
+    key_ram=$(get_instance_ram  "$cc_base -DXELP_CONFIG_OVERRIDE -I $CFG_DIR/key")
+    cli_ram=$(get_instance_ram  "$cc_base -DXELP_CONFIG_OVERRIDE -I $CFG_DIR/cli")
+    full_ram=$(get_instance_ram "$cc_base -DXELP_CONFIG_OVERRIDE -I $CFG_DIR/full")
+    static_ram=$(get_static_ram "$cc_base -DXELP_CONFIG_OVERRIDE -I $CFG_DIR/full")
 
-    printf "  %-34s %8s  %8s  %8s\n" "$label" "$key_sz" "$cli_sz" "$full_sz"
+    echo "  RESULT: KEY=$key_sz CLI=$cli_sz FULL=$full_sz RAM=$key_ram/$cli_ram/$full_ram static=$static_ram" >> "$LOG_FILE"
+
+    printf "  %-34s %8s  %8s  %8s   %6s %6s %6s\n" "$label" "$key_sz" "$cli_sz" "$full_sz" "$key_ram" "$cli_ram" "$full_ram"
     SUMMARY="${SUMMARY}${group}|${label}|${key_sz}|${cli_sz}|${full_sz}\n"
-    CSV_ROWS="${CSV_ROWS}${cpu},${width},${compiler},${key_sz},${cli_sz},${full_sz}\n"
+    CSV_ROWS="${CSV_ROWS}${cpu},${width},${compiler},${key_sz},${cli_sz},${full_sz},${key_ram},${cli_ram},${full_ram},${static_ram}\n"
 }
+
+# --- Buffer settings behind the RAM figures (host compiler, FULL config), and
+# the version of the source measured (which XELP_SRC_DIR may point elsewhere) ---
+CFG_PROBE=/tmp/xelp_cfg_probe.c
+cat > "$CFG_PROBE" << 'EOF'
+#include <stdio.h>
+#include "xelp.h"
+int main(void) {
+    printf("cmdbufsz=%d,hist_depth=%d,argvbufsz=%d,regs=%d,xelp_version=%lu\n",
+           (int)XELP_CMDBUFSZ, (int)XELP_HIST_DEPTH, (int)XELP_ARGVBUFSZ, (int)XELP_REGS_SZ,
+           (unsigned long)XELP_VERSION);
+    return 0;
+}
+EOF
+# shellcheck disable=SC2086  # $INCLUDE is a list of -I flags
+gcc $INCLUDE -DXELP_CONFIG_OVERRIDE -I "$CFG_DIR/full" "$CFG_PROBE" -o /tmp/xelp_cfg_probe \
+    && /tmp/xelp_cfg_probe > "$(dirname "$CSV_FILE")/sizes-config.txt"
 
 # --- Report header ---------------------------------------------------------
 
@@ -196,7 +261,8 @@ echo "  KEY  = XELP_ENABLE_KEY only (minimal single-key dispatch)"
 echo "  CLI  = KEY + CLI + LINE_EDIT + HELP (typical interactive)"
 echo "  FULL = CLI + THR (all features)"
 echo ""
-echo "All sizes are .text section bytes (GCC targets use -Os)."
+echo "Code sizes are .text section bytes (GCC targets use -Os)."
+echo "RAM columns are sizeof(XELP), the bytes of one console instance."
 
 # --- Column header (reused for each group) ---------------------------------
 
@@ -205,8 +271,8 @@ print_header() {
     echo "$SEP"
     echo "$1"
     echo "$SEP"
-    printf "  %-34s %8s  %8s  %8s\n" "Target" "KEY" "CLI" "FULL"
-    printf "  %-34s %8s  %8s  %8s\n" "----------------------------------" "--------" "--------" "--------"
+    printf "  %-34s %8s  %8s  %8s   %6s %6s %6s\n" "Target" "KEY" "CLI" "FULL" "RAM-K" "RAM-C" "RAM-F"
+    printf "  %-34s %8s  %8s  %8s   %6s %6s %6s\n" "----------------------------------" "--------" "--------" "--------" "------" "------" "------"
 }
 
 # --- 8-bit targets ---------------------------------------------------------
@@ -337,7 +403,7 @@ done
 echo ""
 echo "Writing CSV to $CSV_FILE ..."
 {
-    echo "cpu,width,compiler,key,cli,full"
+    echo "cpu,width,compiler,key,cli,full,key_ram,cli_ram,full_ram,static_ram"
     echo -e "$CSV_ROWS" | sed '/^$/d'
 } > "$CSV_FILE"
 echo "CSV written: $(wc -l < "$CSV_FILE") rows (including header)."

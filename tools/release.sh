@@ -59,6 +59,8 @@ ARDUINO_URL="https://downloads.arduino.cc/libraries/library_index.json.gz"
 
 # Generated files eligible for automatic conflict resolution. Release dates
 # are also committed by the tool, but conflicts in their files need review.
+# The size step also writes this release's snapshot, dev/sizes/xelp-X.Y.Z-sizes.json
+# (size_snapshot below); any other change in dev/sizes/ is the developer's.
 PIPELINE_FILES="README.md pages/index.html library.json library.properties idf_component.yml"
 RELEASE_METADATA_FILES=(CHANGELOG.md pages/releases.html)
 RELEASE_METADATA_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release_metadata.py"
@@ -623,6 +625,9 @@ require_docker() {
 }
 
 
+# The size snapshot this release's size step writes (tools/update_sizes.sh).
+size_snapshot() { echo "dev/sizes/xelp-$VER_STRING-sizes.json"; }
+
 # Size tables come from the Docker cross-build, so they cannot be made in
 # CI and committed back; they are the one build step the release runs here.
 do_sizes() {
@@ -631,7 +636,8 @@ do_sizes() {
     run_cmd bash tools/crossbuild.sh || fail "Docker cross-build failed."
     [ -f build/sizes.csv ] || fail "Cross-build did not produce build/sizes.csv."
     run_cmd bash tools/update_sizes.sh || fail "update_sizes.sh failed."
-    pass "Size tables updated from build/sizes.csv."
+    [ -f "$(size_snapshot)" ] || fail "update_sizes.sh did not write $(size_snapshot)."
+    pass "Size tables and $(size_snapshot) updated from build/sizes.csv."
 }
 
 # -----------------------------------------------------------------------
@@ -649,7 +655,8 @@ approve_release() {
     echo "    - GitHub Release, PlatformIO and ESP-IDF (release.yml);"
     echo "      the Arduino Library Manager indexes the tag within about an hour"
     echo "  Hardware checks (CI cannot run these): README transcripts; ESP32-S3"
-    echo "  USB + BLE; ESP-IDF example; Arduino serial on AVR and RP2040; Pico SDK."
+    echo "  USB + BLE (make hw-esp32s3); ESP-IDF example; Arduino serial on AVR and"
+    echo "  RP2040; Pico SDK."
     local answer="" hw
     if [ "$AUTO_YES" = yes ]; then
         answer=w
@@ -698,8 +705,10 @@ plan_release_metadata() {
 do_commit_pipeline_changes() {
     step_header "Commit pipeline-generated changes"
 
-    local release_date="${1:-}" status
-    status=$(git status --porcelain)
+    local release_date="${1:-}" status generated
+    # -uall lists a new snapshot by its path, not as an untracked dev/ directory.
+    status=$(git status --porcelain -uall)
+    generated="$PIPELINE_FILES $(size_snapshot)"
     if [ -z "$status" ] && [ -z "$release_date" ]; then
         pass "Working tree is clean -- nothing to commit."
         return 0
@@ -709,7 +718,7 @@ do_commit_pipeline_changes() {
     while IFS= read -r line && [ -n "$line" ]; do
         file="${line:3}"
         found=false
-        for known in $PIPELINE_FILES; do
+        for known in $generated; do
             if [ "$file" = "$known" ]; then found=true; break; fi
         done
         if $found; then
@@ -724,7 +733,7 @@ do_commit_pipeline_changes() {
         echo "  Unexpected uncommitted files:"
         for f in $unexpected; do echo "    $f"; done
         fail "Commit or stash these files before running the release pipeline.
-  Only pipeline-generated files ($PIPELINE_FILES) are auto-committed."
+  Only pipeline-generated files ($generated) are auto-committed."
     fi
 
     if [ -n "$to_commit" ]; then

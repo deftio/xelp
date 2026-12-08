@@ -27,7 +27,7 @@ Type a few commands; the session looks like this (`make validate` checks the sam
 
 ```
 xelp>info
-xelp 0.4.0
+xelp 0.4.2
 xelp>led 0 on
 led 0 on
 xelp>num 0x7f
@@ -38,11 +38,11 @@ xelp>help
 xelp example -- type help
 
 CLI functions
-info	library version
-led	led <n> on|off
-num	num <n> -- decimal and hex
-echo	echo <args...>
-help	list commands
+info  library version
+led   led <n> on|off
+num   num <n> -- decimal and hex
+echo  echo <args...>
+help  list commands
 xelp>
 ```
 

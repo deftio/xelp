@@ -9,10 +9,28 @@ paying 3 KB for a CLI you don't need isn't an option.
 This guide explains the feature system, shows three ready-made profiles,
 and documents every configuration knob.
 
+## The default build
+
+With no configuration, you get the Full profile: every feature on, about
+5 KB of code on ARM Thumb (8.6 KB on AVR) and 564 bytes of RAM per
+console on a 32-bit target. That is the right start on most 32-bit parts,
+and it is what the examples and the C++ wrapper expect. When code size
+matters, the usual trimmed build is the CLI profile below: about 3.7 KB
+on ARM Thumb, with line editing, help and KEY mode, but no history, argv
+or number output.
+
+On 8-bit parts RAM is usually the tighter limit. One Full console on AVR
+needs 507 bytes, a quarter of an ATmega328P's 2 KB, and most of it is the
+history lines and the argv scratch buffer. The CLI profile drops both and
+needs 113 bytes.
+
 ## Three Profiles
 
 Most projects fit one of three profiles. Pick the one closest to your needs
-and adjust from there.
+and adjust from there. `xelpcfg.h` turns every feature on, so each profile
+is an `xelp_ovr.h` that `#undef`s what it leaves out, built with
+`-DXELP_CONFIG_OVERRIDE` (see [Configuration](configuration.md#config-override)).
+These are the configurations behind the KEY, CLI and FULL size columns.
 
 ### KEY only (~1 KB)
 
@@ -24,44 +42,45 @@ ENTER, no prompt, no line buffer. Good for:
 - Minimal footprint on tiny targets (ATtiny85, 8051)
 
 ```c
-/* xelpcfg.h */
-#define XELP_ENABLE_KEY   1
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_CLI      /* also turns off line editing, history and argv */
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_HELP
+#undef XELP_ENABLE_NUMOUT
 ```
 
-Representative size: **~420 bytes** on ARM Thumb, **~810 bytes** on AVR.
+Representative size: **~520 bytes** on ARM Thumb, **~1000 bytes** on AVR.
 
-### CLI (~3-5.5 KB)
+### CLI (~3.7-6.3 KB)
 
 Line-buffered command prompt with line editing, cursor movement, multi-byte
 ANSI key recognition, command dispatch, tokenizer, scripting, and help.
 This is the typical interactive configuration.
 
 ```c
-/* xelpcfg.h */
-#define XELP_ENABLE_CLI        1
-#define XELP_ENABLE_LINE_EDIT  1
-#define XELP_ENABLE_KEY        1
-#define XELP_ENABLE_HELP       1
+/* xelp_ovr.h, built with -DXELP_CONFIG_OVERRIDE */
+#undef XELP_ENABLE_HISTORY
+#undef XELP_ENABLE_THR
+#undef XELP_ENABLE_ARGV
+#undef XELP_ENABLE_NUMOUT
 ```
 
-Representative size: **~3050 bytes** on ARM Thumb, **~5450 bytes** on AVR.
+Representative size: **~3700 bytes** on ARM Thumb, **~6300 bytes** on AVR.
 
-### Full (~3-8 KB)
+The C++ wrapper's `cmd<&fn>` handlers need argv, so a C++ build on this
+profile keeps `XELP_ENABLE_ARGV` (about 530-700 bytes more).
 
-Everything in CLI plus THR (pass-through) mode, which forwards all
-keystrokes to another peripheral -- a modem, radio module, or debug port.
-Adds ~50-125 bytes over CLI.
+### Full (~5-8.6 KB)
 
-```c
-/* xelpcfg.h */
-#define XELP_ENABLE_FULL  1
-```
+Every feature: the default `xelpcfg.h`, with no override. It adds
+history, argv parsing, number output and THR (pass-through) mode, which
+forwards decoded single-byte keys to another peripheral -- a modem, radio
+module, or debug port. Multi-byte keys such as arrows are not forwarded;
+see [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
-Or equivalently, add `XELP_ENABLE_THR` to the CLI profile.
-
-Representative size: **~3100 bytes** on ARM Thumb, **~5550 bytes** on AVR.
-With every option on (argv, number output and history, the published
-FULL column) it is **~4400 bytes** on ARM Thumb and **~7700 bytes** on AVR.
+Representative size: **~5100 bytes** on ARM Thumb and **~8600 bytes** on
+AVR (the published FULL column). THR alone adds ~50-125 bytes to the CLI
+profile (**~3750 bytes** on ARM Thumb, **~6350 bytes** on AVR).
 
 Every flag is independent -- mix and match. For example, you can enable CLI
 without KEY, or KEY without HELP.
@@ -74,19 +93,15 @@ without KEY, or KEY without HELP.
 | `XELP_ENABLE_CLI` | Command line prompt, backspace, command dispatch, scripting, tokenizer | -- | Core (~2 KB) |
 | `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete, multi-byte ANSI key recognition | `XELP_ENABLE_CLI` | ~800-1000 bytes |
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall of previous commands) | `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT` | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | -- | ~530-700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_THR` | Pass-through mode -- redirect all keys to another peripheral | -- | ~50-125 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | `XELP_ENABLE_CLI` | ~530-700 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_THR` | Pass-through mode -- forward decoded single-byte keys to another peripheral (TIO-18) | -- | ~50-125 bytes |
 | `XELP_ENABLE_HELP` | `XelpHelp()` and the built-in `help` command listing all registered commands | -- | ~180-350 bytes |
-| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing is always included. | -- | small; division-free |
+| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing comes with CLI. | -- | small; division-free |
 | `XELP_ENABLE_FULL` | Shorthand: enables KEY, CLI, THR, and HELP | -- | All combined |
 
-`XELP_ENABLE_FULL` does *not* enable `XELP_ENABLE_LINE_EDIT`. To get line
-editing with FULL, define both:
-
-```c
-#define XELP_ENABLE_FULL       1
-#define XELP_ENABLE_LINE_EDIT  1
-```
+`XELP_ENABLE_FULL` forces only those four on. It does not turn line
+editing, history, argv or number output back on if the override removed
+them; the default `xelpcfg.h` already has all of them.
 
 ## Key Mappings
 
@@ -97,12 +112,19 @@ These define which key presses switch between modes:
 | `XELPKEY_CLI` | CTRL-P (0x10) | Enter CLI mode |
 | `XELPKEY_KEY` | ESC (0x1B) | Enter KEY mode |
 | `XELPKEY_THR` | CTRL-T (0x14) | Enter THR mode |
+| `XELPKEY_KILL` | CTRL-U (0x15) | Clear the pending CLI line |
 
-Override in `xelpcfg.h`:
+Override in `xelp_ovr.h`. Use control bytes, so every printable character
+stays available to the editor:
 
 ```c
-#define XELPKEY_CLI  ('c')   /* now 'c' switches to CLI mode */
+#undef  XELPKEY_CLI
+#define XELPKEY_CLI  (0x03)   /* Ctrl+C switches to CLI mode */
+#undef  XELPKEY_KILL          /* no clear-line key */
 ```
+
+See [the terminal contract](terminal.md#modes-cli-key-and-thr) for how
+switch keys behave.
 
 ## Escape Characters
 
@@ -178,6 +200,7 @@ XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");
 | `XELP_HELP_CMD` | `"help"` | Command word xelp answers itself with `XelpHelp()` when no table entry has that name. `#undef` to turn the built-in off. |
 | `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
 | `XELP_HELP_MAXSTR` | 0 | Bytes read from each help string; 0 means no limit |
+| `XELP_HELP_PAD` | 16 | Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab |
 
 ## Error Channel
 

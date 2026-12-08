@@ -16,11 +16,11 @@ Each flag compiles a feature in when it is defined. `#undef` it in
 | `XELP_ENABLE_CLI` | Command line mode with prompt, backspace, and command dispatch | Required for CLI and scripting |
 | `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~800--1000 bytes |
 | `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~200--500 bytes |
-| `XELP_ENABLE_THR` | Pass-through mode (redirect keys to another peripheral) | ~50--125 bytes |
+| `XELP_ENABLE_THR` | Pass-through mode: forward decoded single-byte keys to another peripheral ([TIO-18](terminal.md#modes-cli-key-and-thr)) | ~50--125 bytes |
 | `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~180--350 bytes |
 | `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing is always compiled in. | small (division-free) |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. Requires `XELP_ENABLE_CLI` (turned off without it). | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing (`XelpStrToNum` and the argument helpers) comes with CLI. | small (division-free) |
 | `XELP_ENABLE_FULL` | Forces KEY, CLI, THR, and HELP on. It does not turn anything else off. | Core modes combined |
 
 ```c
@@ -28,6 +28,11 @@ Each flag compiles a feature in when it is defined. `#undef` it in
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_NUMOUT
 ```
+
+An option whose base is off is turned off with it: line editing and argv
+without CLI, history without line editing. Any mix of CLI, KEY and THR
+builds cleanly and starts in the first compiled of CLI, KEY, THR.
+[Building with modes on or off](terminal.md#build-options)
 
 ## Command Tables
 
@@ -38,16 +43,18 @@ wrapper also stores only the pointer.
 
 ## Key Mappings
 
-These define which key presses switch between modes at the command line:
+These define the mode switch keys and the CLI clear-line key.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
 | `XELPKEY_CLI` | CTRL-P (0x10) | Enter CLI mode |
 | `XELPKEY_KEY` | ESC (0x1B) | Enter KEY mode |
 | `XELPKEY_THR` | CTRL-T (0x14) | Enter THRU mode |
+| `XELPKEY_KILL` | CTRL-U (0x15) | Clear the pending CLI line |
 
-Override in `xelp_ovr.h`, e.g. `#undef XELPKEY_CLI` then
-`#define XELPKEY_CLI ('c')`.
+Use control bytes for overrides in `xelp_ovr.h` to keep printable text
+available to the editor. Undefine `XELPKEY_KILL` there to disable clearing
+by key. [Terminal behavior](terminal.md#clearing-a-line)
 
 ## Escape Characters
 
@@ -161,6 +168,7 @@ They apply when `XELP_ENABLE_HELP` is defined.
 | `XELP_HELP_CMD` | `"help"` | The command word xelp answers itself with `XelpHelp()`. The application's table is searched first, so a table entry with this name always wins; the built-in runs only when no entry matched, before the default handler. `#undef` it to turn the built-in off. |
 | `XELP_HELP_CMD_STR` | `"list commands"` | Help line shown for the built-in command |
 | `XELP_HELP_MAXSTR` | 0 | How many bytes `XelpHelp` reads from each help string (about text, command names, help strings). 0 means no limit: strings print up to their terminator. A positive value bounds each read. |
+| `XELP_HELP_PAD` | 16 | Where help descriptions start. Each section pads its names with spaces to its longest name, at most this many bytes, then adds two spaces, so descriptions line up; a longer name gets just the two spaces. 0 separates name and description with a tab instead, as before 0.4.2, and saves 164 bytes on ARM Thumb ([TIO-20](terminal.md#help)). |
 | `XELP_HELP_KEY_STR` | `"\nKey functions\n"` | Header for KEY command help section |
 | `XELP_HELP_CLI_STR` | `"\nCLI functions\n"` | Header for CLI command help section |
 | `XELP_HELP_ABT_STR` | `(ths->mpAboutMsg)` | About message shown at top of help |
@@ -241,7 +249,7 @@ on) and removes what is not needed.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Estimated size: ~900 bytes
+Size: about 520 bytes on ARM Thumb, 1000 on AVR
 
 ### CLI with help
 
@@ -254,10 +262,10 @@ Estimated size: ~900 bytes
 #undef XELP_ENABLE_THR
 ```
 
-Estimated size: ~2 KB
+Size: about 3 KB on ARM Thumb, 5.4 KB on AVR
 
 ### Full
 
 Use the defaults, with no `xelp_ovr.h`.
 
-Estimated size: ~3--4 KB (platform dependent)
+Size: about 5.1 KB on ARM Thumb, 8.6 KB on AVR

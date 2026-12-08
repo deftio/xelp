@@ -1,9 +1,11 @@
 /**
+  SPDX-License-Identifier: BSD-2-Clause
 
   @xelpcfg.h - header file for xelp command interpreter
 
-  @copy Copyright (C) <2011>  <M. A. Chatterjee>
+  @copy Copyright (c) 2005-2026, M. A. Chatterjee
   @author M A Chatterjee <deftio [at] deftio [dot] com>
+  @license BSD 2-Clause, see LICENSE.txt
 
   This file contains build-flags used to control what features are used in the xelp command library compilation.
 
@@ -16,9 +18,8 @@
 
 
 /****************************************************************************************************
- Key mappings.  Use these key mappings to switch modes at the command line  or in Key or Thru Modes.
- any valid character is allowed.  e.g.
- #define XELPKEY_CLI ('c')
+ Key mappings. Prefer control bytes so ordinary CLI text stays available.
+ Mode switches take priority over the active mode's input rules.
  */
 
 #ifndef XELPKEY_CLI
@@ -29,6 +30,9 @@
 #endif
 #ifndef XELPKEY_THR
 #define XELPKEY_THR      (XELPKEY_CTT)  /* enter thru mode        */
+#endif
+#ifndef XELPKEY_KILL
+#define XELPKEY_KILL     (0x15)         /* Ctrl+U: clear CLI line */
 #endif
 
 /****************************************************************************************************
@@ -112,7 +116,7 @@
  dedicated scratch buffer (XELP_ARGVBUFSZ bytes) to each XELP instance.  Provides
  null-terminated tokens with quote and escape processing, and random access by
  index -- the standard argc/argv convention for command handlers.
- Does not require XELP_ENABLE_CLI; can be used standalone.
+ Requires XELP_ENABLE_CLI (turned off without it, below).
  RAM cost: XELP_ARGVBUFSZ bytes per instance (separate from the CLI line buffer).
  Code cost: ~530 bytes (x86-64 -Os), ~700 bytes (ARM Thumb -Os).
  Leaving undefined saves both the code and the per-instance RAM.
@@ -150,7 +154,7 @@
  XELP_HELP_XXX_STR  are the strings used to prefix sections in the online help.  See examples or docs
  */
 #ifndef XELP_ENABLE_NUMOUT
-#define XELP_ENABLE_NUMOUT    1   /* XelpOutNum / XelpOutUNum integer output (division-free); parsing is always in */
+#define XELP_ENABLE_NUMOUT    1   /* XelpOutNum / XelpOutUNum integer output (division-free); parsing comes with CLI */
 #endif
 
 #ifndef XELP_ENABLE_HELP
@@ -189,6 +193,15 @@
    least that many bytes are readable.  (0.3.x hardcoded 255.) */
 #ifndef XELP_HELP_MAXSTR
 #define XELP_HELP_MAXSTR     0
+#endif
+
+/* XELP_HELP_PAD -- the column where help descriptions start (TIO-20).  Each
+   section pads its names with spaces to its longest name, at most
+   XELP_HELP_PAD bytes, then adds two spaces; a longer name gets just the two
+   spaces.  0 separates name and description with one tab instead, as before
+   0.4.2, and saves the width pass. */
+#ifndef XELP_HELP_PAD
+#define XELP_HELP_PAD        16
 #endif
 
 /****************************************************************************************************
@@ -331,10 +344,13 @@
 #endif
 
 /* Auto-disable dependent features when their base is missing.
-   LINE_EDIT and HISTORY require CLI; HISTORY requires LINE_EDIT.
+   LINE_EDIT and ARGV require CLI; HISTORY requires LINE_EDIT.
    This prevents compile errors from invalid override combinations. */
 #if defined(XELP_ENABLE_LINE_EDIT) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_LINE_EDIT
+#endif
+#if defined(XELP_ENABLE_ARGV) && !defined(XELP_ENABLE_CLI)
+#undef XELP_ENABLE_ARGV
 #endif
 #if defined(XELP_ENABLE_HISTORY) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_HISTORY

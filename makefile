@@ -37,7 +37,7 @@ BUILD_DIR=build
 INCLUDES=\
     -I$(LIB_DIR)\
 
-.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release
+.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes size-report lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release hw-esp32s3 pages pages-check
 
 #=======================================================================
 # Default target: print available targets
@@ -59,12 +59,15 @@ help:
 	@echo "  make coverage     Tests + coverage summary"
 	@echo "  make funcsizes    Per-function compiled sizes (x86-32, ARM32)"
 	@echo "  make sizes        Feature profile compiled sizes (ARM + host)"
+	@echo "  make size-report  Every architecture: code and RAM, build/sizes.json + .md (Docker)"
 	@echo "  make version      Extract and print library version"
 	@echo "  make fuzz         Run fuzz tests (requires clang + libFuzzer)"
 	@echo "  make fuzz-release Release fuzz campaign: each harness FUZZ_RELEASE_TIME s (default 1800)"
 	@echo "  make tests-release Release-script resume tests (stubs, offline)"
+	@echo "  make hw-esp32s3   Flash an ESP32-S3 and check its USB + BLE consoles (board attached)"
+	@echo "  make pages        Rebuild the generated site guides and live demo HTML"
 	@echo "  make lint         Run cppcheck static analysis on src + examples"
-	@echo "  make check        gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)"
+	@echo "  make check        gh-settings + validate + pages + arduino + sdk-examples + m0-check + codeql (run before pushing)"
 	@echo "  make gh-settings  GitHub settings CI needs: CodeQL default setup off, required checks match (gh)"
 	@echo "  make arduino      Compile Arduino examples on the pinned matrix + arduino-lint (slow first run)"
 	@echo "  make sdk-examples ESP-IDF, Pico SDK and bare-metal C++ examples in pinned Docker images"
@@ -131,7 +134,7 @@ UC_FLAGS=-I. -Wall -Wextra -Werror -g -O0 -funsigned-char
 
 tests-unsigned-char:
 	@mkdir -p $(UC_DIR)
-	$(CC) $(UC_FLAGS) $(INCLUDES) \
+	$(CC) $(UC_FLAGS) $(INCLUDES) -DXELP_TEST_LOG='"$(UC_DIR)/xelp-test-log.yaml"' \
 		$(LIB_DIR)/xelp.c $(TEST_DIR)/jumpbug_unit_test_fw.c $(TEST_DIR)/xelp_unit_tests.c \
 		-o $(UC_DIR)/xelp_unit_tests_uc.out
 	@$(UC_DIR)/xelp_unit_tests_uc.out
@@ -142,7 +145,7 @@ tests-unsigned-char:
 # that apply.  No coverage instrumentation (the main `tests` run owns that).
 PROFILE_DIRS=$(wildcard $(TEST_DIR)/profiles/*)
 
-tests-profiles:
+tests-profiles: tests-terminal-profiles
 	@for d in $(PROFILE_DIRS); do \
 		n=$$(basename $$d); mkdir -p $(BUILD_DIR)/profiles/$$n; \
 		echo "--- unit tests, profile $$n ---"; \
@@ -152,6 +155,27 @@ tests-profiles:
 		(cd $(BUILD_DIR)/profiles/$$n && ./xelp_unit_tests.out > run.log 2>&1); rc=$$?; \
 		grep -E "^Total|passed|failed" $(BUILD_DIR)/profiles/$$n/run.log; \
 		if [ $$rc -ne 0 ]; then echo "FAIL: profile $$n exited $$rc (log: $(BUILD_DIR)/profiles/$$n/run.log)"; exit 1; fi; \
+	done
+
+.PHONY: tests-terminal-profiles
+tests-terminal-profiles:
+	@mkdir -p $(BUILD_DIR)/terminal-profiles
+	@set -e; dir=$(BUILD_DIR)/terminal-profiles; \
+	for profile in key-only thr-only no-cli no-key no-thr cli-only full cr-only lf-only lf-default; do \
+		case $$profile in \
+			key-only) disabled='CLI THR';; \
+			thr-only) disabled='CLI KEY';; \
+			no-cli) disabled=CLI;; no-key) disabled=KEY;; no-thr) disabled=THR;; \
+			cli-only) disabled='KEY THR';; *) disabled='';; \
+		esac; \
+		{ for mode in $$disabled; do echo "#undef XELP_ENABLE_$$mode"; done; \
+		  case $$profile in cr-only|lf-default) echo '#undef XELP_ENTER_LF';; esac; \
+		  case $$profile in lf-only|lf-default) echo '#undef XELP_ENTER_CR';; esac; \
+		} > $$dir/xelp_ovr.h; \
+		$(CC) -std=c89 -pedantic -Wall -Wextra -Werror -DXELP_CONFIG_OVERRIDE -I$$dir $(INCLUDES) \
+			$(LIB_DIR)/xelp.c $(TEST_DIR)/xelp_terminal_profiles.c -o $$dir/$$profile; \
+		$$dir/$$profile > $$dir/$$profile.log || { cat $$dir/$$profile.log; echo "FAIL: terminal profile $$profile"; exit 1; }; \
+		echo "--- terminal profile $$profile: $$(grep -c '^PASS' $$dir/$$profile.log) checks passed ---"; \
 	done
 
 #-----------------------------------------------------------------------
@@ -172,7 +196,7 @@ tests-compile:
 # C++ wrapper tests.  Needs a real GCC (brew install gcc on macOS, where
 # g++ is Apple clang) and clang++.  See tools/cpp-check.sh.
 tests-cpp:
-	@bash tools/cpp-check.sh
+	@BUILD_DIR=$(BUILD_DIR) bash tools/cpp-check.sh
 
 #-----------------------------------------------------------------------
 # Undefined-symbol check for standalone, non-instrumented xelp.o objects
@@ -282,12 +306,13 @@ sdk-examples:
 check:
 	@$(MAKE) --no-print-directory gh-settings
 	@$(MAKE) --no-print-directory validate
+	@$(MAKE) --no-print-directory pages-check
 	@$(MAKE) --no-print-directory arduino
 	@$(MAKE) --no-print-directory sdk-examples
 	@$(MAKE) --no-print-directory m0-check
 	@$(MAKE) --no-print-directory codeql
 	@echo ""
-	@echo "=== make check passed: gh-settings + validate + arduino + sdk-examples + m0-check + codeql ==="
+	@echo "=== make check passed: gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql ==="
 
 # GitHub settings that CI depends on (read-only, needs gh): CodeQL default
 # setup off, and branch protection requiring exactly the jobs in
@@ -315,12 +340,32 @@ m0-check:
 tests-release:
 	@bash tests/release/run_release_tests.sh
 
+# Site pages generated from docs/ (terminal, quickstart, porting): edit the
+# Markdown, then `make pages`.  pages-check (part of make check) fails if a
+# page no longer matches its source.  Needs Python-Markdown.
+pages:
+	@python3 tools/build_pages.py
+pages-check:
+	@python3 tools/build_pages.py --check
+
+# Hardware checks on an attached ESP32-S3 (tests/hardware/esp32s3/README.md):
+# flashes examples/cpp/esp32-arduino-ble, then checks USB serial and BLE.
+# Pass options with HW_ARGS, e.g. make hw-esp32s3 HW_ARGS=--no-flash
+hw-esp32s3:
+	@bash tests/hardware/esp32s3/run.sh $(HW_ARGS)
+
 # The release (tools/release.md): questions first, then unattended
 # from the release branch to published.
 release:
 	@bash tools/release.sh
 
-validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release
+# Reads the logs of the runs it depends on, so it runs after them, also
+# under make -j, and a standalone `make io-contract` makes fresh ones.
+.PHONY: io-contract
+io-contract: tests tests-profiles tests-cpp
+	@python3 tools/check_terminal_rules.py --build-dir $(BUILD_DIR)
+
+validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release io-contract
 	@echo ""
 	@echo "--- Coverage gate ---"
 	@echo "  ($(CC), $(GCOV))"
@@ -413,6 +458,12 @@ funcsizes:
 # Feature profile compiled sizes (ARM Cortex-M0 via Docker + host GCC)
 sizes:
 	@bash dev/size_profiles.sh
+
+# Code and RAM for every cross-compiled architecture, compared with the
+# previous release in dev/sizes/.  Writes build/sizes.csv, build/sizes.json
+# and build/sizes.md.  Size is reported, not enforced.
+size-report:
+	@bash tools/crossbuild.sh
 
 #=======================================================================
 # clean -- wipe build artifacts (src/ stays clean).  Keeps the downloaded,

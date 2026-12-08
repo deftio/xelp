@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>xelp — embedded CLI and script interpreter</title>
-  <meta name="description" content="xelp is a C language command line interpreter and script parser for embedded systems. No dynamic memory, multi-instance, under 1 KB to ~5 KB on 32-bit targets.">
+  <title>xelp — embedded C and C++ CLI library</title>
+  <meta name="description" content="xelp is a freestanding C command-line interpreter for embedded devices, with a C++ wrapper, independent consoles, line editing, and no dynamic memory.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -12,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -27,9 +30,9 @@
 
 <div class="hero">
   <img src="../img/xelp-prompt-med.png" alt="xelp" class="logo">
-  <p class="tagline">A command line interpreter and script engine for embedded systems.</p>
+  <h1 class="tagline">xelp — an embedded CLI library for C and C++</h1>
   <div class="badges">
-    <img src="https://img.shields.io/badge/version-0.4.1-blue.svg" alt="Version">
+    <img src="https://img.shields.io/badge/version-0.4.2-blue.svg" alt="Version">
     <a href="https://opensource.org/licenses/BSD-2-Clause"><img src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" alt="License"></a>
     <a href="https://github.com/deftio/xelp/actions/workflows/ci.yml"><img src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <img src="https://img.shields.io/badge/coverage-100%25-brightgreen.svg" alt="Coverage">
@@ -40,9 +43,9 @@
 </div>
 
 <p>xelp is an interactive command line interpreter, script engine, and
-single-key menu system for embedded C projects. It compiles to under 5 KB
-with all features on 32-bit targets and runs on 8-bit microcontrollers
-to 64-bit hosts with code sizes from under 1 KB to ~12 KB. Register your
+single-key menu system for embedded projects. Full builds are about 5 KB on
+ARM Thumb and ESP32-S3. See the <a href="#compiled-sizes">compiled size table</a>
+for measurements across 8-bit microcontrollers and 64-bit hosts. Register your
 own C functions as commands and call them from the prompt or from scripts
 stored in ROM. No OS, no dynamic memory, no standard library
 dependencies.</p>
@@ -52,7 +55,7 @@ dependencies.</p>
 <ul>
   <li>Pure C (C89 compliant), with a portable C++11 wrapper (<code>XelpCLI.h</code>)
       and an Arduino layer (<code>XelpArduino.h</code>)</li>
-  <li>Compiled sizes: <strong>under 1 KB to ~5 KB</strong> on 32-bit targets (larger on 8/16-bit)</li>
+  <li>Compiled sizes: <strong>about 0.5 KB to 5 KB</strong> on ARM Thumb and ESP32-S3, depending on the profile</li>
   <li>No <code>malloc</code>, no globals &mdash; all state in an instance struct</li>
   <li><strong>Bring your own functions</strong> &mdash; register any C function as a CLI command
       with a one-line table entry, callable interactively or from scripts</li>
@@ -66,6 +69,9 @@ dependencies.</p>
       registered command (optional, <code>XELP_ENABLE_HELP</code>)</li>
   <li><strong>Numbers without printf</strong> &mdash; <code>XelpStrToNum</code> and
       <code>XelpOutNum</code>, decimal and hex, <code>long</code> by default</li>
+  <li><strong>A real line editor</strong> &mdash; cursor keys, insert and delete, Ctrl+U to clear,
+      and masked input for secrets, specified key by key in the
+      <a href="terminal.html">terminal guide</a> and tested on every build</li>
   <li><strong>Command history</strong> &mdash; UP/DOWN arrow recall of previous commands
       (optional, <code>XELP_ENABLE_HISTORY</code>)</li>
   <li>Built-in tokenizer with quoted strings, escape sequences, <code>#</code> comments</li>
@@ -78,6 +84,9 @@ dependencies.</p>
 </ul>
 
 <h2>CLI in action</h2>
+
+<p><a href="try.html">Try xelp in your browser</a> to edit commands, recall
+history, and control a simulated board. The demo includes C and C++ source.</p>
 
 <div class="terminal">
   <div class="terminal-bar">
@@ -93,15 +102,15 @@ __  _____| |_ __
            |_|</span>
 
 <span class="output">Key functions
- [?] show help
- [l] toggle LED
+?  show help
+l  toggle LED
 
 CLI functions
- echo     echo args back
- led      led &lt;0|1&gt;
- divmod   divmod &lt;a&gt; &lt;b&gt; R1=a/b R2=a%b
- pr       print all registers
- help     list commands</span>
+echo    echo args back
+led     led &lt;0|1&gt;
+divmod  divmod &lt;a&gt; &lt;b&gt; R1=a/b R2=a%b
+pr      print all registers
+help    list commands</span>
 
 <span class="prompt">xelp&gt;</span> <span class="cmd">echo "hello world"</span>
 <span class="output">hello world</span>
@@ -136,14 +145,25 @@ entry:</p>
 <tbody>
 <tr><td><strong>CLI</strong></td><td>Command line with prompt, backspace, command dispatch. Type commands, press ENTER.</td><td><code>XELP_ENABLE_CLI</code></td></tr>
 <tr><td><strong>KEY</strong></td><td>Single key press &rarr; immediate action. For menus and quick toggles, no ENTER needed.</td><td><code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td><strong>THR</strong></td><td>Pass-through to another peripheral (modem, debug port). All keys forwarded.</td><td><code>XELP_ENABLE_THR</code></td></tr>
+<tr><td><strong>THR</strong></td><td>Pass-through to another peripheral (modem, debug port). Decoded single-byte keys are forwarded; multi-byte keys such as arrows are not.</td><td><code>XELP_ENABLE_THR</code></td></tr>
 </tbody>
 </table>
 
-<h2>Quick start</h2>
+<h2 id="install">Install</h2>
 
-<p>Add three files to your project: <code>xelp.c</code>, <code>xelp.h</code>,
-<code>xelpcfg.h</code>. Then:</p>
+<ul>
+  <li><strong>Arduino IDE</strong> &mdash; Library Manager, search for <strong>xelp</strong>.</li>
+  <li><strong>PlatformIO</strong> &mdash; <code>lib_deps = deftio/xelp</code></li>
+  <li><strong>ESP-IDF</strong> &mdash; <code>idf.py add-dependency "deftio/xelp"</code></li>
+  <li><strong>Anything else</strong> &mdash; copy <code>src/xelp.c</code>, <code>src/xelp.h</code> and
+      <code>src/xelpcfg.h</code> into your build. For C++, add <code>src/XelpCLI.h</code>;
+      on Arduino, <code>src/XelpArduino.h</code>.</li>
+</ul>
+
+<h2 id="quick-start">Quick start</h2>
+
+<p>Code for Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal and Linux is in
+<a href="quickstart.html">Quick start by platform</a>. The core of it, in C:</p>
 
 <pre><code>#include "xelp.h"
 
@@ -209,64 +229,63 @@ void on_byte(char c) { cli.parseKey(c); }
 <p>Coming from 0.3.x? See
 <a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">Migrating to 0.4.0</a>.</p>
 
-<h2>Compiled sizes</h2>
+<h2 id="compiled-sizes">Compiled sizes</h2>
 
-<p>Compiled <code>.text</code> section sizes with <code>-Os</code>.
-Three configurations: KEY (single-key dispatch only), CLI (typical
-interactive use), FULL (all features). Even the largest full build is
-under 12 KB.</p>
+<p>Compiled <code>.text</code> section sizes with <code>-Os</code>, and RAM for one
+console instance (<code>sizeof(XELP)</code>, default buffers). Three configurations:
+KEY (single-key dispatch only), CLI (typical interactive use), FULL (all features).
+xelp's source has no mutable globals and measures no static RAM on any target whose toolchain
+reports it, so RAM grows with the instances you create (stack and your own buffers are not counted).
+The largest builds are on 8-bit compilers without stack-relative addressing (8051).</p>
 
 <!-- Build Size Table -->
 <table>
-<thead><tr><th>CPU</th><th style="text-align:right">Width</th><th>Compiler</th><th style="text-align:right">KEY (bytes)</th><th style="text-align:right">CLI (bytes)</th><th style="text-align:right">FULL (bytes)</th></tr></thead>
+<thead><tr><th>CPU</th><th style="text-align:right">Width</th><th>Compiler</th><th style="text-align:right">KEY code</th><th style="text-align:right">CLI code</th><th style="text-align:right">FULL code</th><th style="text-align:right">KEY RAM</th><th style="text-align:right">CLI RAM</th><th style="text-align:right">FULL RAM</th></tr></thead>
 <tbody>
-<tr><td>AVR (ATtiny85)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">812</td><td style="text-align:right">5289</td><td style="text-align:right">7485</td></tr>
-<tr><td>AVR (ATmega328P)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">814</td><td style="text-align:right">5447</td><td style="text-align:right">7681</td></tr>
-<tr><td>Z80</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1516</td><td style="text-align:right">9080</td><td style="text-align:right">12855</td></tr>
-<tr><td>6502</td><td style="text-align:right">8</td><td>cc65</td><td style="text-align:right">1613</td><td style="text-align:right">8626</td><td style="text-align:right">12644</td></tr>
-<tr><td>6800 (HC08)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1726</td><td style="text-align:right">10774</td><td style="text-align:right">14842</td></tr>
-<tr><td>MCS-51 (8051)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">2050</td><td style="text-align:right">12401</td><td style="text-align:right">17296</td></tr>
-<tr><td>MSP430</td><td style="text-align:right">16</td><td>msp430-gcc</td><td style="text-align:right">588</td><td style="text-align:right">4534</td><td style="text-align:right">6278</td></tr>
-<tr><td>68HC11</td><td style="text-align:right">16</td><td>m68hc11-gcc</td><td style="text-align:right">1612</td><td style="text-align:right">8284</td><td style="text-align:right">12605</td></tr>
-<tr><td>Xtensa LX7 (ESP32-S3)</td><td style="text-align:right">32</td><td>xtensa-esp-elf-gcc</td><td style="text-align:right">444</td><td style="text-align:right">3187</td><td style="text-align:right">4562</td></tr>
-<tr><td>ARM Thumb</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">466</td><td style="text-align:right">3189</td><td style="text-align:right">4578</td></tr>
-<tr><td>Xtensa LX106 (ESP8266)</td><td style="text-align:right">32</td><td>xtensa-lx106-elf-gcc</td><td style="text-align:right">533</td><td style="text-align:right">3576</td><td style="text-align:right">5075</td></tr>
-<tr><td>m68k</td><td style="text-align:right">32</td><td>m68k-linux-gnu-gcc</td><td style="text-align:right">566</td><td style="text-align:right">4043</td><td style="text-align:right">5654</td></tr>
-<tr><td>RISC-V (rv32)</td><td style="text-align:right">32</td><td>riscv64-unknown-elf-gcc</td><td style="text-align:right">580</td><td style="text-align:right">3710</td><td style="text-align:right">5330</td></tr>
-<tr><td>ARM32</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">840</td><td style="text-align:right">4817</td><td style="text-align:right">6746</td></tr>
-<tr><td>x86-32</td><td style="text-align:right">32</td><td>GCC</td><td style="text-align:right">903</td><td style="text-align:right">5878</td><td style="text-align:right">7895</td></tr>
-<tr><td>MIPS32</td><td style="text-align:right">32</td><td>mipsel-linux-gnu-gcc</td><td style="text-align:right">1056</td><td style="text-align:right">6208</td><td style="text-align:right">8408</td></tr>
-<tr><td>PowerPC</td><td style="text-align:right">32</td><td>powerpc-linux-gnu-gcc</td><td style="text-align:right">1284</td><td style="text-align:right">7261</td><td style="text-align:right">9746</td></tr>
-<tr><td>RISC-V (rv64)</td><td style="text-align:right">64</td><td>riscv64-linux-gnu-gcc</td><td style="text-align:right">574</td><td style="text-align:right">4224</td><td style="text-align:right">5992</td></tr>
-<tr><td>x86-64</td><td style="text-align:right">64</td><td>GCC</td><td style="text-align:right">890</td><td style="text-align:right">6150</td><td style="text-align:right">8360</td></tr>
-<tr><td>x86-64</td><td style="text-align:right">64</td><td>Clang</td><td style="text-align:right">899</td><td style="text-align:right">6671</td><td style="text-align:right">9419</td></tr>
-<tr><td>MIPS64</td><td style="text-align:right">64</td><td>mips64el-linux-gnuabi64-gcc</td><td style="text-align:right">1120</td><td style="text-align:right">7088</td><td style="text-align:right">9784</td></tr>
-<tr><td>AArch64 (ARM64)</td><td style="text-align:right">64</td><td>aarch64-linux-gnu-gcc</td><td style="text-align:right">1132</td><td style="text-align:right">6593</td><td style="text-align:right">8910</td></tr>
+<tr><td>AVR (ATtiny85)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">1002</td><td style="text-align:right">6077</td><td style="text-align:right">8337</td><td style="text-align:right">33</td><td style="text-align:right">113</td><td style="text-align:right">507</td></tr>
+<tr><td>AVR (ATmega328P)</td><td style="text-align:right">8</td><td>avr-gcc</td><td style="text-align:right">1004</td><td style="text-align:right">6267</td><td style="text-align:right">8567</td><td style="text-align:right">33</td><td style="text-align:right">113</td><td style="text-align:right">507</td></tr>
+<tr><td>Z80</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">1752</td><td style="text-align:right">10571</td><td style="text-align:right">13977</td><td style="text-align:right">33</td><td style="text-align:right">113</td><td style="text-align:right">507</td></tr>
+<tr><td>6502</td><td style="text-align:right">8</td><td>cc65</td><td style="text-align:right">1806</td><td style="text-align:right">9728</td><td style="text-align:right">13727</td><td style="text-align:right">33</td><td style="text-align:right">113</td><td style="text-align:right">507</td></tr>
+<tr><td>6800 (HC08)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">2041</td><td style="text-align:right">12014</td><td style="text-align:right">16047</td><td style="text-align:right">33</td><td style="text-align:right">113</td><td style="text-align:right">507</td></tr>
+<tr><td>MCS-51 (8051)</td><td style="text-align:right">8</td><td>SDCC</td><td style="text-align:right">2244</td><td style="text-align:right">13631</td><td style="text-align:right">18292</td><td style="text-align:right">37</td><td style="text-align:right">122</td><td style="text-align:right">516</td></tr>
+<tr><td>MSP430</td><td style="text-align:right">16</td><td>msp430-gcc</td><td style="text-align:right">774</td><td style="text-align:right">5280</td><td style="text-align:right">7034</td><td style="text-align:right">34</td><td style="text-align:right">114</td><td style="text-align:right">508</td></tr>
+<tr><td>68HC11</td><td style="text-align:right">16</td><td>m68hc11-gcc</td><td style="text-align:right">1802</td><td style="text-align:right">9809</td><td style="text-align:right">14037</td><td style="text-align:right">43</td><td style="text-align:right">123</td><td style="text-align:right">525</td></tr>
+<tr><td>ARM Thumb</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">524</td><td style="text-align:right">3677</td><td style="text-align:right">5102</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>Xtensa LX7 (ESP32-S3)</td><td style="text-align:right">32</td><td>xtensa-esp-elf-gcc</td><td style="text-align:right">541</td><td style="text-align:right">3655</td><td style="text-align:right">5034</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>Xtensa LX106 (ESP8266)</td><td style="text-align:right">32</td><td>xtensa-lx106-elf-gcc</td><td style="text-align:right">649</td><td style="text-align:right">4136</td><td style="text-align:right">5643</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>RISC-V (rv32)</td><td style="text-align:right">32</td><td>riscv64-unknown-elf-gcc</td><td style="text-align:right">668</td><td style="text-align:right">4318</td><td style="text-align:right">5944</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>m68k</td><td style="text-align:right">32</td><td>m68k-linux-gnu-gcc</td><td style="text-align:right">702</td><td style="text-align:right">4721</td><td style="text-align:right">6424</td><td style="text-align:right">60</td><td style="text-align:right">154</td><td style="text-align:right">558</td></tr>
+<tr><td>ARM32</td><td style="text-align:right">32</td><td>arm-none-eabi-gcc</td><td style="text-align:right">924</td><td style="text-align:right">5565</td><td style="text-align:right">7522</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>x86-32</td><td style="text-align:right">32</td><td>GCC</td><td style="text-align:right">1010</td><td style="text-align:right">6755</td><td style="text-align:right">8857</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>MIPS32</td><td style="text-align:right">32</td><td>mipsel-linux-gnu-gcc</td><td style="text-align:right">1184</td><td style="text-align:right">7008</td><td style="text-align:right">9256</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>PowerPC</td><td style="text-align:right">32</td><td>powerpc-linux-gnu-gcc</td><td style="text-align:right">1384</td><td style="text-align:right">8193</td><td style="text-align:right">10722</td><td style="text-align:right">64</td><td style="text-align:right">160</td><td style="text-align:right">564</td></tr>
+<tr><td>RISC-V (rv64)</td><td style="text-align:right">64</td><td>riscv64-linux-gnu-gcc</td><td style="text-align:right">660</td><td style="text-align:right">4848</td><td style="text-align:right">6646</td><td style="text-align:right">104</td><td style="text-align:right">232</td><td style="text-align:right">640</td></tr>
+<tr><td>x86-64</td><td style="text-align:right">64</td><td>GCC</td><td style="text-align:right">1024</td><td style="text-align:right">7066</td><td style="text-align:right">9375</td><td style="text-align:right">104</td><td style="text-align:right">232</td><td style="text-align:right">640</td></tr>
+<tr><td>x86-64</td><td style="text-align:right">64</td><td>Clang</td><td style="text-align:right">1045</td><td style="text-align:right">7331</td><td style="text-align:right">10039</td><td style="text-align:right">104</td><td style="text-align:right">232</td><td style="text-align:right">640</td></tr>
+<tr><td>MIPS64</td><td style="text-align:right">64</td><td>mips64el-linux-gnuabi64-gcc</td><td style="text-align:right">1248</td><td style="text-align:right">8016</td><td style="text-align:right">10792</td><td style="text-align:right">104</td><td style="text-align:right">232</td><td style="text-align:right">640</td></tr>
+<tr><td>AArch64 (ARM64)</td><td style="text-align:right">64</td><td>aarch64-linux-gnu-gcc</td><td style="text-align:right">1256</td><td style="text-align:right">7481</td><td style="text-align:right">9806</td><td style="text-align:right">104</td><td style="text-align:right">232</td><td style="text-align:right">640</td></tr>
 </tbody>
 </table>
 <!-- Build Size Table -->
 
-<p>x86-64 GCC row is measured directly; others from cross-compilation via
-<code>tools/Dockerfile.crossbuild</code>.</p>
+<p>Every row comes from the same Docker cross-build (<code>tools/Dockerfile.crossbuild</code>);
+<code>make size-report</code> regenerates it.</p>
 
 <h2>Building and testing</h2>
 
-<pre><code>make validate     # lint + C and C++ tests + profiles + compile tests + symcheck + examples
-make check        # gh-settings + validate + arduino + sdk-examples + m0-check + codeql (run before pushing)
-make tests        # unit tests + coverage only
-make tests-cpp    # C++ wrapper tests (g++ and clang++, C++11/17, freestanding)
-make examples     # build all examples (no interactive launch)
-make example      # build and run the posix ncurses demo (interactive)
-make coverage     # tests + coverage summary
-make fuzz         # fuzz testing with libFuzzer (requires clang)
-make clean-all    # remove all build artifacts
+<pre><code>make validate     # the everyday check: lint, C and C++ tests, every profile, examples
+make check        # before pushing: also Arduino, SDK examples, Cortex-M0 links and CodeQL
 </code></pre>
 
-<p>64 test units, 2428 test cases, 100% line coverage of <code>xelp.c</code>.</p>
+<p>75 test units and 2495 test cases in the default build, every mode combination built and
+tested, 100% line coverage of <code>xelp.c</code>, and on-board checks for ESP32-S3. See the
+<a href="https://github.com/deftio/xelp/blob/master/docs/testing.md">Testing guide</a>.</p>
 
 <h2>Documentation</h2>
 
 <ul>
+  <li><a href="quickstart.html">Quick start by platform</a> &mdash; install and first console on each platform</li>
+  <li><a href="terminal.html">Terminal guide</a> &mdash; what every key does: editing, history, masked input, modes, line endings</li>
   <li><a href="tutorial.html">Tutorial</a> &mdash; step-by-step introduction</li>
   <li><a href="examples.html">Examples</a> &mdash; annotated code for various platforms</li>
   <li><a href="api-reference.html">API Reference</a> &mdash; all public functions and macros</li>

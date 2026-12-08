@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest a change or an addition
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you need to do?
+      description: The use case, and the target or transport if it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: xelp stays small, heap-free and multi-instance; a proposal that keeps those is easiest to take.

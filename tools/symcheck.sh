@@ -101,14 +101,23 @@ if [ "$M0" -eq 1 ]; then
     IMG="xelp-crossbuild:latest"
     docker image inspect "$IMG" >/dev/null 2>&1 || {
         echo "symcheck: Docker image $IMG missing (bash tools/crossbuild.sh builds it)" >&2; exit 1; }
-    echo "--- Cortex-M0 (arm-none-eabi-gcc in $IMG) ---"
+    # Cross compilers turn struct copies and byte loops into memcpy/memset
+    # on their own, differently per target (RISC-V and MSP430 did at -Os
+    # where the host and M0 compilers did not), so check several.
+    echo "--- Cortex-M0, RV32, Xtensa LX7, MSP430 (in $IMG) ---"
     m0="$(docker run --rm --platform linux/amd64 -v "$REPO:/work:ro" -v "$OUT/ovr:/ovr:ro" "$IMG" sh -c '
         while read -r label rest; do
             case "$label" in ""|\#*) continue ;; esac
-            for o in -O0 -Os -O2 -O3; do
-                arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb '"$FLAGS"' $o -DXELP_CONFIG_OVERRIDE \
-                    -I/ovr/$label -I/work/src -c /work/src/xelp.c -o /tmp/x.o || { echo "$label m0 $o|COMPILE-FAILED"; continue; }
-                echo "$label m0 $o|$(arm-none-eabi-nm -u /tmp/x.o | awk "{print \$NF}" | tr "\n" " ")"
+            for t in "m0:arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb" \
+                     "rv32:riscv64-unknown-elf-gcc -march=rv32imac -mabi=ilp32" \
+                     "lx7:xtensa-esp-elf-gcc" \
+                     "msp430:msp430-gcc -mmcu=msp430f149"; do
+                tag=${t%%:*}; cc=${t#*:}
+                for o in -O0 -Os -O2 -O3; do
+                    $cc '"$FLAGS"' $o -DXELP_CONFIG_OVERRIDE \
+                        -I/ovr/$label -I/work/src -c /work/src/xelp.c -o /tmp/x.o || { echo "$label $tag $o|COMPILE-FAILED"; continue; }
+                    echo "$label $tag $o|$(nm -u /tmp/x.o | awk "{print \$NF}" | tr "\n" " ")"
+                done
             done
         done < /work/tools/profiles.txt')"
     while IFS='|' read -r lab syms; do

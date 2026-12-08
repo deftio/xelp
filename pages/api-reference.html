@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>API Reference — xelp</title>
+  <title>C and C++ API reference — xelp embedded CLI</title>
+  <meta name="description" content="Reference for the xelp C API and C++ wrapper, including per-instance callbacks, command tables, numbers and argument parsing.">
+  <link rel="canonical" href="https://deftio.github.io/xelp/pages/api-reference.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
 </head>
@@ -11,12 +13,14 @@
 
 <header>
   <nav>
-    <a href="index.html"><strong>xelp</strong></a>
+    <a href="./"><strong>xelp</strong></a>
+    <a href="quickstart.html">Quick Start</a>
     <a href="tutorial.html">Tutorial</a>
+    <a href="terminal.html">Terminal</a>
     <a href="examples.html">Examples</a>
-    <a href="api-reference.html">API Reference</a>
+    <a href="api-reference.html">API</a>
     <a href="configuration.html">Configuration</a>
-    <a href="porting.html">Porting Guide</a>
+    <a href="porting.html">Porting</a>
     <a href="releases.html">Releases</a>
     <a href="https://github.com/deftio/xelp">GitHub</a>
   </nav>
@@ -27,7 +31,7 @@
 <h1 id="api-reference">API Reference</h1>
 
 <p>All public types, functions, and macros defined in <code>xelp.h</code>, plus the C++
-wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.1.
+wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.2.
 For changes from 0.3.x, see <a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">migration-0.4.md</a>.</p>
 
 <h2 id="types">Types</h2>
@@ -272,7 +276,9 @@ calls <code>XelpErr</code> itself; it reports through R0.</p>
 <p>Print the about text and all registered KEY and CLI commands, plus the
 built-in help command when the table has no entry of that name. Only
 available when <code>XELP_ENABLE_HELP</code> is defined. Strings print in full unless
-<code>XELP_HELP_MAXSTR</code> sets a limit.</p>
+<code>XELP_HELP_MAXSTR</code> sets a limit. Descriptions line up two spaces past the
+longest name in each section, up to <code>XELP_HELP_PAD</code> columns
+(<a href="terminal.html#help">TIO-20</a>).</p>
 
 <h2 id="tokenizer">Tokenizer</h2>
 
@@ -626,13 +632,13 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 
 <h2 id="constants">Constants</h2>
 
-<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.1 is
-<code>0x00000401</code>. Settings in this table are described in
+<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.2 is
+<code>0x00000402</code>. Settings in this table are described in
 <a href="configuration.html">configuration.md</a>.</p>
 <table>
 <thead><tr><th>Constant</th><th>Value</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>XELP_VERSION</code></td><td>0x00000401</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
+<tr><td><code>XELP_VERSION</code></td><td>0x00000402</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
 <tr><td><code>XELP_VER_MAJOR(v)</code></td><td></td><td>Extract major version byte</td></tr>
 <tr><td><code>XELP_VER_MINOR(v)</code></td><td></td><td>Extract minor version byte</td></tr>
 <tr><td><code>XELP_VER_PATCH(v)</code></td><td></td><td>Extract patch version byte</td></tr>
@@ -644,6 +650,7 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 <tr><td><code>XELP_ESC_MAP</code></td><td><code>"n\x0A" "t\x09" ""</code></td><td>Escape expansion table for quoted strings in <code>XelpBuf2Argv</code></td></tr>
 <tr><td><code>XELP_HELP_CMD</code></td><td><code>"help"</code></td><td>Command word answered by the built-in help</td></tr>
 <tr><td><code>XELP_HELP_MAXSTR</code></td><td>0</td><td>Max bytes read from each help string (0 = no limit)</td></tr>
+<tr><td><code>XELP_HELP_PAD</code></td><td>16</td><td>Column where help descriptions start (longest name, capped here, plus 2 spaces); 0 = tab</td></tr>
 <tr><td><code>XELP_ERR_FALLBACK</code></td><td>0</td><td><code>XelpErr</code> with no error callback: 0 drops, 1 uses normal output</td></tr>
 <tr><td><code>XELPNUM_MAX</code>, <code>XELPNUM_MIN</code>, <code>XELPUNUM_MAX</code></td><td><code>LONG_MAX</code>, <code>LONG_MIN</code>, <code>ULONG_MAX</code></td><td>Range of the number types</td></tr>
 <tr><td><code>XELP_MODE_CLI</code></td><td>0x00</td><td>CLI mode identifier</td></tr>
@@ -656,27 +663,31 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 
 <h2 id="build-profiles">Build Profiles</h2>
 
-<p>xelp is modular -- enable only what you need. Sizes shown for ARM
-Cortex-M0 (Thumb, <code>-Os</code>):</p>
+<p>xelp is modular -- enable only what you need. Sizes are <code>.text</code> bytes of
+<code>xelp.o</code> for xelp 0.4.2, from <code>make sizes</code> (<code>dev/size_profiles.sh</code>):
+<code>arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb</code>, with every <code>XELP_ENABLE_*</code>
+flag off except the ones named. The cross-architecture tables on the home page
+come from <code>make size-report</code> (plain <code>-mthumb</code>) and differ by a few
+percent.</p>
 <table>
 <thead><tr><th>Profile</th><th>.text (bytes)</th><th>Flags</th></tr></thead>
 <tbody>
-<tr><td>KEY only</td><td>532</td><td><code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI only</td><td>1512</td><td><code>XELP_ENABLE_CLI</code></td></tr>
-<tr><td>CLI + help</td><td>1612</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + key</td><td>1616</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI + help + key</td><td>1990</td><td>+ both</td></tr>
-<tr><td>CLI + help + key + thru</td><td>2030</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>CLI + line edit</td><td>1956</td><td>+ <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
-<tr><td>CLI + LE + help</td><td>2052</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + LE + help + key</td><td>2470</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>Full</td><td>2510</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>Full + argv</td><td>2855</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
-<tr><td>Full + history</td><td>2926</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
-<tr><td>Full + argv + history</td><td>3275</td><td>+ both</td></tr>
+<tr><td>KEY only</td><td>484</td><td><code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI only</td><td>2156</td><td><code>XELP_ENABLE_CLI</code></td></tr>
+<tr><td>CLI + help</td><td>2491</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + key</td><td>2252</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI + help + key</td><td>2953</td><td>CLI + both</td></tr>
+<tr><td>CLI + help + key + thru</td><td>2993</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>CLI + line edit</td><td>2716</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
+<tr><td>CLI + LE + help</td><td>3051</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + LE + help + key</td><td>3529</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>+ thru</td><td>3573</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>+ argv</td><td>3918</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
+<tr><td>+ number output</td><td>4306</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
+<tr><td>+ history (everything)</td><td>4914</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
 </tbody>
 </table>
-<p>Use <code>dev/size_profiles.sh</code> to regenerate this table for your toolchain.</p>
+<p>Run <code>make sizes</code> to regenerate this table for your toolchain.</p>
 
 <h2 id="output-control">Output Control</h2>
 
@@ -699,9 +710,8 @@ or batch mode. The error callback is not muted.</p>
 
 <h3 id="echo-control-mechochar">Echo Control (<code>mEchoChar</code>)</h3>
 
-<p>Controls how printable characters are echoed during interactive input.
-Does <strong>not</strong> affect <code>XelpOut</code> calls from commands, ENTER newline echo,
-cursor movement, or prompt output.</p>
+<p>Controls the editor's echo, cursor movement, and erase output. Command
+output, submission LF, and the prompt use the ordinary output gate.</p>
 <table>
 <thead><tr><th>Macro</th><th>Description</th></tr></thead>
 <tbody>
@@ -717,14 +727,7 @@ cursor movement, or prompt output.</p>
 
 <h3 id="password-entry-example">Password Entry Example</h3>
 
-<pre><code>XELPRESULT cmd_pass(XELP *ths, const char *args, int len) {
-    XELP_SET_ECHO(*ths, '*');       /* mask input */
-    /* ... user types password, sees ****** ... */
-    /* on ENTER, read buffer, then: */
-    XELP_SET_ECHO(*ths, XELP_ECHO_NORMAL);  /* restore */
-    return XELP_S_OK;
-}
-</code></pre>
+<p>See the <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#echo-mask-and-mute">masked input example</a> for the complete input lifecycle.</p>
 
 <h2 id="c-wrapper-xelpcli-xelpclih">C++ Wrapper: <code>XelpCLI</code> (XelpCLI.h)</h2>
 
@@ -876,6 +879,7 @@ consoles.</p>
 <tr><td><code>void begin(const char* about, Stream&amp; s)</code></td><td>Initialize or fully reset, and bind a stream for input and output. Attach <code>setAppPtr()</code> after it.</td></tr>
 <tr><td><code>void poll()</code></td><td>Read everything the stream has and feed it to the console</td></tr>
 <tr><td><code>void errOutput(Stream&amp; s)</code></td><td>Send <code>err()</code> / <code>XelpErr</code> text to a separate stream</td></tr>
+<tr><td><code>crlf(bool)</code>, <code>crlfEnabled()</code></td><td>Set or read normal-output CRLF conversion. <code>begin()</code> resets it to off.</td></tr>
 <tr><td><code>size_t write(uint8_t)</code></td><td>Every <code>Print</code> overload ends here, through the console's output path (mute applies)</td></tr>
 <tr><td><code>static XelpArduino* from(XELP* x)</code></td><td>The adapter behind <code>x</code>, or <code>nullptr</code> for a plain <code>XelpCLI</code></td></tr>
 <tr><td><code>commands</code>, <code>keys</code>, <code>onUnknown</code>, <code>setAppPtr</code>, <code>appPtr</code>, <code>parseKey</code>, <code>run</code>, <code>discardInput</code>, <code>help</code>, <code>echo</code>, <code>outputEnable</code>, <code>err</code>, <code>printNum</code>, <code>printUNum</code>, <code>argNum</code>, <code>argStr</code>, <code>argIs</code>, <code>r0()</code>..<code>r3()</code></td><td>Forward to the portable console</td></tr>

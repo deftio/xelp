@@ -88,7 +88,7 @@ git checkout -b dev-my-feature master
 # ... make changes ...
 make validate                   # tests + examples, zero warnings
 make coverage                   # check coverage didn't drop
-make check                      # before pushing: gh-settings + validate + arduino + sdk-examples + m0-check + codeql
+make check                      # before pushing: gh-settings + validate + pages-check + arduino + sdk-examples + m0-check + codeql
 ```
 
 ## Release Workflow

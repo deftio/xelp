@@ -8,6 +8,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.2] - 2026-12-07
+
+### Behavior changes
+
+- Masked input stays masked during cursor movement and redraws and stays out of both history buffers. Restoring normal echo mid-line keeps the pending line hidden. Echo-off and mute leave ordinary history available (TIO-08, TIO-10, TIO-11, #29).
+- Both CLI editors use the same visible tail Backspace callback or `\b \b` fallback. BS and DEL erase backward, BEL is ignored, and Ctrl+U clears the pending line, including overflow, without dispatching (TIO-01, TIO-09, TIO-16, TIO-19).
+- Complete CSI sequences survive packet splits and unsupported long keys are consumed whole. SS3 cursor keys and additional Home and End forms are recognized. KEY-only and THR-only builds start in their first available compiled mode (TIO-02, TIO-17).
+- A CLI CR claims its paired LF even when the command switches modes. KEY and THR receive independent CR and LF bytes. A command that leaves CLI gets no trailing CLI prompt (TIO-03, TIO-04, TIO-05, TIO-12, TIO-18).
+- `XelpArduino::crlf(true)` normalizes normal output to CRLF at the bound stream. Conversion is opt-in and preserves existing CRLF across split writes (TIO-14, #28).
+
+- Ctrl+U (`XELPKEY_KILL`, new in `xelpcfg.h`) clears the pending line in both CLI builds without running anything. Undefine it to turn the key off (TIO-16).
+- `XelpDiscardInput` also drops a history draft saved by Up, along with the mask mark (TIO-06, TIO-10, TIO-11).
+- `XelpArduino::begin()` no longer installs its own Backspace eraser. The core's `\b \b` fallback sends the same bytes (TIO-09).
+- Inserting mid-line redraws the tail without the trailing blank it used to send, so a line that exactly fills the terminal row no longer wraps. Deleting mid-line still blanks the freed cell (TIO-07).
+- Help lines up its descriptions. Each section pads names with spaces to its longest name, capped at the new `XELP_HELP_PAD` (default 16), then two spaces; before, a tab separated them, which misaligned names of 8 or more characters and showed as one space in many BLE apps. `XELP_HELP_PAD 0` restores the tab (TIO-20).
+
+See the [terminal contract](docs/terminal.md) for exact byte transcripts, the recovery rules, and porting examples.
+
+### Fixed
+- **KEY-only and THR-only builds with the default settings did not compile in 0.4.1.** Argv parsing stayed on without CLI and called the CLI number parser. `xelpcfg.h` now turns `XELP_ENABLE_ARGV` off without CLI, as it already did for line editing and history (TIO-17).
+- **`docs/api-reference.md` and its page still said 0.4.1.**
+- **`XelpNextTok` could call `memcpy`.** It copied a token with a struct assignment, which GCC turns into a `memcpy` call at `-Os` on RISC-V and MSP430, and at `-O0` on Xtensa, even with `-ffreestanding`. The tokenizer now writes straight into the caller's buffer, which is also 8 to 62 bytes smaller on every target. `make m0-check` now checks for undefined symbols on RV32, Xtensa LX7 and MSP430 as well as Cortex-M0, in every profile and at every optimization level.
+- **The BLE examples could send one client's output to the next.** If a client disconnected and another connected between two passes of `loop()`, queued output went to the new client. Output is now tied to the connection it was written for and sent to that connection's handle only, and a new client gets a fresh console with no history from the previous one (`examples/cpp/esp32-arduino-ble`, `examples/esp32c6-wifi`, with host tests).
+- **Docs:** THR is described as forwarding decoded single-byte keys (TIO-18), not every byte. The profile snippets are now `xelp_ovr.h` files that remove what the profile leaves out. Calling `XelpParseKey` from a handler needs reentrant code generation, which SDCC's 8051 small model does not give; the terminal guide shows a deferred switch for such builds. The masked-input example installs `unlock` only after `login`. Number parsing comes with CLI, and argv needs CLI.
+
+### Tests and tooling
+- **Every mode combination is tested.** The unit suite now builds and runs in 16 profiles, including CLI only, no KEY, no THR, line editing without history, Ctrl+U off (with and without line editing), CR-only and LF-only Enter. Builds without CLI run `tests/xelp_terminal_profiles.c`, which now has labelled checks for KEY only, THR only and KEY plus THR.
+- **Terminal conformance tests.** New tests compare output byte for byte for the Enter transcript in each echo setting, the editing walkthrough in both editors, history order and drafts, mode switching, KEY and THR dispatch, escape sequences, the error channel, and two consoles fed alternately.
+- **`make io-contract` checks results, not names.** It runs the C, profile and C++ suites, reads their logs and requires every rule in the terminal contract to have a passing assertion, labelled with its ID, in each build that must test it, and in every C++ compiler and standard. Each run writes its own log, a stale log fails, and only a `PASS` result counts. Before, a comment naming the rule was enough.
+- **Size report with RAM.** `make size-report` cross-compiles every architecture and writes `build/sizes.json` and `build/sizes.md`: code for KEY, CLI and FULL, RAM per console instance (`sizeof(XELP)`), static RAM (zero wherever the toolchain reports it), and the change in FULL code since the previous release (`dev/sizes/`). Sizes are release information; nothing fails on size. The README and site tables gain the RAM columns. The report records the version of the source it measured, and the table updater refuses a report from another source tree or with missing figures.
+
+- **ESP32-S3 hardware checks.** `make hw-esp32s3` (`tests/hardware/esp32s3/`) builds and flashes the USB + BLE example, then runs 24 USB serial and 15 BLE checks against the board, labelled with the terminal rules they cover. First run on an Adafruit QT Py ESP32-S3: all pass. It found that the example's diagnostics on USB ended in a bare LF; they now end in CR LF.
+- **JumpBug 1.1.0** (the in-repo test framework). Its result codes are unchanged: 0 pass, positive warning, negative fail.
+  - `JumpBug_SetWarnAsError(1)` makes warnings failures; the xelp C and C++ suites turn it on. Before, a failed check in the C suite's `JB_ASSERT(failed_condition, ...)` style was a warning, and failed the run only because the test returned an error. Three `XelpExecKC` checks returned `r` instead, which could be success; they now return `XELP_E_ERR`.
+  - Failures and warnings print their message, file and line. A unit fails if any of its cases failed, and a run with no cases fails.
+  - `JB_EXPECT(ok, msg)` is a positive-sense check; `T_EXPECT` uses it. `JB_ASSERT_RET` returns on any failure, including a warning treated as an error.
+  - The YAML log is valid YAML: one `result` per case, failures at the right indent, messages escaped, and a new `resultCode` field. PyYAML reads the full xelp log.
+  - Per-unit warning counts reset between units, number output handles every `int`, the never-defined `JumpBug_TestRunner` declaration is gone, and the framework builds clean with `-std=c89 -pedantic` and as C23, with `const char*` messages (no `const_cast` in the C++ tests).
+  - `docs/testing.md` and the `AGENTS.md` test example describe the real API.
+
+### Size notes
+Measured against 0.4.1 on every cross-build target (`.text` bytes, `-Os`; RAM is `sizeof(XELP)` with default buffers, the same in both releases). The full table is in `build/sizes.md` after `make size-report`.
+
+| Target | KEY | CLI | FULL | RAM KEY / CLI / FULL |
+|---|---|---|---|---|
+| ARM Thumb | 466 -> 524 | 3189 -> 3677 | 4578 -> 5102 | 64 / 160 / 564 |
+| Xtensa LX7 (ESP32-S3) | 444 -> 541 | 3187 -> 3655 | 4562 -> 5034 | 64 / 160 / 564 |
+| RISC-V (rv32) | 580 -> 668 | 3710 -> 4318 | 5330 -> 5944 | 64 / 160 / 564 |
+| AVR (ATmega328P) | 814 -> 1004 | 5447 -> 6267 | 7681 -> 8567 | 33 / 113 / 507 |
+| MSP430 | 588 -> 774 | 4534 -> 5280 | 6278 -> 7034 | 34 / 114 / 508 |
+
+- **ARM Thumb FULL grows 11%** (+524 bytes). The growth is the new behavior: the merged editor with Ctrl+U and the mask mark, SS3 and long-CSI decoding, the Home and End aliases, the CR LF and prompt rules (+388 together), and aligned help (+144, TIO-20). Each was measured; compacting the decoder saved 16 bytes, restructuring the help layout brought it down from +207, and removing a struct copy from `XelpNextTok` saved 8. With `XELP_HELP_PAD 0` (the tab), ARM Thumb FULL is 4938 bytes.
+- **About 5 KB on ARM Thumb and ESP32-S3 with everything on** (5102 and 5034 bytes, under the 5120-byte reference line). Other 32-bit ISAs were over 5 KB in 0.4.1 too (RISC-V rv32 5330, ESP8266 5075, ARM32 6746). The 5 KB line is a reference in the report, not a gate.
+- **RAM is unchanged** with CLI: the mask mark uses a spare bit of an existing field. KEY-only instances are 1 byte smaller on 8- and 16-bit targets (the CR LF flag now exists only with CLI). xelp's source has no mutable globals; static RAM (`.data` + `.bss`) measures 0 on every target whose toolchain reports it (18 of 22).
+
+### Project files
+- **SECURITY.md** - report vulnerabilities through GitHub's private advisory form; scope, testing, and a privacy statement (xelp collects no data).
+- **CODE_OF_CONDUCT.md** - the Contributor Covenant 2.1.
+- **Issue and pull request templates** - a bug report form that asks for version, target, toolchain and `xelp_ovr.h`; a feature request form; a PR checklist.
+- **License** - `LICENSE.txt` now covers 2005-2026 and names xelp; every source file carries the same copyright line and an `SPDX-License-Identifier: BSD-2-Clause` tag.
+- **README** - reorganized so install and quick start come first; release instructions moved to `release_management.md`. The mode diagram showed the switch keys in a chain; each key now goes straight to its mode.
+- **Quick start by platform** - `docs/quickstart.md` and `pages/quickstart.html`: install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal (C and C++) and Linux, each matching a CI-built example.
+- **Site** - a terminal guide page (`pages/terminal.html`) with an "At a glance" walkthrough of keys and screens, generated from `docs/terminal.md` with the quick start and porting pages (`make pages`; `make check` fails if a page is out of date). The porting page had fallen behind its Markdown. Every page links Quick Start and Terminal. The home page gains an Install section and drops stale claims (sizes, test counts, static RAM).
+- **Try it in the browser** - `pages/try.html` runs `xelp.c`, compiled to WebAssembly, against a simulated board with an RGB LED and an analog input. It shows line editing, history and KEY mode, with the C and C++ source of the console. `tools/build_web_demo.sh` rebuilds `pages/demo/console.wasm` (Clang with wasm32 and `wasm-ld`), and `make pages` puts the current source into the page.
+- **Copyright** - 2005-2026 everywhere: xelp grew out of earlier projects and was unified under the xelp name over a decade ago.
+- **Example transcripts** - the C++ example READMEs showed `xelp 0.4.0`; they now show 0.4.2.
+- **llms.txt** - updated for 0.4.2: THR forwarding, Ctrl+U, masked input, the terminal contract, argv needing CLI, and the security and conduct files.
+
+### Credits
+- The review, design, implementation and tests of this release were done with substantial help from Anthropic's Claude (Claude Code), under the maintainer's direction and review. The terminal contract (`docs/terminal.md`) was written by the maintainer with Claude's edits.
+
 ## [0.4.1] - 2026-12-03
 
 **0.4.0, published everywhere.** The library is the same as 0.4.0; only the version macro changed. The v0.4.0 tag was pushed, but its release workflow failed before publishing, so 0.4.0 reached the Arduino Library Manager (which reads tags) and nowhere else. 0.4.1 is the 0.4.0 library on GitHub Releases, PlatformIO and the ESP Component Registry, and the next version on the Arduino Library Manager. The 0.4.0 notes below describe the library changes. The v0.4.0 tag is left in place.

@@ -1,6 +1,6 @@
 # C++ platform examples
 
-Each directory is a complete, copy-ready xelp console for one platform, built on the portable C++ wrapper (`XelpCLI.h`; `XelpArduino.h` on Arduino). Copy one, change the lines marked `PORT:`, and add your commands to `commands.cpp`.
+Each directory is a complete, copy-ready xelp console for one platform, built on the portable C++ wrapper (`XelpCLI.h`; `XelpArduino.h` on Arduino). Copy one, change the lines marked `PORT:`, and add your commands to `commands.cpp`. [Quick start by platform](../../docs/quickstart.md) shows the core of each in a few lines; the [terminal guide](../../docs/terminal.md) describes what the console does with each key.
 
 | Platform | Directory | Console on |
 |---|---|---|

@@ -17,6 +17,10 @@ platform.
 - **C** - `examples/bare-metal` for one console, `examples/multi-instance`
   for several ports sharing one output function and one command table.
 
+For the shortest path on each platform, see [Quick start by platform](quickstart.md).
+What the console does with each key, and over serial or BLE, is in the
+[terminal guide](terminal.md).
+
 ## Overview
 
 The table lists every example. The C++ examples share one set of commands;

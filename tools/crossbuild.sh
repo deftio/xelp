@@ -8,6 +8,9 @@
 #   bash tools/crossbuild.sh --image      # make sure the image for this Dockerfile
 #                                         # exists and is :latest; no report
 #
+# XELP_SRC_DIR=<dir> measures another copy of src/ (for example an older
+# release checked out with git worktree) with this checkout's tools.
+#
 # Run from the repository root directory.
 
 set -e
@@ -32,7 +35,7 @@ do_run() {
     echo "Running cross-compilation report..."
     mkdir -p "$REPO_ROOT/build"
     docker run --rm --platform linux/amd64 \
-        -v "$REPO_ROOT/src:/xelp/src:ro" \
+        -v "${XELP_SRC_DIR:-$REPO_ROOT/src}:/xelp/src:ro" \
         -v "$SCRIPT_DIR/compactbuilds-docker.sh:/xelp/tools/compactbuilds-docker.sh:ro" \
         -v "$SCRIPT_DIR/extract_size.py:/xelp/tools/extract_size.py:ro" \
         -v "$REPO_ROOT/build:/xelp/build" \
@@ -40,6 +43,7 @@ do_run() {
     if [ -f "$REPO_ROOT/build/sizes.csv" ]; then
         echo ""
         echo "Size data written to build/sizes.csv"
+        python3 "$SCRIPT_DIR/size_tables.py" "$REPO_ROOT/build/sizes.csv"
         echo "Run 'bash tools/update_sizes.sh' to update docs."
     fi
 }
