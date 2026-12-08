@@ -19,6 +19,44 @@ Arduino layer (`XelpArduino.h`) sit on top of the C API.
 AGENTS.md and the guides below describe the behavior completely; an
 agent should not need to read `src/` to use xelp correctly.
 
+## At a glance
+
+What a console built with xelp does, before any detail:
+
+- **Three modes on one console** - CLI: type a line, press Enter, the
+  command runs (prompt, editing, history, help). KEY: each keypress runs
+  a function at once, for menus and jog controls. THR: keys pass through
+  to another device, for example AT commands to a modem or radio. ESC,
+  Ctrl+P and Ctrl+T switch modes, and any mode can be compiled out.
+- **Line editing** - typing inserts at the cursor; Left, Right, Home,
+  End, Delete, Backspace and Ctrl+U are decoded from the ANSI/VT100
+  sequences any terminal sends (PuTTY, screen, minicom, a BLE terminal
+  app). Without line editing,
+  input is append-only with Backspace and Ctrl+U.
+- **History** - Up and Down recall recent lines (4 by default); Down
+  past the newest brings back the line you were typing. Masked lines
+  are never saved.
+- **Help** - `help` lists every command with the description from its
+  table entry, aligned in columns. No table entry needed.
+- **Scripts** - `XelpParse` runs a const string of commands separated by
+  `;` or newlines, with `#` comments and quoted arguments. The same
+  table serves typed commands and scripts.
+- **Arguments and numbers** - read the raw line, iterate tokens, or get
+  argc/argv; numbers parse as decimal or hex with overflow detection.
+- **Passwords** - an echo mask shows `*` (or any character) and keeps
+  the line out of history.
+- **Several consoles at once** - each instance has its own line,
+  history, mode and output; for example USB serial and BLE side by side
+  on one ESP32, sharing one command table and one output function.
+- **Any byte stream** - xelp takes bytes in and gives characters out,
+  so the transport is yours: UART, USB CDC, BLE (the ESP32 examples use
+  the Nordic UART Service and include a Web Bluetooth terminal), or a
+  TCP socket over WiFi the same way (no socket example ships).
+- **Platforms with examples** - Arduino (AVR, ESP32, RP2040), ESP-IDF,
+  Raspberry Pi Pico SDK, bare-metal C and C++, and Linux/macOS, in C and
+  C++. `examples/cpp/esp32-arduino-ble` runs USB serial and BLE consoles
+  together; `examples/esp32c6-wifi` adds WiFi commands.
+
 ## Why use xelp
 
 - **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
