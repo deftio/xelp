@@ -205,19 +205,22 @@
 #endif
 
 /****************************************************************************************************
-  prompt string, leave undefined (commented out) for no prompt and to save space
-  if a fixed string is provided such as "xelp>" then all instances will use this prompt.
-  if set to (ths->mpPrompt) then per-instance console prompt is set via pointer.  (see examples)  This can be usesful when different
-  instances are listening on different ports and each should have a different prompt.
+  XELP_CLI_PROMPT -- the default CLI prompt (TIO-21).
 
-  for a per-instance prompt (eg each instance of the xelp interpreter running presents a different prompt such as ser1> and ser2> )
-  use this:
+  Each instance has its own prompt pointer, mpPrompt.  XelpInit points it at this string, and the CLI
+  prints whatever mpPrompt points to.  Change it per instance at any time, for example "ser1>" and
+  "ble>" on two ports, or "xelp-admin>" after a login:
 
-  #define XELP_CLI_PROMPT   (ths->mpPrompt)
+    XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");    C  (or assign myXelp.mpPrompt directly)
+    cli.setPrompt("ser1>");                      C++
 
-  Then use the macros in Xelp.h
-  XELP_SET_VAL_CLI_PROMPT(myXelp,"yourPrompt")   (myXelp is the instance variable, message will be only for that instance.)
+  The string is stored by pointer, not copied: it must be null-terminated and outlive its use.
+  A null pointer or "" prints no prompt.
 
+  #undef XELP_CLI_PROMPT in xelp_ovr.h to build without a prompt.  That also removes mpPrompt, so
+  XELP_SET_VAL_CLI_PROMPT and setPrompt() do not compile in that build.
+  In 0.4.2 and earlier the pointer was only used when this was set to (ths->mpPrompt).  That setting
+  still compiles (the instance then starts with no prompt until one is set) but is no longer needed.
 */
 #ifndef XELP_CLI_PROMPT
 #define XELP_CLI_PROMPT		"xelp>"
@@ -299,10 +302,10 @@
 
  xelp_ovr.h is included AFTER the defaults so that #undef works correctly.
 
- Example xelp_ovr.h -- per-instance prompt and no thru mode:
+ Example xelp_ovr.h -- a different default prompt and no thru mode:
 
    #undef  XELP_CLI_PROMPT
-   #define XELP_CLI_PROMPT   (ths->mpPrompt)
+   #define XELP_CLI_PROMPT   "dev>"
 
    #undef  XELP_ENABLE_THR
 
@@ -344,7 +347,7 @@
 #endif
 
 /* Auto-disable dependent features when their base is missing.
-   LINE_EDIT and ARGV require CLI; HISTORY requires LINE_EDIT.
+   LINE_EDIT, ARGV and the prompt require CLI; HISTORY requires LINE_EDIT.
    This prevents compile errors from invalid override combinations. */
 #if defined(XELP_ENABLE_LINE_EDIT) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_LINE_EDIT
@@ -357,6 +360,9 @@
 #endif
 #if defined(XELP_ENABLE_HISTORY) && !defined(XELP_ENABLE_LINE_EDIT)
 #undef XELP_ENABLE_HISTORY
+#endif
+#if defined(XELP_CLI_PROMPT) && !defined(XELP_ENABLE_CLI)
+#undef XELP_CLI_PROMPT	/* the prompt belongs to CLI: no field, no setter without it */
 #endif
 
 #endif  /* __XELP_CONFIG_H__ */

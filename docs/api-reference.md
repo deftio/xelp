@@ -1,7 +1,7 @@
 # API Reference
 
 All public types, functions, and macros defined in `xelp.h`, plus the C++
-wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.2.
+wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.3.
 For changes from 0.3.x, see [migration-0.4.md](migration-0.4.md).
 
 ## Types
@@ -105,7 +105,7 @@ to unbind one at run time.
 | `XELP_SET_FN_DEF_KEY(ths, fn)` | Set default KEY handler: called when no key matched |
 | `XELP_SET_APP_PTR(ths, ptr)` | Attach application context (set 0 to clear) |
 | `XELP_GET_APP_PTR(ths)` | Read application context (`void*`) |
-| `XELP_SET_VAL_CLI_PROMPT(ths, str)` | Set CLI prompt string (stored by pointer, must be null-terminated and remain valid) |
+| `XELP_SET_VAL_CLI_PROMPT(ths, str)` | Set this instance's prompt, at any time; it shows from the next prompt. Starts as `XELP_CLI_PROMPT`; 0 or `""` prints none. Stored by pointer, must be null-terminated and stay valid ([TIO-21](terminal.md#the-prompt)) |
 | `XELP_SET_ABOUT(ths, str)` | Change the about/help message (stored by pointer, must be null-terminated and remain valid) |
 
 ## Application Context (`mpAppPtr`)
@@ -659,13 +659,13 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Constants
 
-`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.2 is
-`0x00000402`. Settings in this table are described in
+`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.3 is
+`0x00000403`. Settings in this table are described in
 [configuration.md](configuration.md).
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `XELP_VERSION` | 0x00000402 | Library version (32-bit hex: `0x00MMmmpp`) |
+| `XELP_VERSION` | 0x00000403 | Library version (32-bit hex: `0x00MMmmpp`) |
 | `XELP_VER_MAJOR(v)` | | Extract major version byte |
 | `XELP_VER_MINOR(v)` | | Extract minor version byte |
 | `XELP_VER_PATCH(v)` | | Extract patch version byte |
@@ -689,7 +689,7 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 ## Build Profiles
 
 xelp is modular -- enable only what you need. Sizes are `.text` bytes of
-`xelp.o` for xelp 0.4.2, from `make sizes` (`dev/size_profiles.sh`):
+`xelp.o` for xelp 0.4.3, from `make sizes` (`dev/size_profiles.sh`):
 `arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb`, with every `XELP_ENABLE_*`
 flag off except the ones named. The cross-architecture tables in the
 README come from `make size-report` (plain `-mthumb`) and differ by a few
@@ -698,18 +698,18 @@ percent.
 | Profile | .text (bytes) | Flags |
 |---------|------------:|-------|
 | KEY only | 484 | `XELP_ENABLE_KEY` |
-| CLI only | 2156 | `XELP_ENABLE_CLI` |
-| CLI + help | 2491 | + `XELP_ENABLE_HELP` |
-| CLI + key | 2252 | CLI + `XELP_ENABLE_KEY` |
-| CLI + help + key | 2953 | CLI + both |
-| CLI + help + key + thru | 2993 | + `XELP_ENABLE_THR` |
-| CLI + line edit | 2716 | CLI + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 3051 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 3529 | + `XELP_ENABLE_KEY` |
+| CLI only | 2164 | `XELP_ENABLE_CLI` |
+| CLI + help | 2499 | + `XELP_ENABLE_HELP` |
+| CLI + key | 2256 | CLI + `XELP_ENABLE_KEY` |
+| CLI + help + key | 2957 | CLI + both |
+| CLI + help + key + thru | 2997 | + `XELP_ENABLE_THR` |
+| CLI + line edit | 2724 | CLI + `XELP_ENABLE_LINE_EDIT` |
+| CLI + LE + help | 3059 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3533 | + `XELP_ENABLE_KEY` |
 | + thru | 3573 | + `XELP_ENABLE_THR` |
-| + argv | 3918 | + `XELP_ENABLE_ARGV` |
-| + number output | 4306 | + `XELP_ENABLE_NUMOUT` |
-| + history (everything) | 4914 | + `XELP_ENABLE_HISTORY` |
+| + argv | 3926 | + `XELP_ENABLE_ARGV` |
+| + number output | 4314 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4922 | + `XELP_ENABLE_HISTORY` |
 
 Run `make sizes` to regenerate this table for your toolchain.
 
@@ -818,7 +818,7 @@ static const XelpCLI::Cmd kCmds[] = {
 | `setBackspace(XelpBkspFn)` | Backspace callback |
 | `setPassThru(XelpThruFn)` | Pass-through callback |
 | `setModeChangeHandler(XelpModeFn)` | Mode-change callback |
-| `setPrompt(const char*)` | Per-instance prompt (when `XELP_CLI_PROMPT` is `(ths->mpPrompt)`) |
+| `setPrompt(const char*)` | This console's prompt, at any time; `init()` sets `XELP_CLI_PROMPT`, `nullptr` prints none ([TIO-21](terminal.md#the-prompt)) |
 
 ### Input
 

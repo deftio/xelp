@@ -232,16 +232,17 @@ others LF, some send both). Only affects interactive input
 
 <h2 id="prompt">Prompt</h2>
 
-<p>The prompt can be shared by all instances or set per instance.</p>
+<p>Each instance has its own prompt, which starts as <code>XELP_CLI_PROMPT</code>.</p>
 <table>
 <thead><tr><th>Define</th><th>Default</th><th>Purpose</th></tr></thead>
 <tbody>
-<tr><td><code>XELP_CLI_PROMPT</code></td><td><code>"xelp&gt;"</code></td><td>String shown at CLI prompt</td></tr>
+<tr><td><code>XELP_CLI_PROMPT</code></td><td><code>"xelp&gt;"</code></td><td>The prompt every instance starts with. <code>#undef</code> it to build with no prompt (no <code>mpPrompt</code> field, and the setters do not compile)</td></tr>
 </tbody>
 </table>
-<p>For per-instance prompts, set to <code>(ths-&gt;mpPrompt)</code> and use
-<code>XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt&gt;")</code> at runtime (or
-<code>setPrompt()</code> in C++).</p>
+<p>Change an instance's prompt at any time with
+<code>XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1&gt;")</code> (or <code>setPrompt()</code> in C++).
+See <a href="terminal.html#the-prompt">TIO-21</a>. In 0.4.2 and earlier this needed
+<code>XELP_CLI_PROMPT</code> set to <code>(ths-&gt;mpPrompt)</code>; that is no longer necessary.</p>
 
 <h2 id="help">Help</h2>
 
@@ -304,7 +305,7 @@ Anything you don't touch keeps its default. The number types are the one
 exception: they are defined after <code>xelp_ovr.h</code>, so they need no <code>#undef</code>.</p>
 <pre><code>/* xelp_ovr.h example */
 #undef  XELP_CLI_PROMPT
-#define XELP_CLI_PROMPT   (ths-&gt;mpPrompt)
+#define XELP_CLI_PROMPT   "dev&gt;"   /* default prompt for every instance */
 
 #undef  XELP_ENABLE_THR    /* disable THR mode */
 

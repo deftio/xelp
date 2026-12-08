@@ -18,7 +18,7 @@ for embedded systems. Pure C, zero dynamic memory, no OS, no stdlib.
 Three files: `xelp.c`, `xelp.h`, `xelpcfg.h`. Compiles on 8-bit
 through 64-bit targets with any C89+ compiler. An optional C++ wrapper
 (`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
-Version 0.4.2.
+Version 0.4.3.
 
 This file is meant to be enough to use xelp correctly without reading
 `src/`. The behavior described here and in the linked guides is
@@ -48,6 +48,9 @@ What a console built with xelp does, before any detail:
   table serves typed commands and scripts.
 - **Arguments and numbers** - read the raw line, iterate tokens, or get
   argc/argv; numbers parse as decimal or hex with overflow detection.
+- **Prompts** - each console has its own prompt (`xelp>` by default),
+  changeable at any time: `ser1>` and `ble>` on two ports, or
+  `xelp-admin>` after a login.
 - **Passwords** - an echo mask shows `*` (or any character) and keeps
   the line out of history.
 - **Several consoles at once** - each instance has its own line,
@@ -72,7 +75,7 @@ when:
   (`xelp.o` has zero undefined symbols), and keeps all state in one
   `XELP` struct you own.
 - **The part is small** - from about 0.5 KB (KEY menus only) to about
-  5 KB of code with everything on (ARM Thumb), and 64 to 564 bytes of
+  5 KB of code with everything on (ARM Thumb), and 60 to 564 bytes of
   RAM per console. Features compile out one by one.
 - **The same commands serve people and scripts** - a command table entry
   is callable interactively, from a const ROM script (`XelpParse`), and
@@ -95,7 +98,7 @@ the target runs Linux with a real shell, use the shell.
 
 ### The terminal contract
 
-Interactive behavior is specified as 20 rules in
+Interactive behavior is specified as 21 rules in
 [docs/terminal.md](docs/terminal.md). Each rule has labelled tests, and
 `make io-contract` fails unless every rule has a passing assertion in
 every build it applies to (C, each feature profile, and C++ on every
@@ -123,13 +126,14 @@ compiler and standard tested).
 | TIO-18 | THR forwards decoded single-byte keys unchanged; multi-byte keys are not forwarded |
 | TIO-19 | A line longer than `XELP_CMDBUFSZ - 1` is discarded at Enter with `XELP_E_CMDBUFFULL`, never run truncated |
 | TIO-20 | Help descriptions line up past the longest name, capped at `XELP_HELP_PAD` |
+| TIO-21 | Each instance prints its own prompt, `XELP_CLI_PROMPT` until set; a setter that cannot work does not compile |
 
 ### How it is tested
 
 Every release passes all of these, locally and in CI:
 
 - **Unit tests** - about 2,500 cases (JumpBug, C89) with 100% line
-  coverage of `xelp.c`, run in 16 feature profiles and every mode
+  coverage of `xelp.c`, run in 17 feature profiles and every mode
   combination, with signed and unsigned `char`.
 - **Sanitizers** - the C and C++ suites and every profile under ASan and
   UBSan, any report fatal.
@@ -494,7 +498,7 @@ compile error. Because of that check, they cannot take `0`; use the
 | `XELP_SET_FN_DEF_KEY(ths, fn)` | Set default KEY handler |
 | `XELP_SET_APP_PTR(ths, ptr)` | Attach application context (set 0 to clear) |
 | `XELP_GET_APP_PTR(ths)` | Read application context (`void*`) |
-| `XELP_SET_VAL_CLI_PROMPT(ths, str)` | Set prompt (stored by pointer) |
+| `XELP_SET_VAL_CLI_PROMPT(ths, str)` | Set this instance's prompt, any time (stored by pointer; 0 or `""` = none) |
 | `XELP_SET_ABOUT(ths, str)` | Set about/help message (stored by pointer) |
 
 ---
@@ -961,14 +965,18 @@ input (`XelpParseKey`); script parsing always uses `\n`.
 
 ### Prompt configuration
 
-```c
-/* Fixed prompt (all instances share it) -- default */
-#define XELP_CLI_PROMPT  "xelp>"
+Each instance has its own prompt, `mpPrompt`. `XelpInit` sets it to
+`XELP_CLI_PROMPT` (default `"xelp>"`), and the CLI prints whatever it
+points to, so it can change at any time, even from a command
+([TIO-21](docs/terminal.md#the-prompt)):
 
-/* Per-instance prompt */
-#define XELP_CLI_PROMPT  (ths->mpPrompt)
-/* Then use: XELP_SET_VAL_CLI_PROMPT(cli, "mydev>"); */
+```c
+XELP_SET_VAL_CLI_PROMPT(cli, "ser1>");   /* C++: cli.setPrompt("ser1>") */
 ```
+
+`#undef XELP_CLI_PROMPT` builds with no prompt; the field and setters are
+then gone, so calling them does not compile. Older code that set
+`XELP_CLI_PROMPT` to `(ths->mpPrompt)` still builds but no longer needs it.
 
 ### Configuration override system
 
@@ -981,7 +989,7 @@ To customize without modifying source files:
 ```c
 /* xelp_ovr.h example */
 #undef  XELP_CLI_PROMPT
-#define XELP_CLI_PROMPT   (ths->mpPrompt)
+#define XELP_CLI_PROMPT   "dev>"   /* default prompt for every instance */
 
 #undef  XELP_ENABLE_THR    /* disable THR mode */
 
@@ -1141,7 +1149,7 @@ typedef struct XELP_tag {
     /* argc/argv scratch (if XELP_ENABLE_ARGV) */
     char      mArgvBuf[XELP_ARGVBUFSZ];
 
-    const char* mpPrompt;            /* if XELP_CLI_PROMPT is defined */
+    const char* mpPrompt;            /* this instance's prompt (CLI, XELP_CLI_PROMPT defined) */
 
     /* Key accumulator */
     XELPKEYCODE mKeyAccum;
@@ -1172,10 +1180,10 @@ typedef struct XELP_tag {
 ## Version information
 
 The version is one 32-bit hex value in `src/xelp.h`, packed as
-`0x00MMmmpp`. For 0.4.2 it is `0x00000402UL`.
+`0x00MMmmpp`. For 0.4.3 it is `0x00000403UL`.
 
 ```c
-#define XELP_VERSION      (0x00000402UL)  /* 0x00MMmmpp: 0.4.2 */
+#define XELP_VERSION      (0x00000403UL)  /* 0x00MMmmpp: 0.4.3 */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -1288,7 +1296,7 @@ Main `XelpCLI` members:
 | `commands(table)`, `keys(table)` | Set CLI / KEY table (pointer stored, no copy, no limit) |
 | `onUnknown(fn)` | `XELPRESULT fn(XelpCLI&, const char* line, int len)`, raw span; `nullptr` clears |
 | `setDefaultCommandHandler(fn)`, `setDefaultKeyHandler(fn)` | C-signature defaults (last registration wins) |
-| `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler`, `setPrompt` | Callbacks and prompt. Callbacks are typed (a wrong argument list does not compile); `nullptr` unbinds |
+| `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler`, `setPrompt` | Callbacks and this console's prompt. Callbacks are typed (a wrong argument list does not compile); `nullptr` unbinds |
 | `setAppPtr(p)`, `appPtr()` | Application context (same slot as `XELP_SET_APP_PTR`) |
 | `static from(XELP* x)` | The `XelpCLI` behind a callback's `XELP*` |
 | `raw()` | The underlying `XELP*` |
@@ -1592,19 +1600,19 @@ platform, and the C examples.
 
 ---
 
-## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.2)
+## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.3)
 
-| Configuration | .text (bytes) | 0.4.1 |
+| Configuration | .text (bytes) | 0.4.2 |
 |--------------|-------------:|------:|
-| KEY only | 484 | 424 |
-| CLI only | 2156 | 1928 |
-| CLI + line edit | 2716 | 2368 |
-| CLI + line edit + help + key | 3529 | 3045 |
-| + THR | 3573 | 3085 |
-| + argv + number output | 4306 | 3818 |
-| + history (everything on) | 4914 | 4390 |
+| KEY only | 484 | 484 |
+| CLI only | 2164 | 2156 |
+| CLI + line edit | 2724 | 2716 |
+| CLI + line edit + help + key | 3533 | 3529 |
+| + THR | 3573 | 3573 |
+| + argv + number output | 4314 | 4306 |
+| + history (everything on) | 4922 | 4914 |
 
-One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
+One console instance (`sizeof(XELP)`) on 32-bit targets is 60 bytes KEY
 only, 160 bytes with CLI, line edit and help, and 564 bytes with everything
 on (default buffers: 64-byte line, 4 history lines, 64-byte argv scratch).
 xelp itself keeps no static variables. `make size-report` measures every

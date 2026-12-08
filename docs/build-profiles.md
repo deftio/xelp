@@ -178,16 +178,13 @@ is included, so no `#undef` is needed:
 
 | Define | Default | Purpose |
 |--------|---------|---------|
-| `XELP_CLI_PROMPT` | `"xelp>"` | String shown at CLI prompt |
+| `XELP_CLI_PROMPT` | `"xelp>"` | The prompt every instance starts with; `#undef` for no prompt |
 
-For per-instance prompts, set to `(ths->mpPrompt)` and assign at runtime:
-
-```c
-#define XELP_CLI_PROMPT  (ths->mpPrompt)
-```
+Each instance's prompt can be changed at run time, with no override
+([TIO-21](terminal.md#the-prompt)):
 
 ```c
-XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");
+XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>");   /* C++: cli.setPrompt("ser1>") */
 ```
 
 ## Help Strings

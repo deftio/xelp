@@ -31,7 +31,7 @@
 <h1 id="api-reference">API Reference</h1>
 
 <p>All public types, functions, and macros defined in <code>xelp.h</code>, plus the C++
-wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.2.
+wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.3.
 For changes from 0.3.x, see <a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">migration-0.4.md</a>.</p>
 
 <h2 id="types">Types</h2>
@@ -132,7 +132,7 @@ to unbind one at run time.</p>
 <tr><td><code>XELP_SET_FN_DEF_KEY(ths, fn)</code></td><td>Set default KEY handler: called when no key matched</td></tr>
 <tr><td><code>XELP_SET_APP_PTR(ths, ptr)</code></td><td>Attach application context (set 0 to clear)</td></tr>
 <tr><td><code>XELP_GET_APP_PTR(ths)</code></td><td>Read application context (<code>void*</code>)</td></tr>
-<tr><td><code>XELP_SET_VAL_CLI_PROMPT(ths, str)</code></td><td>Set CLI prompt string (stored by pointer, must be null-terminated and remain valid)</td></tr>
+<tr><td><code>XELP_SET_VAL_CLI_PROMPT(ths, str)</code></td><td>Set this instance's prompt, at any time; it shows from the next prompt. Starts as <code>XELP_CLI_PROMPT</code>; 0 or <code>""</code> prints none. Stored by pointer, must be null-terminated and stay valid (<a href="terminal.html#the-prompt">TIO-21</a>)</td></tr>
 <tr><td><code>XELP_SET_ABOUT(ths, str)</code></td><td>Change the about/help message (stored by pointer, must be null-terminated and remain valid)</td></tr>
 </tbody>
 </table>
@@ -632,13 +632,13 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 
 <h2 id="constants">Constants</h2>
 
-<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.2 is
-<code>0x00000402</code>. Settings in this table are described in
+<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.3 is
+<code>0x00000403</code>. Settings in this table are described in
 <a href="configuration.html">configuration.md</a>.</p>
 <table>
 <thead><tr><th>Constant</th><th>Value</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>XELP_VERSION</code></td><td>0x00000402</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
+<tr><td><code>XELP_VERSION</code></td><td>0x00000403</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
 <tr><td><code>XELP_VER_MAJOR(v)</code></td><td></td><td>Extract major version byte</td></tr>
 <tr><td><code>XELP_VER_MINOR(v)</code></td><td></td><td>Extract minor version byte</td></tr>
 <tr><td><code>XELP_VER_PATCH(v)</code></td><td></td><td>Extract patch version byte</td></tr>
@@ -664,7 +664,7 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 <h2 id="build-profiles">Build Profiles</h2>
 
 <p>xelp is modular -- enable only what you need. Sizes are <code>.text</code> bytes of
-<code>xelp.o</code> for xelp 0.4.2, from <code>make sizes</code> (<code>dev/size_profiles.sh</code>):
+<code>xelp.o</code> for xelp 0.4.3, from <code>make sizes</code> (<code>dev/size_profiles.sh</code>):
 <code>arm-none-eabi-gcc -Os -mcpu=cortex-m0 -mthumb</code>, with every <code>XELP_ENABLE_*</code>
 flag off except the ones named. The cross-architecture tables on the home page
 come from <code>make size-report</code> (plain <code>-mthumb</code>) and differ by a few
@@ -673,18 +673,18 @@ percent.</p>
 <thead><tr><th>Profile</th><th>.text (bytes)</th><th>Flags</th></tr></thead>
 <tbody>
 <tr><td>KEY only</td><td>484</td><td><code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI only</td><td>2156</td><td><code>XELP_ENABLE_CLI</code></td></tr>
-<tr><td>CLI + help</td><td>2491</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + key</td><td>2252</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI + help + key</td><td>2953</td><td>CLI + both</td></tr>
-<tr><td>CLI + help + key + thru</td><td>2993</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>CLI + line edit</td><td>2716</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
-<tr><td>CLI + LE + help</td><td>3051</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + LE + help + key</td><td>3529</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI only</td><td>2164</td><td><code>XELP_ENABLE_CLI</code></td></tr>
+<tr><td>CLI + help</td><td>2499</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + key</td><td>2256</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI + help + key</td><td>2957</td><td>CLI + both</td></tr>
+<tr><td>CLI + help + key + thru</td><td>2997</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>CLI + line edit</td><td>2724</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
+<tr><td>CLI + LE + help</td><td>3059</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + LE + help + key</td><td>3533</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
 <tr><td>+ thru</td><td>3573</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>+ argv</td><td>3918</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
-<tr><td>+ number output</td><td>4306</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
-<tr><td>+ history (everything)</td><td>4914</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
+<tr><td>+ argv</td><td>3926</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
+<tr><td>+ number output</td><td>4314</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
+<tr><td>+ history (everything)</td><td>4922</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
 </tbody>
 </table>
 <p>Run <code>make sizes</code> to regenerate this table for your toolchain.</p>
@@ -803,7 +803,7 @@ static const XelpCLI::Cmd kCmds[] = {
 <tr><td><code>setBackspace(XelpBkspFn)</code></td><td>Backspace callback</td></tr>
 <tr><td><code>setPassThru(XelpThruFn)</code></td><td>Pass-through callback</td></tr>
 <tr><td><code>setModeChangeHandler(XelpModeFn)</code></td><td>Mode-change callback</td></tr>
-<tr><td><code>setPrompt(const char*)</code></td><td>Per-instance prompt (when <code>XELP_CLI_PROMPT</code> is <code>(ths-&gt;mpPrompt)</code>)</td></tr>
+<tr><td><code>setPrompt(const char*)</code></td><td>This console's prompt, at any time; <code>init()</code> sets <code>XELP_CLI_PROMPT</code>, <code>nullptr</code> prints none (<a href="terminal.html#the-prompt">TIO-21</a>)</td></tr>
 </tbody>
 </table>
 

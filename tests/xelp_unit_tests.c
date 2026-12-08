@@ -5880,6 +5880,13 @@ XELPRESULT test_BranchCoverage(void) {
  */
 #define T_EXPECT(ok, msg) do { if (JB_EXPECT((ok), (msg))) return XELP_E_ERR; } while (0)
 
+/* The default prompt in expected output; a build without one prints none (TIO-21). */
+#ifdef XELP_CLI_PROMPT
+#define T_PROMPT XELP_CLI_PROMPT
+#else
+#define T_PROMPT ""
+#endif
+
 typedef struct { char buf[1024]; int n; } TPort;
 
 static void tport_clear(TPort *p) { p->n = 0; p->buf[0] = 0; }
@@ -6723,7 +6730,7 @@ static XELPRESULT test_TerminalBridgeDeferred(void) {
     static const XELPCLIFuncMapEntry commands[] = {
         { &tio_bridge_later, "bridge", "enter THR" }, XELP_FUNC_ENTRY_LAST
     };
-    static const char expect[] = "bridge\nbridge on\n" XELP_CLI_PROMPT;
+    static const char expect[] = "bridge\nbridge on\n" T_PROMPT;
     XELP x;
     TPort out;
     int pass;
@@ -6777,6 +6784,95 @@ static void tio_console(XELP *x, TPort *out) {
     XELP_SET_FN_CLI(*x, tio_cmds);
 }
 
+/* TIO-21: each instance prints its own prompt, starting at XELP_CLI_PROMPT,
+   and a command can change it for the next prompt. */
+#ifdef XELP_CLI_PROMPT
+static XELPRESULT tio_su(XELP *x, const char *a, int n) {
+    (void)a; (void)n;
+    XELP_SET_VAL_CLI_PROMPT(*x, "xelp-admin>");
+    return XELP_S_OK;
+}
+static const XELPCLIFuncMapEntry tio_prompt_cmds[] = {
+    { &tio_go, "go", "print ok" },
+    { &tio_su, "su", "switch to the admin prompt" },
+    XELP_FUNC_ENTRY_LAST
+};
+#endif
+static XELPRESULT test_TIO_Prompt(void) {
+#ifdef XELP_CLI_PROMPT
+    XELP a, b;
+    TPort pa, pb;
+
+    tio_console(&a, &pa);
+    tio_console(&b, &pb);
+    T_EXPECT(a.mpPrompt != 0 && XelpStrEq(a.mpPrompt, XelpStrLen(a.mpPrompt), T_PROMPT) == XELP_S_OK,
+             "TIO-21: XelpInit sets the default prompt");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n" T_PROMPT), "TIO-21: the default prompt prints with no setup");
+
+    /* two consoles, two prompts, one table */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "ser1>");
+    XELP_SET_VAL_CLI_PROMPT(b, "ble>");
+    t2_type(&a, "go");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "go\nok\nser1>"), "TIO-21: console a prints its own prompt");
+    T_EXPECT(TPORT_IS(&pb, "\nble>"), "TIO-21: console b prints its own prompt");
+
+    /* a command changes the prompt; the change shows at the prompt after it */
+    tport_clear(&pa);
+    XELP_SET_FN_CLI(a, tio_prompt_cmds);
+    t2_type(&a, "su");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "su\nxelp-admin>"), "TIO-21: a command's new prompt prints after it");
+    tport_clear(&pb);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pb, "\nble>"), "TIO-21: changing one console's prompt leaves the other");
+
+    /* assigned directly, the same field */
+    tport_clear(&pa);
+    a.mpPrompt = "p>";
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\np>"), "TIO-21: assigning mpPrompt directly works the same");
+
+    /* null and empty print no prompt */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, 0);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a null prompt prints nothing");
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: an empty prompt prints nothing");
+
+    /* mute silences the prompt like any ordinary output */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "ser1>");
+    XELP_SET_OUT_ENABLE(a, 0);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(pa.n == 0, "TIO-21: mute silences the prompt");
+    XELP_SET_OUT_ENABLE(a, 1);
+
+    /* a copy keeps the prompt; init restores the default */
+    tport_clear(&pa);
+    XelpCopy(&b, &a);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\nser1>"), "TIO-21: a copy keeps its source's prompt");
+    tio_console(&a, &pa);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n" T_PROMPT), "TIO-21: XelpInit restores the default prompt");
+#elif defined(XELP_ENABLE_CLI)
+    XELP a;
+    TPort pa;
+
+    tio_console(&a, &pa);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a build without a prompt sends LF only");
+#endif
+    return XELP_S_OK;
+}
+
 /* TIO-08, TIO-12, TIO-14: the bytes Enter sends, in each output setting. */
 static XELPRESULT test_TIO_EnterBytes(void) {
     XELP x;
@@ -6786,7 +6882,7 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     t2_type(&x, "gox");
     XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "gox\b \b\nok\n" XELP_CLI_PROMPT), "TIO-12: normal echo bytes for gox, Backspace, Enter");
+    T_EXPECT(TPORT_IS(&out, "gox\b \b\nok\n" T_PROMPT), "TIO-12: normal echo bytes for gox, Backspace, Enter");
     T_EXPECT(XELP_R0(x) == XELP_S_OK, "TIO-12: r0 holds the command result");
 
     tport_clear(&out);
@@ -6794,7 +6890,7 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     t2_type(&x, "gox");
     XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "\nok\n" XELP_CLI_PROMPT), "TIO-08: echo off still sends the LF, output and prompt");
+    T_EXPECT(TPORT_IS(&out, "\nok\n" T_PROMPT), "TIO-08: echo off still sends the LF, output and prompt");
     XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
 
     tport_clear(&out);
@@ -6810,11 +6906,11 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     tport_clear(&out);
     XELP_SET_R0(x, 41);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "\n" XELP_CLI_PROMPT) && XELP_R0(x) == 41, "TIO-12: empty line sends LF and prompt, r0 unchanged");
+    T_EXPECT(TPORT_IS(&out, "\n" T_PROMPT) && XELP_R0(x) == 41, "TIO-12: empty line sends LF and prompt, r0 unchanged");
     tport_clear(&out);
     t2_type(&x, "   # note");
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(XELP_R0(x) == 41 && tport_has(&out, "\n" XELP_CLI_PROMPT), "TIO-12: spaces and comment leave r0 unchanged");
+    T_EXPECT(XELP_R0(x) == 41 && tport_has(&out, "\n" T_PROMPT), "TIO-12: spaces and comment leave r0 unchanged");
     t2_type(&x, "zz");
     XelpParseKey(&x, XELPKEY_ENTER);
     T_EXPECT(XELP_R0(x) == XELP_E_CMDNOTFOUND, "TIO-12: unknown command with no default handler");
@@ -6898,9 +6994,9 @@ static XELPRESULT test_TIO_EditingKeys(void) {
     tport_clear(&out);
     XelpParseKey(&x, XELPKEY_ENTER);
 #ifdef XELP_ENABLE_LINE_EDIT
-    T_EXPECT(TPORT_IS(&out, "\nsay hello|" XELP_CLI_PROMPT), "TIO-07: Enter runs the edited line");
+    T_EXPECT(TPORT_IS(&out, "\nsay hello|" T_PROMPT), "TIO-07: Enter runs the edited line");
 #else
-    T_EXPECT(TPORT_IS(&out, "\nsay hlloo|" XELP_CLI_PROMPT), "TIO-07: Enter runs the appended line");
+    T_EXPECT(TPORT_IS(&out, "\nsay hlloo|" T_PROMPT), "TIO-07: Enter runs the appended line");
 #endif
     /* Up and Down without history change nothing */
 #ifndef XELP_ENABLE_HISTORY
@@ -7447,6 +7543,7 @@ int run_tests(void) {
     JumpBug_RunUnit(test_TerminalBridgeDeferred,"TIO deferred mode handoff");
 #endif
     JumpBug_RunUnit(test_TIO_EnterBytes,"TIO Enter bytes");
+    JumpBug_RunUnit(test_TIO_Prompt,"TIO prompt per instance");
     JumpBug_RunUnit(test_TIO_EditingKeys,"TIO editing keys");
 #if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
     JumpBug_RunUnit(test_TIO_History,"TIO history");

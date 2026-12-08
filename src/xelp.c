@@ -610,6 +610,9 @@ XELPRESULT XelpInit 	 (
 	   KEY-only builds (XELP_CONFIG_OVERRIDE with only XELP_ENABLE_KEY)
 	   fail to compile. */
 	XELP_XB_INIT(ths->mCmdXB,ths->mCmdMsgBuf,XELP_CMDBUFSZ-1);
+#ifdef XELP_CLI_PROMPT
+	ths->mpPrompt = XELP_CLI_PROMPT;	/* the default; set per instance with XELP_SET_VAL_CLI_PROMPT (TIO-21) */
+#endif
 #elif defined(XELP_ENABLE_KEY)
 	ths->mCurMode = XELP_MODE_KEY;
 #elif defined(XELP_ENABLE_THR)
@@ -1160,7 +1163,7 @@ static void _xelpHandleEnter(XELP *ths) {
 	}
 	_xelpResetLine(ths);
 #ifdef XELP_CLI_PROMPT
-	if (ths->mCurMode == XELP_MODE_CLI) XelpOut(ths, XELP_CLI_PROMPT, -1);
+	if (ths->mCurMode == XELP_MODE_CLI) XelpOut(ths, ths->mpPrompt, -1);	/* 0 prints nothing (TIO-21) */
 #endif
 }
 

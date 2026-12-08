@@ -45,7 +45,7 @@ extern "C"
 {
 #endif
 
-#define XELP_VERSION      (0x00000402UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
+#define XELP_VERSION      (0x00000403UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -328,8 +328,8 @@ typedef struct XELP_tag
 	char					mArgvBuf[XELP_ARGVBUFSZ]; /* scratch buffer for XelpBuf2Argv    */
 #endif
 
-#ifdef XELP_CLI_PROMPT 						 /* prompt for CLI enabled                      */
-	const char*				mpPrompt;		 /* prompt at beginning of CLI e.g. xelp>		*/
+#ifdef XELP_CLI_PROMPT 						 /* CLI prompt enabled (xelpcfg.h)              */
+	const char*				mpPrompt;		 /* this instance's prompt; XelpInit sets XELP_CLI_PROMPT, 0 = none */
 #endif	
 
 	/* Key accumulator for multi-byte sequences (e.g. arrow keys) */
@@ -435,7 +435,7 @@ XELPRESULT XelpInit (XELP *ths, const char *pAboutMsg);			    /* initialize inst
 #define XELP_SET_APP_PTR(ths,ptr)  ((ths).mpAppPtr = (ptr))
 #define XELP_GET_APP_PTR(ths)      ((ths).mpAppPtr)
 
-#define XELP_SET_VAL_CLI_PROMPT(ths,prompt)	(ths.mpPrompt=prompt)   /* stored by ptr: must be \0 terminated, must outlive instance */
+#define XELP_SET_VAL_CLI_PROMPT(ths,prompt)	((ths).mpPrompt = (prompt))   /* per instance, any time; stored by ptr: \0 terminated, must outlive its use (TIO-21) */
 
 /* Register access macros -- callee-clobbers-all convention.
    R0: command status (written by engine after dispatch).

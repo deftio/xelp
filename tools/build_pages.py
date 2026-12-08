@@ -204,7 +204,7 @@ DEMOS = [
     demo("A line that is too long",
          typed("echo xxxx…") + " (70 characters) " + keys("Enter") + " " + typed("info") + " " + keys("Enter"),
          screen(f'{P}<span class="cmd">echo {"x" * 58}</span>\n'
-                f'{P}<span class="cmd">info</span>\n<span class="output">xelp 0.4.2</span>\n{P}'),
+                f'{P}<span class="cmd">info</span>\n<span class="output">xelp 0.4.3</span>\n{P}'),
          "Echo stops when the line buffer is full. Enter then discards the line instead of running "
          "a cut-off command, and reports it in <code>r0</code>. The next line works normally.",
          '<a href="#full-line">TIO-19</a>'),

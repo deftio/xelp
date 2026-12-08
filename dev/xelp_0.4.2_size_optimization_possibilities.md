@@ -189,3 +189,56 @@ The first pass can be a small action-mapping experiment and a linked AVR
 memory experiment. A repeatable saving of a few hundred bytes with clearer
 code is a good outcome. The report should show where the savings land so
 the project can make a deliberate trade across targets and profiles.
+
+## First measurements on `dev-size-reduction`
+
+The experimental branch starts from released tag `v0.4.2` (`8efacf5`).
+Three scratch builds changed only the CLI multi-byte key dispatch.
+The tokenizer, decoder, and public keycodes were common to all three.
+
+1. **Suffix switch.** Check the shared CSI prefix once and switch on the
+   bytes after it.
+2. **Indexed actions with a switch.** Look up the short and numbered
+   forms in two eight-byte tables, then switch on an editor action.
+3. **Indexed actions with direct dispatch.** Use the same tables and
+   encode cursor direction and the move-to-boundary flag in the action
+   number. Dispatch cursor movement, Delete, and history through direct
+   conditions.
+
+Each cell lists **CLI / CLI with history / FULL** in that order. The
+baseline column shows released object bytes, including read-only data.
+The experiment columns show the change in bytes. Builds used the same
+target compilers and options as the measurements above, including
+`-std=c89 -Os -ffreestanding -fno-stack-protector`.
+
+| Target | Released object sizes | Suffix switch | Action switch | Direct actions |
+|---|---:|---:|---:|---:|
+| RP2040 | 3,541 / 4,077 / 4,854 | −16 / −32 / −32 | −28 / −28 / −28 | **−60 / −72 / −72** |
+| ESP32-S3 | 3,663 / 4,151 / 5,014 | −12 / +12 / +12 | −8 / −8 / −8 | **−84 / −80 / −72** |
+| ESP32-C3 | 4,334 / 4,964 / 5,988 | +2 / +14 / +14 | +6 / −4 / −4 | **−50 / −100 / −100** |
+| ATmega328P | 6,209 / 7,167 / 8,437 | −22 / −6 / −2 | −40 / −50 / −46 | **−112 / −190 / −182** |
+
+The suffix switch and action switch added `__gnu_thumb1_case_shi` and
+`__gnu_thumb1_case_uqi` respectively on Cortex-M0+. The action switch also
+added `__tablejump2__` on AVR with history. Direct actions added no
+undefined symbols relative to the released object on any sampled target.
+Its use of direct branches kept Cortex-M0+ self-contained.
+
+All three experiments matched the baseline pass counts in the host unit
+suite with `-funsigned-char`. The default build passed 2,501 assertions,
+line editing without history passed 2,427, and append-only passed 2,372.
+The linked tests below measured direct actions with `--gc-sections`.
+They used the same [two-console Cortex-M0+ probe](../tools/linksize/app_c.c)
+and one-console AVR probe described above.
+
+| Target | Linked flash saved, CLI / CLI with history / FULL | Linked static RAM change |
+|---|---:|---:|
+| RP2040, `-nostdlib` | 56 / 72 / 68 B | 0 B |
+| ATmega328P | 112 / 190 / 182 B | +16 B from the tables in `.data` |
+
+Direct actions are the strongest variant in this first pass. The 16-byte
+AVR SRAM cost matters on the same target where the flash saving is
+largest. A follow-up can compare an equivalent mapping using immediate
+values or AVR program-memory reads. Keep the variant in scratch while
+comparing those options and running the broader terminal matrix. The
+current local harness is `tmp/xelp-size-key-probe.py`.

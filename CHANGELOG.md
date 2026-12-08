@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.3] - unreleased
+
+### Behavior changes
+- **Per-instance prompts work in the default build** (TIO-21, #32). `XelpInit` sets each instance's prompt to `XELP_CLI_PROMPT` (`xelp>`), and the CLI prints the instance's prompt, so `XELP_SET_VAL_CLI_PROMPT`, `setPrompt()` or assigning `mpPrompt` takes effect at the next prompt, including from a command. Before, the default build always printed `XELP_CLI_PROMPT` and silently ignored the setter unless `xelp_ovr.h` set `XELP_CLI_PROMPT` to `(ths->mpPrompt)`; that setting still builds and is no longer needed. A null or empty prompt prints none. `#undef XELP_CLI_PROMPT` builds with no prompt, and then the setters do not compile; a build without CLI has no prompt field either, so a KEY-only console is one pointer smaller (60 bytes instead of 64 on 32-bit).
+
+### Fixed
+- **`XELP_SET_VAL_CLI_PROMPT` did not take an expression** such as `*p`, unlike the other setters; its argument is now parenthesized.
+- **`examples/esp32-wifi`** called `setPrompt()` without the override, so it showed `xelp>`; it now shows `wifi>` and `esp32>` as written.
+
+### Size
+- Cortex-M0 (`-Os`, `make sizes`): 0 to 8 bytes more per profile; everything on is 4922 bytes (was 4914), and KEY only is unchanged at 484.
+
+### Tests
+- TIO-21 in the terminal contract, with unit tests (two consoles, a command that changes its own prompt, null and empty prompts, copy and re-init), C++ and `XelpArduino` checks, a `no-prompt` profile, and must-fail compile tests for the setters in a build without a prompt.
+
+### Credits
+- Done with Anthropic's Claude (Claude Code), under the maintainer's direction and review.
+
 ## [0.4.2] - 2026-12-07
 
 ### Behavior changes

@@ -83,7 +83,7 @@ this page is the full reference: every key, byte and rule, with the tests that c
 <p class="keys"><span class="typed">echo xxxx…</span> (70 characters) <kbd>Enter</kbd> <span class="typed">info</span> <kbd>Enter</kbd></p>
 <div class="terminal"><div class="terminal-bar"><span class="terminal-dot red"></span><span class="terminal-dot yellow"></span><span class="terminal-dot green"></span></div><div class="terminal-body"><span class="prompt">xelp&gt;</span><span class="cmd">echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx</span>
 <span class="prompt">xelp&gt;</span><span class="cmd">info</span>
-<span class="output">xelp 0.4.2</span>
+<span class="output">xelp 0.4.3</span>
 <span class="prompt">xelp&gt;</span></div></div>
 <p>Echo stops when the line buffer is full. Enter then discards the line instead of running a cut-off command, and reports it in <code>r0</code>. The next line works normally. <span class="rule"><a href="#full-line">TIO-19</a></span></p>
 </div>
@@ -454,7 +454,7 @@ XelpParseKey(&amp;cli, c);
 <li><strong>Settings</strong> — Define <code>XELP_ENTER_CR</code> or <code>XELP_ENTER_LF</code> to enable the respective byte. With neither defined, LF is Enter. <a href="configuration.html#enter-key-detection">Configuration guide</a></li>
 </ul>
 <h3 id="what-enter-prints">What Enter prints</h3>
-<p><strong>TIO-12 What Enter prints.</strong> CLI Enter sends LF first, then dispatches the line. It prints the configured prompt afterward if CLI is still active and ordinary output is enabled.</p>
+<p><strong>TIO-12 What Enter prints.</strong> CLI Enter sends LF first, then dispatches the line. It prints the instance's prompt (TIO-21) afterward if CLI is still active and ordinary output is enabled.</p>
 <table>
 <thead>
 <tr>
@@ -477,7 +477,7 @@ XelpParseKey(&amp;cli, c);
 <li><strong>Submission result</strong> — Read <code>r0</code> with <code>XELP_R0(cli)</code> in C or <code>cli.r0()</code> in C++. CLI stores the last dispatch result. A line with no command, including an empty, spaces-only, or comment-only line, leaves <code>r0</code> unchanged. An overlong line sets <code>XELP_E_CMDBUFFULL</code> without dispatching. These submissions still send LF and the configured prompt when output is enabled.</li>
 <li><strong>Output settings apply at each step</strong> — Echo-off still allows the submission LF. Mute applies when each byte would be sent, so a command can leave its initial LF visible and silence the prompt.</li>
 <li><strong>Command switches away from CLI</strong> — The initial LF still belongs to the CLI submission. There is no trailing CLI prompt. If the submission used CR LF, the following LF stays with that submission and never reaches the new mode.</li>
-<li><strong>First prompt</strong> — Initialization and mode switches are silent. The application can print a prompt at startup or on return to CLI. <code>XelpParse</code> dispatches a buffer of commands without automatic echo, history, or a prompt.</li>
+<li><strong>First prompt</strong> — Initialization and mode switches are silent. The application can print the prompt at startup or on return to CLI, for example <code>XelpOut(&amp;cli, cli.mpPrompt, 0)</code>. <code>XelpParse</code> dispatches a buffer of commands without automatic echo, history, or a prompt.</li>
 </ul>
 <p>For the <code>bridge</code> command above, start in CLI with normal echo, raw LF output, no output from the mode-change callback, and a pass-through callback that captures bytes. These are the bytes sent after each input, independent of how the input is packetized.</p>
 <table>
@@ -747,6 +747,37 @@ help        list commands
 <li><strong>SS3 (<code>ESC O</code>)</strong> — Consume one printable suffix. The listed sequences map to the corresponding arrow, Home or End keycodes. Other printable suffixes are ignored with their prefix.</li>
 <li><strong>Broken sequences</strong> — A byte that cannot belong to an in-progress CSI or SS3 sequence cancels the prefix. xelp handles that byte once as fresh input. For example, <code>ESC [ Ctrl+U</code> in CLI clears the line, and <code>ESC [ Ctrl+T</code> can switch to THR. A <em>bare</em> Esc follows the lookahead rule above, so <code>Esc Ctrl+U</code> can switch to KEY before Ctrl+U is handled.</li>
 </ul>
+<h3 id="the-prompt">The prompt</h3>
+<p><strong>TIO-21 The prompt.</strong> Each instance has its own prompt. <code>XelpInit</code> sets it to <code>XELP_CLI_PROMPT</code> (default <code>xelp&gt;</code>), and the CLI prints whatever the instance's prompt is at that moment.</p>
+<ul>
+<li><strong>Set it any time</strong> - <code>XELP_SET_VAL_CLI_PROMPT(cli, "ser1&gt;")</code> in C, <code>cli.setPrompt("ser1&gt;")</code> in C++, or assign <code>cli.mpPrompt</code> directly. The new prompt shows at the next prompt, including the one after the command that set it.</li>
+<li><strong>Per console</strong> - two consoles can show <code>ser1&gt;</code> and <code>ble&gt;</code> from one command table, and a command can change its own console's prompt, for example to <code>xelp-admin&gt;</code> after a login. Other consoles keep theirs.</li>
+<li><strong>Stored by pointer</strong> - the string is not copied. It must be null-terminated and stay valid while it is the prompt. A null pointer or <code>""</code> prints no prompt.</li>
+<li><strong>Copies and init</strong> - <code>XelpCopy</code> keeps the source's prompt; <code>XelpInit</code>, <code>init()</code> and <code>begin()</code> restore the default.</li>
+<li><strong>Without a prompt</strong> - <code>#undef XELP_CLI_PROMPT</code> in <code>xelp_ovr.h</code> builds with no prompt: Enter sends LF only, and the setters do not compile. A build without CLI has no prompt either.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Input, <code>a</code> and <code>b</code> sharing one table</th>
+<th>Output on <code>a</code></th>
+<th>Output on <code>b</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code>: prompt <code>ser1&gt;</code>, <code>b</code>: prompt <code>ble&gt;</code>, Enter on each</td>
+<td><code>\nser1&gt;</code></td>
+<td><code>\nble&gt;</code></td>
+</tr>
+<tr>
+<td><code>a</code>: <code>su</code> (a command that sets <code>xelp-admin&gt;</code>), Enter</td>
+<td><code>su\nxelp-admin&gt;</code></td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
+<p>In 0.4.2 and earlier the default build always printed <code>XELP_CLI_PROMPT</code> and ignored the setter unless <code>xelp_ovr.h</code> set <code>XELP_CLI_PROMPT</code> to <code>(ths-&gt;mpPrompt)</code>. That setting still compiles, and the instance then starts with no prompt until one is set; it is no longer needed.</p>
 <h2 id="lost-bytes-reconnects-and-several-consoles">Lost bytes, reconnects and several consoles</h2>
 <p>These rules are for the port code that feeds xelp.</p>
 <p><strong>TIO-06 Feeding input and recovering.</strong></p>
@@ -885,6 +916,11 @@ help        list commands
 <td>TIO-20</td>
 <td>Help layout</td>
 <td><a href="#help">Help</a></td>
+</tr>
+<tr>
+<td>TIO-21</td>
+<td>The prompt</td>
+<td><a href="#the-prompt">The prompt</a></td>
 </tr>
 </tbody>
 </table>

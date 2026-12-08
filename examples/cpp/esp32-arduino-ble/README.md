@@ -39,7 +39,7 @@ usb
 xelp>admin
 admin ok, uptime 42 s
 xelp>info
-xelp 0.4.2
+xelp 0.4.3
 ```
 
 Over BLE, the same commands, except:

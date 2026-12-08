@@ -112,17 +112,18 @@ xelp> led 1
 xelp>
 ```
 
-The prompt string is settable per instance:
+Each console has its own prompt. It starts as `xelp>` (`XELP_CLI_PROMPT`)
+and can be changed at any time, so each port shows which interface you are
+on, or a command can switch to `xelp-admin>` after a login:
 
 ```c
-XELP_SET_VAL_CLI_PROMPT(cli, "mydev>");
+XELP_SET_VAL_CLI_PROMPT(cli, "mydev>");   /* C++: cli.setPrompt("mydev>") */
 ```
 
 The prompt is stored by pointer, not copied. It must be a null-terminated
-string that remains valid for the life of the instance (string literal,
-static, or global -- not a stack buffer that goes out of scope).
-
-Prompts can be global (all instances share a prompt), or per-instance (each peripheral gets its own prompt)
+string that stays valid while it is the prompt (string literal, static, or
+global -- not a stack buffer that goes out of scope). See
+[TIO-21](docs/terminal.md#the-prompt).
 
 Coming from 0.3.x? The callbacks, number functions and C++ wrapper changed in
 0.4.0. See [Migrating to 0.4.0](docs/migration-0.4.md).

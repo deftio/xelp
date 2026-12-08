@@ -148,15 +148,16 @@ others LF, some send both). Only affects interactive input
 
 ## Prompt
 
-The prompt can be shared by all instances or set per instance.
+Each instance has its own prompt, which starts as `XELP_CLI_PROMPT`.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
-| `XELP_CLI_PROMPT` | `"xelp>"` | String shown at CLI prompt |
+| `XELP_CLI_PROMPT` | `"xelp>"` | The prompt every instance starts with. `#undef` it to build with no prompt (no `mpPrompt` field, and the setters do not compile) |
 
-For per-instance prompts, set to `(ths->mpPrompt)` and use
-`XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt>")` at runtime (or
-`setPrompt()` in C++).
+Change an instance's prompt at any time with
+`XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>")` (or `setPrompt()` in C++).
+See [TIO-21](terminal.md#the-prompt). In 0.4.2 and earlier this needed
+`XELP_CLI_PROMPT` set to `(ths->mpPrompt)`; that is no longer necessary.
 
 ## Help
 
@@ -223,7 +224,7 @@ exception: they are defined after `xelp_ovr.h`, so they need no `#undef`.
 ```c
 /* xelp_ovr.h example */
 #undef  XELP_CLI_PROMPT
-#define XELP_CLI_PROMPT   (ths->mpPrompt)
+#define XELP_CLI_PROMPT   "dev>"   /* default prompt for every instance */
 
 #undef  XELP_ENABLE_THR    /* disable THR mode */
 
