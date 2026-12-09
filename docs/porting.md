@@ -243,6 +243,24 @@ Watch `int` size (16-bit on MSP430). If you need 32-bit registers, override
 #define XELPREG long
 ```
 
+## Compiler Support Routines
+
+xelp's source calls no C library function and does no division, so
+`xelp.o` has no undefined symbols with the flags the project tests
+(`make symcheck`, and `make m0-check` on Cortex-M0, RV32, Xtensa LX7 and
+MSP430). A compiler can still choose to call its own support library
+(libgcc) for some code shapes. The case to know about:
+
+- **Cortex-M0 switch tables** - GCC may build a jump table for a
+  `switch`, or for a chain of `==` tests on small values, and call
+  `__gnu_thumb1_case_uqi` or `__gnu_thumb1_case_shi` to index it. xelp is
+  written to avoid this, but another GCC version or different flags
+  could produce one.
+
+Every normal link includes libgcc, so this only matters if you link with
+`-nostdlib` and without `-lgcc`. If the linker reports one of these
+symbols, add `-lgcc`, or compile `xelp.c` with `-fno-jump-tables`.
+
 ## Cross-Compilation Test
 
 The `tools/compactbuilds-docker.sh` script compiles xelp with various

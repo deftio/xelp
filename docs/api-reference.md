@@ -425,7 +425,9 @@ XELPRESULT XelpBuf2Argv(XELP *ths, const char *args, int len,
 Tokenize `args` into `argv[0]..argv[argc-1]`. `argv[0]` is the command
 name (per argc/argv convention). Returns `XELP_E_ERR` if input exceeds
 `XELP_ARGVBUFSZ` or there are more than `maxargs` tokens. The tokens are
-valid until the next call that uses the scratch buffer.
+valid until the next call that uses the scratch buffer. `args` may itself
+be one of those tokens, to split a quoted argument again; the new tokens
+then replace the old ones.
 
 ### `XELP_PARSE_ARGV`
 
@@ -697,19 +699,19 @@ percent.
 
 | Profile | .text (bytes) | Flags |
 |---------|------------:|-------|
-| KEY only | 484 | `XELP_ENABLE_KEY` |
-| CLI only | 2164 | `XELP_ENABLE_CLI` |
-| CLI + help | 2499 | + `XELP_ENABLE_HELP` |
-| CLI + key | 2256 | CLI + `XELP_ENABLE_KEY` |
-| CLI + help + key | 2957 | CLI + both |
-| CLI + help + key + thru | 2997 | + `XELP_ENABLE_THR` |
-| CLI + line edit | 2724 | CLI + `XELP_ENABLE_LINE_EDIT` |
-| CLI + LE + help | 3059 | + `XELP_ENABLE_HELP` |
-| CLI + LE + help + key | 3533 | + `XELP_ENABLE_KEY` |
-| + thru | 3573 | + `XELP_ENABLE_THR` |
-| + argv | 3926 | + `XELP_ENABLE_ARGV` |
-| + number output | 4314 | + `XELP_ENABLE_NUMOUT` |
-| + history (everything) | 4922 | + `XELP_ENABLE_HISTORY` |
+| KEY only | 468 | `XELP_ENABLE_KEY` |
+| CLI only | 2036 | `XELP_ENABLE_CLI` |
+| CLI + help | 2375 | + `XELP_ENABLE_HELP` |
+| CLI + key | 2124 | CLI + `XELP_ENABLE_KEY` |
+| CLI + help + key | 2810 | CLI + both |
+| CLI + help + key + thru | 2842 | + `XELP_ENABLE_THR` |
+| CLI + line edit | 2471 | CLI + `XELP_ENABLE_LINE_EDIT` |
+| CLI + LE + help | 2814 | + `XELP_ENABLE_HELP` |
+| CLI + LE + help + key | 3253 | + `XELP_ENABLE_KEY` |
+| + thru | 3289 | + `XELP_ENABLE_THR` |
+| + argv | 3630 | + `XELP_ENABLE_ARGV` |
+| + number output | 3978 | + `XELP_ENABLE_NUMOUT` |
+| + history (everything) | 4370 | + `XELP_ENABLE_HISTORY` |
 
 Run `make sizes` to regenerate this table for your toolchain.
 

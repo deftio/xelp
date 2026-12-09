@@ -406,7 +406,9 @@ token. The input line is not modified.</p>
 <p>Tokenize <code>args</code> into <code>argv[0]..argv[argc-1]</code>. <code>argv[0]</code> is the command
 name (per argc/argv convention). Returns <code>XELP_E_ERR</code> if input exceeds
 <code>XELP_ARGVBUFSZ</code> or there are more than <code>maxargs</code> tokens. The tokens are
-valid until the next call that uses the scratch buffer.</p>
+valid until the next call that uses the scratch buffer. <code>args</code> may itself
+be one of those tokens, to split a quoted argument again; the new tokens
+then replace the old ones.</p>
 
 <h3 id="xelp_parse_argv"><code>XELP_PARSE_ARGV</code></h3>
 
@@ -672,19 +674,19 @@ percent.</p>
 <table>
 <thead><tr><th>Profile</th><th>.text (bytes)</th><th>Flags</th></tr></thead>
 <tbody>
-<tr><td>KEY only</td><td>484</td><td><code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI only</td><td>2164</td><td><code>XELP_ENABLE_CLI</code></td></tr>
-<tr><td>CLI + help</td><td>2499</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + key</td><td>2256</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>CLI + help + key</td><td>2957</td><td>CLI + both</td></tr>
-<tr><td>CLI + help + key + thru</td><td>2997</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>CLI + line edit</td><td>2724</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
-<tr><td>CLI + LE + help</td><td>3059</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
-<tr><td>CLI + LE + help + key</td><td>3533</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
-<tr><td>+ thru</td><td>3573</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
-<tr><td>+ argv</td><td>3926</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
-<tr><td>+ number output</td><td>4314</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
-<tr><td>+ history (everything)</td><td>4922</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
+<tr><td>KEY only</td><td>468</td><td><code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI only</td><td>2036</td><td><code>XELP_ENABLE_CLI</code></td></tr>
+<tr><td>CLI + help</td><td>2375</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + key</td><td>2124</td><td>CLI + <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>CLI + help + key</td><td>2810</td><td>CLI + both</td></tr>
+<tr><td>CLI + help + key + thru</td><td>2842</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>CLI + line edit</td><td>2471</td><td>CLI + <code>XELP_ENABLE_LINE_EDIT</code></td></tr>
+<tr><td>CLI + LE + help</td><td>2814</td><td>+ <code>XELP_ENABLE_HELP</code></td></tr>
+<tr><td>CLI + LE + help + key</td><td>3253</td><td>+ <code>XELP_ENABLE_KEY</code></td></tr>
+<tr><td>+ thru</td><td>3289</td><td>+ <code>XELP_ENABLE_THR</code></td></tr>
+<tr><td>+ argv</td><td>3630</td><td>+ <code>XELP_ENABLE_ARGV</code></td></tr>
+<tr><td>+ number output</td><td>3978</td><td>+ <code>XELP_ENABLE_NUMOUT</code></td></tr>
+<tr><td>+ history (everything)</td><td>4370</td><td>+ <code>XELP_ENABLE_HISTORY</code></td></tr>
 </tbody>
 </table>
 <p>Run <code>make sizes</code> to regenerate this table for your toolchain.</p>

@@ -250,7 +250,7 @@ on) and removes what is not needed.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Size: about 520 bytes on ARM Thumb, 1000 on AVR
+Size: about 510 bytes on ARM Thumb, 960 on AVR
 
 ### CLI with help
 
@@ -263,10 +263,10 @@ Size: about 520 bytes on ARM Thumb, 1000 on AVR
 #undef XELP_ENABLE_THR
 ```
 
-Size: about 3 KB on ARM Thumb, 5.4 KB on AVR
+Size: about 2.7 KB on ARM Thumb, 4.9 KB on AVR
 
 ### Full
 
 Use the defaults, with no `xelp_ovr.h`.
 
-Size: about 5.1 KB on ARM Thumb, 8.6 KB on AVR
+Size: about 4.6 KB on ARM Thumb, 7.4 KB on AVR

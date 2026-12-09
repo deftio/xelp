@@ -174,25 +174,36 @@ bash tools/update_sizes.sh path/to/sizes.csv
 **`xelp_parser_sm_gen.py`** -- Generate the parser state machine transition
 tables used by the tokenizer in `xelp.c`.
 
-Requires Python 3.7+ (also works with Python 2.7).
+Requires Python 3.7+.
 
 ```
-# Generate default output files
+# Write the table to xelp_psm_tables.c
 python3 tools/xelp_parser_sm_gen.py
 
-# Specify output filenames
-python3 tools/xelp_parser_sm_gen.py -p my_tables.c -b my_tables_brkts.c
+# Specify the output file
+python3 tools/xelp_parser_sm_gen.py -p my_tables.c
+
+# Compare the tables in xelp.c with the generator (part of make lint)
+python3 tools/xelp_parser_sm_gen.py --check src/xelp.c
 ```
 
 The state machine defines how the tokenizer walks through input characters,
 handling whitespace, comments, quoted strings, escape sequences, and
-statement terminators. The generator outputs two C files:
+statement terminators. The generator writes the tables in the packed form
+`xelp.c` reads: two bytes per entry, built with `_PSM(ch, flags, next)`,
+with the exec flags in the high nibble and the next state in the low
+nibble, and a jump table of byte offsets. It refuses a table whose flags or
+states need more than 4 bits, or a state without a final default (0)
+entry.
 
-- **`xelp_psm_tables.c`** -- Standard parser state table.
-- **`xelp_psm_tables_brkts.c`** -- Extended table with bracket support.
+To change the tokenizer, edit the table in the generator, generate it, and
+paste the table and jump table into `xelp.c`. `make lint` fails if the two
+disagree.
 
-These are checked-in generated files. Re-run the generator only when
-modifying the tokenizer's state machine logic.
+`-b FILE` also writes the experimental bracket-support table. Its bracket
+end flag is `0x10`, which does not fit the packed format, so the generator
+reports that instead of writing it; it needs a wider entry before it can be
+used.
 
 Supporting files:
 

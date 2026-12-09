@@ -75,7 +75,7 @@ when:
   (`xelp.o` has zero undefined symbols), and keeps all state in one
   `XELP` struct you own.
 - **The part is small** - from about 0.5 KB (KEY menus only) to about
-  5 KB of code with everything on (ARM Thumb), and 60 to 564 bytes of
+  4.6 KB of code with everything on (ARM Thumb), and 56 to 560 bytes of
   RAM per console. Features compile out one by one.
 - **The same commands serve people and scripts** - a command table entry
   is callable interactively, from a const ROM script (`XelpParse`), and
@@ -225,7 +225,7 @@ For a first console on a specific platform, start from
 With no configuration every feature is on (the Full profile). Trim with
 an `xelp_ovr.h` and `-DXELP_CONFIG_OVERRIDE`; see
 [docs/build-profiles.md](docs/build-profiles.md). The usual trimmed
-build drops history, argv, number output and THR (about 3.7 KB on ARM
+build drops history, argv, number output and THR (about 3.4 KB on ARM
 Thumb). Link with `-ffunction-sections -fdata-sections` and
 `--gc-sections` so functions the application never calls are dropped.
 On 8-bit parts RAM is usually the tighter limit: history and the argv
@@ -1025,8 +1025,10 @@ operates on the input buffer without modifying it (ROM-safe).
 | `_PS_QESC` | 0x06 | Escape char inside quoted string |
 | `_PS_QEND` | 0x07 | Exiting quoted string |
 
-**State table:** `gPSMStates[94]` -- each entry is 3 bytes:
-`[char_to_match, exec_flags, next_state]`. Char 0 = default for state.
+**State table:** `gPSMStates[62]` -- each entry is 2 bytes, built by
+`_PSM(ch, flags, next)`: the character to match, then the exec flags in
+the high nibble over the next state in the low nibble. Char 0 matches
+anything and ends each state's list.
 
 **Jump table:** `gPSMJumpTable[8]` -- maps state ID to offset in
 `gPSMStates` for O(1) state lookup.
@@ -1051,6 +1053,22 @@ Separate from the PSM. Assembles raw bytes into `XELPKEYCODE` values:
 - ESC triggers look-ahead: ESC + `[` enters CSI mode
 - CSI sequences collect digits and terminate on letter or `~`
 - Keycodes packed little-endian into `unsigned long`
+
+### Line editor: `_xelpSplice()`
+
+Every change inside the CLI line is one call to `_xelpSplice(ths, at,
+del, src, n)`: replace `del` bytes at `at` with `n` bytes from `src`,
+redraw from `at`, and leave the cursor after the new bytes. Insert,
+Backspace inside the line, Delete, Ctrl+U and history recall all use it,
+so the buffer and screen rules live in one place. Backspace at the end
+of the line keeps its own path, because it calls the backspace callback.
+
+Multi-byte keys reach the editor through `_xelpEditAct()`, a small table
+from the key's CSI byte to action flags (move, back, to boundary,
+history, delete). The flags are tested with `&`, never compared with
+`==` or switched on: GCC turns a chain of equality tests on small values
+into a jump table, which needs a runtime helper (`__gnu_thumb1_case_*`)
+on Cortex-M0.
 
 ### Command dispatch
 
@@ -1130,39 +1148,14 @@ Key fields (see `xelp.h` for full definition):
 
 ```c
 typedef struct XELP_tag {
+    /* small, often-used fields first, buffers last (see the note below) */
     int       mCurMode;              /* CLI / KEY / THR */
     char      mOutEnable;            /* 0=mute, nonzero=normal */
     char      mEchoChar;             /* '\0'=normal, '\1'=off, else mask */
-    const char* mpAboutMsg;          /* help header string */
-    XELPREG   mR[XELP_REGS_SZ];      /* return registers */
-
-    /* KEY mode (if XELP_ENABLE_KEY) */
-    const XELPKeyFuncMapEntry *mpKeyModeFuncs;
-    XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE);
-
-    /* CLI mode (if XELP_ENABLE_CLI) */
-    const XELPCLIFuncMapEntry *mpCLIModeFuncs;
-    XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int);
-    char      mCmdMsgBuf[XELP_CMDBUFSZ];
-    XelpBuf   mCmdXB;
-
-    /* argc/argv scratch (if XELP_ENABLE_ARGV) */
-    char      mArgvBuf[XELP_ARGVBUFSZ];
-
-    const char* mpPrompt;            /* this instance's prompt (CLI, XELP_CLI_PROMPT defined) */
-
-    /* Key accumulator */
-    XELPKEYCODE mKeyAccum;
-    char      mKeyLen;
-
-    /* Line editing (if XELP_ENABLE_LINE_EDIT) */
-    char*     mCur;                  /* cursor in [mCmdXB.s .. mCmdXB.p] */
-
-    /* History (if XELP_ENABLE_HISTORY) */
-    char      mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ];
-    int       mHistWrite, mHistCount, mHistBrowse;
-    char      mHistSaved[XELP_CMDBUFSZ];
-    int       mHistSavedLen;
+    char      mKeyLen;               /* key decoder state */
+    char      mLineOver;             /* line flags (CLI) */
+    char      mLastWasCR;            /* CR submitted a line; eat its LF */
+    XELPKEYCODE mKeyAccum;           /* packed key being assembled */
 
     /* Platform abstraction: each callback receives the instance */
     XelpOutFn  mpfOut;               /* character output */
@@ -1171,9 +1164,38 @@ typedef struct XELP_tag {
     XelpThruFn mpfPassThru;          /* THR mode forward */
     XelpBkspFn mpfBksp;              /* destructive backspace */
 
+    /* CLI mode (if XELP_ENABLE_CLI) */
+    XelpBuf   mCmdXB;                /* the line: start, end, capacity */
+    char*     mCur;                  /* cursor (XELP_ENABLE_LINE_EDIT) */
+    const XELPCLIFuncMapEntry *mpCLIModeFuncs;
+    XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int);
+
+    /* KEY mode (if XELP_ENABLE_KEY) */
+    const XELPKeyFuncMapEntry *mpKeyModeFuncs;
+    XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE);
+
+    const char* mpPrompt;            /* this instance's prompt (CLI, XELP_CLI_PROMPT defined) */
+    const char* mpAboutMsg;          /* help header string */
+
+    /* History indices (if XELP_ENABLE_HISTORY) */
+    int       mHistWrite, mHistCount, mHistBrowse, mHistSavedLen;
+
     void*      mpAppPtr;             /* application context: borrowed, 0 after XelpInit */
+    XELPREG   mR[XELP_REGS_SZ];      /* return registers */
+
+    /* Buffers */
+    char      mCmdMsgBuf[XELP_CMDBUFSZ];                 /* CLI line */
+    char      mArgvBuf[XELP_ARGVBUFSZ];                  /* argv scratch (XELP_ENABLE_ARGV) */
+    char      mHistSaved[XELP_CMDBUFSZ];                 /* draft saved on first Up */
+    char      mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ];  /* history ring */
 } XELP;
 ```
+
+Reach fields by name or through the `XELP_*` macros, never by
+position or offset: the order is chosen for code size and can change.
+Small fields sit ahead of the buffers because the short load and store
+instructions on Thumb, AVR, RV32C and Xtensa reach only the first few
+dozen bytes of a struct.
 
 ---
 
@@ -1604,16 +1626,16 @@ platform, and the C examples.
 
 | Configuration | .text (bytes) | 0.4.2 |
 |--------------|-------------:|------:|
-| KEY only | 484 | 484 |
-| CLI only | 2164 | 2156 |
-| CLI + line edit | 2724 | 2716 |
-| CLI + line edit + help + key | 3533 | 3529 |
-| + THR | 3573 | 3573 |
-| + argv + number output | 4314 | 4306 |
-| + history (everything on) | 4922 | 4914 |
+| KEY only | 468 | 484 |
+| CLI only | 2036 | 2156 |
+| CLI + line edit | 2471 | 2716 |
+| CLI + line edit + help + key | 3253 | 3529 |
+| + THR | 3289 | 3573 |
+| + argv + number output | 3978 | 4306 |
+| + history (everything on) | 4370 | 4914 |
 
-One console instance (`sizeof(XELP)`) on 32-bit targets is 60 bytes KEY
-only, 160 bytes with CLI, line edit and help, and 564 bytes with everything
+One console instance (`sizeof(XELP)`) on 32-bit targets is 56 bytes KEY
+only, 156 bytes with CLI, line edit and help, and 560 bytes with everything
 on (default buffers: 64-byte line, 4 history lines, 64-byte argv scratch).
 xelp itself keeps no static variables. `make size-report` measures every
 architecture.

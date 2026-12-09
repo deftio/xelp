@@ -52,6 +52,15 @@ on GitHub for the full changelog.</p>
   <li><strong><code>examples/esp32-wifi</code></strong> shows the prompts it sets.</li>
 </ul>
 
+<h3>Smaller</h3>
+<p>The core is about 11% smaller with everything on, with no change to the API
+or to what a console sends: 4370 bytes on Cortex-M0 (4914 in 0.4.2), and
+1.1 KB less on AVR. One splice routine now does every line edit, the
+instance struct keeps its small fields ahead of the buffers, and the number,
+argv and tokenizer code is tighter. Each console also uses 4 bytes less RAM
+on 32-bit targets. The order of fields inside <code>XELP</code> changed, so
+rebuild everything that includes <code>xelp.h</code>.</p>
+
 <h2>v0.4.2 (2026-12-07)</h2>
 <p>Terminal behavior is specified and tested across CLI, KEY and THR. The update
 fixes masked redraw and history, unifies Backspace, adds Ctrl+U, and keeps

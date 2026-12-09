@@ -14,7 +14,7 @@
 A tiny extensible command interpreter with scripting support for embedded systems which can run on any OS or on bare metal. 
 Add an interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
 from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
-about 5 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
+about 4.6 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
 
 Xelp is instance based so it's possible to run distinct copies on different ports (such as serial, BLE, and WiFi at the same time). Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
@@ -28,7 +28,7 @@ Many embedded projects end up with an ad-hoc `if (char == 'x')` debug
 console. xelp replaces that with a proper CLI that:
 
 - Compiles on 8-bit to 64-bit targets with any C89 or later compiler
-- Fits in ~1 KB (key dispatch only) to ~5 KB (full CLI with line editing)
+- Fits in ~1 KB (key dispatch only) to ~4.6 KB (full CLI with line editing)
 - Uses zero dynamic memory -- no malloc, no heap, and no library calls (`xelp.o` has no undefined symbols)
 - Supports multiple independent instances -- one per UART, no globals. Every callback receives its instance, and each instance can carry a pointer to your own data (`XELP_SET_APP_PTR`), so one output function serves every port
 - Runs scripts: command sequences saved as const strings (ROM-able; the parser never modifies its input) and run from C or from the CLI
@@ -220,30 +220,30 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
-| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.1 | KEY RAM | CLI RAM | FULL RAM |
+| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.2 | KEY RAM | CLI RAM | FULL RAM |
 |-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 1002 | 6077 | 8337 | +852 | 33 | 113 | 507 |
-| AVR (ATmega328P) | 8 | avr-gcc | 1004 | 6267 | 8567 | +886 | 33 | 113 | 507 |
-| Z80 | 8 | SDCC | 1752 | 10571 | 13977 | +1122 | 33 | 113 | 507 |
-| 6502 | 8 | cc65 | 1806 | 9728 | 13727 | +1083 | 33 | 113 | 507 |
-| 6800 (HC08) | 8 | SDCC | 2041 | 12014 | 16047 | +1205 | 33 | 113 | 507 |
-| MCS-51 (8051) | 8 | SDCC | 2244 | 13631 | 18292 | +996 | 37 | 122 | 516 |
-| MSP430 | 16 | msp430-gcc | 774 | 5280 | 7034 | +756 | 34 | 114 | 508 |
-| 68HC11 | 16 | m68hc11-gcc | 1802 | 9809 | 14037 | +1432 | 43 | 123 | 525 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 524 | 3677 | 5102 | +524 | 64 | 160 | 564 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3655 | 5034 | +472 | 64 | 160 | 564 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 649 | 4136 | 5643 | +568 | 64 | 160 | 564 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4318 | 5944 | +614 | 64 | 160 | 564 |
-| m68k | 32 | m68k-linux-gnu-gcc | 702 | 4721 | 6424 | +770 | 60 | 154 | 558 |
-| ARM32 | 32 | arm-none-eabi-gcc | 924 | 5565 | 7522 | +776 | 64 | 160 | 564 |
-| x86-32 | 32 | GCC | 1010 | 6755 | 8857 | +962 | 64 | 160 | 564 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1184 | 7008 | 9256 | +848 | 64 | 160 | 564 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1384 | 8193 | 10722 | +976 | 64 | 160 | 564 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4848 | 6646 | +654 | 104 | 232 | 640 |
-| x86-64 | 64 | GCC | 1024 | 7066 | 9375 | +1015 | 104 | 232 | 640 |
-| x86-64 | 64 | Clang | 1045 | 7331 | 10039 | +620 | 104 | 232 | 640 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 8016 | 10792 | +1008 | 104 | 232 | 640 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1256 | 7481 | 9806 | +896 | 104 | 232 | 640 |
+| AVR (ATtiny85) | 8 | avr-gcc | 950 | 5499 | 7272 | -1065 | 31 | 113 | 507 |
+| AVR (ATmega328P) | 8 | avr-gcc | 956 | 5603 | 7422 | -1145 | 31 | 113 | 507 |
+| 6502 | 8 | cc65 | 1784 | 9217 | 12251 | -1476 | 31 | 113 | 507 |
+| Z80 | 8 | SDCC | 1796 | 9936 | 12868 | -1109 | 31 | 113 | 507 |
+| 6800 (HC08) | 8 | SDCC | 2058 | 11207 | 14578 | -1469 | 31 | 113 | 507 |
+| MCS-51 (8051) | 8 | SDCC | 2203 | 12890 | 16895 | -1397 | 34 | 122 | 516 |
+| MSP430 | 16 | msp430-gcc | 756 | 4823 | 6450 | -584 | 32 | 114 | 508 |
+| 68HC11 | 16 | m68hc11-gcc | 1821 | 9451 | 12862 | -1175 | 41 | 123 | 525 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 508 | 3413 | 4578 | -524 | 56 | 156 | 560 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3369 | 4602 | -432 | 56 | 156 | 560 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 653 | 3866 | 5243 | -400 | 56 | 156 | 560 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4059 | 5456 | -488 | 56 | 156 | 560 |
+| m68k | 32 | m68k-linux-gnu-gcc | 708 | 4507 | 5964 | -460 | 56 | 154 | 558 |
+| ARM32 | 32 | arm-none-eabi-gcc | 896 | 5297 | 7042 | -480 | 56 | 156 | 560 |
+| x86-32 | 32 | GCC | 1040 | 6366 | 8298 | -559 | 56 | 156 | 560 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1136 | 6704 | 8712 | -544 | 56 | 156 | 560 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1400 | 8028 | 10317 | -405 | 56 | 156 | 560 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4581 | 6192 | -454 | 88 | 224 | 632 |
+| x86-64 | 64 | Clang | 1024 | 6657 | 8936 | -1103 | 88 | 224 | 632 |
+| x86-64 | 64 | GCC | 1025 | 6546 | 8543 | -832 | 88 | 224 | 632 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1248 | 7133 | 9246 | -560 | 88 | 224 | 632 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7632 | 10056 | -736 | 88 | 224 | 632 |
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
@@ -261,7 +261,7 @@ characters, register count) are controlled via `#define` flags in
 
 xelp is modular -- enable only what you need. `xelpcfg.h` turns every feature on, so a profile is an `xelp_ovr.h` that `#undef`s what you leave out (see [Configuration](docs/configuration.md#config-override)). The KEY, CLI and Full profiles below are the KEY, CLI and FULL columns of the size table.
 
-With no override you get Full, every feature on: about 5 KB on ARM Thumb and 564 bytes of RAM per console on a 32-bit target. When size matters, CLI is the usual trimmed build (about 3.7 KB on ARM Thumb). On 8-bit parts RAM is usually the tighter limit: a Full console on AVR needs 507 bytes, mostly history and the argv scratch buffer, and CLI needs 113.
+With no override you get Full, every feature on: about 4.6 KB on ARM Thumb and 560 bytes of RAM per console on a 32-bit target. When size matters, CLI is the usual trimmed build (about 3.4 KB on ARM Thumb). On 8-bit parts RAM is usually the tighter limit: a Full console on AVR needs 507 bytes, mostly history and the argv scratch buffer, and CLI needs 113.
 
 #### KEY only (~1 KB)
 

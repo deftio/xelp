@@ -2,7 +2,7 @@
 
 > xelp is a command line interpreter, script engine, and single-key menu
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
-> standard library dependencies. Under 1 KB (key dispatch only) to ~5 KB
+> standard library dependencies. Under 1 KB (key dispatch only) to ~4.6 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
 > through 64-bit (ARM64, x86-64) targets. Version 0.4.3.
 
@@ -64,11 +64,11 @@ What a console built with xelp does, before any detail:
 
 - **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
   library functions, and all state lives in one `XELP` struct you own.
-- **Small and modular** - about 0.5 KB (KEY menus only) to about 5 KB of
-  code with everything on (ARM Thumb); 60 to 564 bytes of RAM per
+- **Small and modular** - about 0.5 KB (KEY menus only) to about 4.6 KB of
+  code with everything on (ARM Thumb); 56 to 560 bytes of RAM per
   console. Every feature compiles out on its own. The default build has
   everything on; drop history, argv, number output and THR for about
-  3.7 KB.
+  3.4 KB.
 - **One command table for people and scripts** - the same entry runs
   from the prompt, from a const ROM script, and from the C++ wrapper.
 - **Many ports** - independent instances share one output function and

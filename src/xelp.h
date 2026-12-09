@@ -302,50 +302,59 @@ typedef struct
 
 typedef struct XELP_tag
 {
-	/* commandline state managemment [CLI | KEY | THR] */
+	/* Field order is part of the size budget.  Small, often-used fields come
+	   first and the buffers last, because the short load and store
+	   instructions only reach the first bytes of a struct: Thumb ldrb 31 and
+	   ldr 124, AVR ldd 63, and similar limits on RV32C and Xtensa.  With the
+	   64-byte line buffer ahead of them, every access to the output callback
+	   or the mode cost an extra address computation (about 200 bytes of code
+	   on Cortex-M0, 330 on AVR).  Code reaches fields by name, never by
+	   position, so the order is free to change; keep new small fields above
+	   the buffers. */
 	int						mCurMode;	     /* current mode of Xelp inst - skc/CLI/thru    */
 	char					mOutEnable;		 /* 0 = mute all output, nonzero = normal        */
 	char					mEchoChar;		 /* '\0' = normal, '\1' = suppress, else mask    */
+	char					mKeyLen;		 /* decoder state (0 = idle)                   */
+#ifdef XELP_ENABLE_CLI
+	char					mLineOver;		 /* line flags: overflow, saved overflow, masked */
+#endif
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+	char					mLastWasCR;		 /* a CR submitted a CLI line; consume paired LF */
+#endif
+	XELPKEYCODE				mKeyAccum;		 /* packed key being assembled                  */
 
-	const char* 			mpAboutMsg;      /* Used as beginning of help message           */
+	/****
+	platform-dependent dispatch functions  (light-weight hardware abstraction layer)
+	Each receives the calling instance.  Any left unset (0) is simply not called.
+	*/
+	XelpOutFn  mpfOut;            /* emit one char to the console                            */
+	XelpOutFn  mpfErr;            /* emit one char of diagnostics (optional, see XelpErr)    */
+	XelpModeFn mpfEditModeChg;    /* called when the entry mode changes (optional)           */
+#ifdef XELP_ENABLE_THR
+	XelpThruFn mpfPassThru;       /* forward keys in thru mode                               */
+#endif
+#ifdef XELP_ENABLE_CLI
+	XelpBkspFn mpfBksp;           /* destructive backspace at the CLI prompt                 */
+#endif
 
-	XELPREG					mR[XELP_REGS_SZ]; /* return registers (callee-clobbers-all, see docs) */
-
+#ifdef XELP_ENABLE_CLI						 /* if CLI and script support enabled           */
+    XelpBuf                 mCmdXB;          /* the line: s start, p end, e capacity        */
+#ifdef XELP_ENABLE_LINE_EDIT
+	char*					mCur;			 /* cursor position in [mCmdXB.s .. mCmdXB.p]  */
+#endif
+	const XELPCLIFuncMapEntry *mpCLIModeFuncs; /* command mode function dispatch (may be const/flash) */
+	XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int) REENTRANT_SDCC; /* default handler for unknown commands */
+#endif
 #ifdef XELP_ENABLE_KEY						 /* if single-key commands enabled              */
 	const XELPKeyFuncMapEntry *mpKeyModeFuncs; /* key mode function dispatch (may be const/flash) */
 	XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE) REENTRANT_SDCC; /* default handler for unmapped keys */
 #endif
-
-#ifdef XELP_ENABLE_CLI						 /* if CLI and script support enabled           */
-	const XELPCLIFuncMapEntry *mpCLIModeFuncs; /* command mode function dispatch (may be const/flash) */
-	XELPRESULT (*mpfDefCLI)(struct XELP_tag *, const char *, int) REENTRANT_SDCC; /* default handler for unknown commands */
-	char					mCmdMsgBuf[XELP_CMDBUFSZ]; 	/* cli string buffer storage        */
-    XelpBuf                 mCmdXB;          /* buffer ptrs for parsing                     */
-	char					mLineOver;		 /* line flags: overflow, saved overflow, masked */
-#endif
-
-#ifdef XELP_ENABLE_ARGV						 /* if structured argv parsing enabled          */
-	char					mArgvBuf[XELP_ARGVBUFSZ]; /* scratch buffer for XelpBuf2Argv    */
-#endif
-
 #ifdef XELP_CLI_PROMPT 						 /* CLI prompt enabled (xelpcfg.h)              */
 	const char*				mpPrompt;		 /* this instance's prompt; XelpInit sets XELP_CLI_PROMPT, 0 = none */
-#endif	
-
-	/* Key accumulator for multi-byte sequences (e.g. arrow keys) */
-	XELPKEYCODE				mKeyAccum;		 /* packed key being assembled                  */
-	char					mKeyLen;		 /* decoder state (0 = idle)                   */
-
-#if defined(XELP_ENABLE_CLI) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
-	char					mLastWasCR;		 /* a CR submitted a CLI line; consume paired LF */
 #endif
-
-#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
-	char*					mCur;			 /* cursor position in [mCmdXB.s .. mCmdXB.p]  */
-#endif
+	const char* 			mpAboutMsg;      /* Used as beginning of help message           */
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_HISTORY)
-	char  mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ]; /* history ring             */
 	/* Ring indices and lengths are plain int, not char.  mHistBrowse holds -1
 	   as its "not browsing" sentinel, and plain char is unsigned on most ARM
 	   and embedded targets -- there -1 stores as 255 and the == -1 test can
@@ -356,23 +365,7 @@ typedef struct XELP_tag
 	int   mHistWrite;    /* next write slot (ring index)                          */
 	int   mHistCount;    /* entries stored (0..DEPTH)                             */
 	int   mHistBrowse;   /* browse position (-1 = not browsing)                    */
-	char  mHistSaved[XELP_CMDBUFSZ]; /* stash of in-progress line on first UP   */
 	int   mHistSavedLen; /* length of saved in-progress line                      */
-#endif
-
-	/****
-	platform-dependent dispatch functions  (light-weight hardware abstraction layer)
-	Each receives the calling instance.  Any left unset (0) is simply not called.
-	*/
-	XelpOutFn  mpfOut;            /* emit one char to the console                            */
-	XelpOutFn  mpfErr;            /* emit one char of diagnostics (optional, see XelpErr)    */
-	XelpModeFn mpfEditModeChg;    /* called when the entry mode changes (optional)           */
-
-#ifdef XELP_ENABLE_THR	
-	XelpThruFn mpfPassThru;       /* forward keys in thru mode                               */
-#endif 	
-#ifdef XELP_ENABLE_CLI	
-	XelpBkspFn mpfBksp;           /* destructive backspace at the CLI prompt                 */
 #endif
 
 	/****
@@ -388,6 +381,19 @@ typedef struct XELP_tag
 	*/
 	void*      mpAppPtr;
 
+	XELPREG					mR[XELP_REGS_SZ]; /* return registers (callee-clobbers-all, see docs) */
+
+	/* Buffers last, so they never push a scalar out of short-offset reach. */
+#ifdef XELP_ENABLE_CLI
+	char					mCmdMsgBuf[XELP_CMDBUFSZ]; 	/* cli string buffer storage        */
+#endif
+#ifdef XELP_ENABLE_ARGV						 /* if structured argv parsing enabled          */
+	char					mArgvBuf[XELP_ARGVBUFSZ]; /* scratch buffer for XelpBuf2Argv    */
+#endif
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_HISTORY)
+	char  mHistSaved[XELP_CMDBUFSZ]; /* stash of in-progress line on first UP   */
+	char  mHistBuf[XELP_HIST_DEPTH][XELP_CMDBUFSZ]; /* history ring             */
+#endif
 }XELP;
 
 

@@ -12,10 +12,10 @@ and documents every configuration knob.
 ## The default build
 
 With no configuration, you get the Full profile: every feature on, about
-5 KB of code on ARM Thumb (8.6 KB on AVR) and 564 bytes of RAM per
+4.6 KB of code on ARM Thumb (7.4 KB on AVR) and 560 bytes of RAM per
 console on a 32-bit target. That is the right start on most 32-bit parts,
 and it is what the examples and the C++ wrapper expect. When code size
-matters, the usual trimmed build is the CLI profile below: about 3.7 KB
+matters, the usual trimmed build is the CLI profile below: about 3.4 KB
 on ARM Thumb, with line editing, help and KEY mode, but no history, argv
 or number output.
 
@@ -49,9 +49,9 @@ ENTER, no prompt, no line buffer. Good for:
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Representative size: **~520 bytes** on ARM Thumb, **~1000 bytes** on AVR.
+Representative size: **~510 bytes** on ARM Thumb, **~960 bytes** on AVR.
 
-### CLI (~3.7-6.3 KB)
+### CLI (~3.4-5.6 KB)
 
 Line-buffered command prompt with line editing, cursor movement, multi-byte
 ANSI key recognition, command dispatch, tokenizer, scripting, and help.
@@ -70,7 +70,7 @@ Representative size: **~3700 bytes** on ARM Thumb, **~6300 bytes** on AVR.
 The C++ wrapper's `cmd<&fn>` handlers need argv, so a C++ build on this
 profile keeps `XELP_ENABLE_ARGV` (about 530-700 bytes more).
 
-### Full (~5-8.6 KB)
+### Full (~4.6-7.4 KB)
 
 Every feature: the default `xelpcfg.h`, with no override. It adds
 history, argv parsing, number output and THR (pass-through) mode, which

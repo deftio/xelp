@@ -3,7 +3,9 @@
 
   Feeds raw fuzz input to XelpBuf2Argv and exercises the
   XelpArgvNum / XelpArgvStr accessors with fuzz-derived indices.
-  Also calls with restricted maxargs values to exercise error paths.
+  Also calls with restricted maxargs values to exercise error paths, and
+  re-splits one of its own tokens in place (input inside mArgvBuf), which
+  must give the same tokens as splitting a copy from a separate buffer.
 
   Build (requires clang with libFuzzer):
     clang -fsanitize=fuzzer,address,undefined -g -O1 -Isrc \
@@ -15,6 +17,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include "xelp.h"
 
 /* --- Null-sink callbacks ------------------------------------------------- */
@@ -62,6 +65,28 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
         if (argc > 0) {
             XelpArgvNum(argv, argc, 0, &val);
             XelpArgvStr(argv, argc, argc - 1, &s, &slen);
+        }
+    }
+
+    /* Re-split one token in place and compare with a split of a copy */
+    if (XelpBuf2Argv(&x, (const char *)data, (int)size, &argc, argv, XELP_ARGV_MAX) == XELP_S_OK
+        && argc > 0) {
+        static XELP y;
+        char copy[XELP_ARGVBUFSZ];
+        const char *a2[XELP_ARGV_MAX], *b2[XELP_ARGV_MAX];
+        const char *t = argv[data[0] % (unsigned)argc];
+        int n = XelpStrLen(t), c2, d2, k, j;
+        XELPRESULT ra, rb;
+        for (k = 0; k < n; k++) copy[k] = t[k];
+        XelpInit(&y, "ref");
+        rb = XelpBuf2Argv(&y, copy, n, &d2, b2, XELP_ARGV_MAX);   /* separate buffer */
+        ra = XelpBuf2Argv(&x, t, n, &c2, a2, XELP_ARGV_MAX);      /* inside mArgvBuf */
+        if (ra != rb) abort();
+        if (ra == XELP_S_OK) {
+            if (c2 != d2) abort();
+            for (k = 0; k < c2; k++)
+                for (j = 0; a2[k][j] || b2[k][j]; j++)
+                    if (a2[k][j] != b2[k][j]) abort();
         }
     }
 
