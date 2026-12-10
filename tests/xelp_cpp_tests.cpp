@@ -189,6 +189,22 @@ int t_two_consoles_one_table()
     pa.clear();
     typeLine(a, "hello\n");
     CHECK(pa.has(XELP_CLI_PROMPT) && pb.empty(), "prompt on the right console");
+#ifdef XELP_CLI_PROMPT
+    /* per-console prompts in the default build, changed at run time */
+    pa.clear(); pb.clear();
+    a.setPrompt("ser1>");
+    b.setPrompt("ble>");
+    a.parseKey('\n');
+    b.parseKey('\n');
+    CHECK(pa.has("\nser1>") && !pa.has("ble>") && pb.has("\nble>") && !pb.has("ser1>"),
+          "TIO-21: setPrompt gives each console its own prompt");
+    pa.clear();
+    a.setPrompt(nullptr);
+    a.parseKey('\n');
+    CHECK(pa.n == 1 && pa.has("\n"), "TIO-21: setPrompt(nullptr) prints no prompt");
+    a.setPrompt(XELP_CLI_PROMPT);
+    b.setPrompt(XELP_CLI_PROMPT);
+#endif
     /* masked echo and cursor edits stay per console */
     pa.clear(); pb.clear();
     a.echo('*');
@@ -433,6 +449,13 @@ static int t_arduino_crlf()
     cli.help();
     CHECK(normal.out.has("\r\n" XELP_HELP_CMD "  " XELP_HELP_CMD_STR "\r\n"),
           "TIO-20: help lines end in CR LF when crlf(true) is set");
+#endif
+#ifdef XELP_CLI_PROMPT
+    normal.out.clear();
+    cli.setPrompt("ble>");
+    cli.parseKey('\n');
+    CHECK(normal.out.has("\nble>") && !normal.out.has(XELP_CLI_PROMPT),
+          "TIO-21: XelpArduino setPrompt works in the default build");
 #endif
     return XELP_S_OK;
 }

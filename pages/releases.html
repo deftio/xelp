@@ -33,6 +33,39 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
+<h2>v0.4.3 (2026-12-10)</h2>
+<p>Per-console prompts work in the default build. Each console starts with
+<code>xelp&gt;</code> and can change its prompt at any time, so two ports can show
+<code>ser1&gt;</code> and <code>ble&gt;</code>, or a command can switch to
+<code>xelp-admin&gt;</code> after a login. See
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#the-prompt">TIO-21</a>.</p>
+
+<h3>Fixed</h3>
+<ul>
+  <li><strong><code>setPrompt()</code> and <code>XELP_SET_VAL_CLI_PROMPT</code></strong>
+  now take effect in the default build. Before, they were ignored unless
+  <code>xelp_ovr.h</code> set <code>XELP_CLI_PROMPT</code> to <code>(ths-&gt;mpPrompt)</code>,
+  which still builds but is no longer needed. A build with no prompt rejects the
+  setters at compile time (#32).</li>
+  <li><strong><code>XELP_SET_VAL_CLI_PROMPT</code></strong> takes an expression such
+  as <code>*p</code>, like the other setters.</li>
+  <li><strong><code>examples/esp32-wifi</code></strong> shows the prompts it sets.</li>
+  <li><strong>Builds without CLI</strong> keep the prompt setters, as 0.4.2 did, so
+  setup code shared with CLI builds still compiles.</li>
+</ul>
+
+<h3>Smaller</h3>
+<p>The core is about 11% smaller with everything on, with no change to the API
+or to what a console sends, apart from one edge: a callback that mutes output
+partway through a line redraw now silences the rest of it, as
+<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#echo-mask-and-mute">TIO-08</a>
+requires. 4370 bytes on Cortex-M0 (4914 in 0.4.2), and
+1.1 KB less on AVR. One splice routine now does every line edit, the
+instance struct keeps its small fields ahead of the buffers, and the number,
+argv and tokenizer code is tighter. Each console also uses 4 bytes less RAM
+on 32-bit targets. The order of fields inside <code>XELP</code> changed; code
+that uses the fields and macros by name builds unchanged.</p>
+
 <h2>v0.4.2 (2026-12-07)</h2>
 <p>Terminal behavior is specified and tested across CLI, KEY and THR. The update
 fixes masked redraw and history, unifies Backspace, adds Ctrl+U, and keeps

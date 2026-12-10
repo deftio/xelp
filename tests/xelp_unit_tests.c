@@ -3021,8 +3021,20 @@ XELPRESULT test_CLILineEdit_BufferFull(void) {
 }
 #endif /* XELP_ENABLE_LINE_EDIT */
 
+#if defined(XELP_ENABLE_HELP) && defined(XELP_ENABLE_KEY)
+/* 1 if needle occurs in the null-terminated haystack */
+static int t_has(const char *h, const char *n) {
+    int i;
+    for (; *h; h++) {
+        for (i = 0; n[i] && h[i] == n[i]; i++) ;
+        if (!n[i]) return 1;
+    }
+    return 0;
+}
+#endif
+
 /* ====================================================================
- test_HelpMultiByteKeys() - cover ALL _xelpPrintKeyName branches
+ test_HelpMultiByteKeys() - cover ALL _xelpKeyName branches
  */
 XELPRESULT test_HelpMultiByteKeys(void) {
     XELP x;
@@ -3041,6 +3053,10 @@ XELPRESULT test_HelpMultiByteKeys(void) {
         {&k0, XELP_KEYCODE_PGUP,  "pgup"},
         {&k0, XELP_KEYCODE_PGDN,  "pgdn"},
         {&k0, 0x00FF1234UL,       "unknown"},  /* unknown multi-byte → hex output */
+        /* near misses: CSI-shaped codes with no name print as hex too */
+        {&k0, 0x7E415B1BUL,       "letter with ~"},     /* ESC [ A ~ */
+        {&k0, 0x00335B1BUL,       "digit without ~"},   /* ESC [ 3   */
+        {&k0, 0x00475B1BUL,       "unnamed letter"},    /* ESC [ G   */
         {&k1, 'a',                "letter a"},  /* single char branch */
         XELP_FUNC_ENTRY_LAST
     };
@@ -3057,6 +3073,14 @@ XELPRESULT test_HelpMultiByteKeys(void) {
         return XELP_E_ERR;
     if (JB_ASSERT(XelpStrLen(gDummyBuf) <= 0, "help multibyte has output"))
         return XELP_E_ERR;
+#if defined(XELP_ENABLE_HELP) && defined(XELP_ENABLE_KEY)
+    if (JB_ASSERT(!(t_has(gDummyBuf, "Up") && t_has(gDummyBuf, "Dl") && t_has(gDummyBuf, "PD")),
+                  "named keys print their names"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(!(t_has(gDummyBuf, "0x7E415B1B") && t_has(gDummyBuf, "0x335B1B") &&
+                    t_has(gDummyBuf, "0x475B1B")), "near-miss CSI codes print as hex"))
+        return XELP_E_ERR;
+#endif
 
     return XELP_S_OK;
 }
@@ -5343,6 +5367,79 @@ XELPRESULT test_XelpBuf2Argv(void) {
 }
 
 /* ================================================================
+   test_XelpBuf2Argv_scratch -- input that already lives in mArgvBuf.
+   A command may split one of its own argv tokens again, so the input can
+   start inside the scratch buffer the output is written to, at its start
+   or at a later offset.  The result must be the same as for the same
+   text in a separate buffer.
+   ================================================================ */
+static int t_argv_is(const char **argv, int argc, const char *a0, const char *a1) {
+    return argc == 2 && XelpStrEq(argv[0], XelpStrLen(argv[0]), a0) == XELP_S_OK
+                     && XelpStrEq(argv[1], XelpStrLen(argv[1]), a1) == XELP_S_OK;
+}
+XELPRESULT test_XelpBuf2Argv_scratch(void) {
+    XELP x;
+    const char *argv[XELP_ARGV_MAX];
+    const char *tok;
+    int argc, len;
+    XelpInit(&x, "scratch");
+
+    /* the token is at the start of the scratch buffer */
+    if (JB_ASSERT(XelpBuf2Argv(&x, "\"first second\"", XelpStrLen("\"first second\""), &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 1 || argv[0] != x.mArgvBuf, "scratch: quoted token at the start"))
+        return XELP_E_ERR;
+    tok = argv[0]; len = XelpStrLen(tok);
+    if (JB_ASSERT(XelpBuf2Argv(&x, tok, len, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || !t_argv_is(argv, argc, "first", "second"), "scratch: re-split a token at the start"))
+        return XELP_E_ERR;
+
+    /* the token is at a later offset */
+    if (JB_ASSERT(XelpBuf2Argv(&x, "cmd \"alpha beta\"", XelpStrLen("cmd \"alpha beta\""), &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 2 || argv[1] == x.mArgvBuf, "scratch: quoted token at an offset"))
+        return XELP_E_ERR;
+    tok = argv[1]; len = XelpStrLen(tok);
+    if (JB_ASSERT(XelpBuf2Argv(&x, tok, len, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || !t_argv_is(argv, argc, "alpha", "beta"), "scratch: re-split a token at an offset"))
+        return XELP_E_ERR;
+
+    /* the null after a token lands on the separator: the line still ends there */
+    if (JB_ASSERT(XelpBuf2Argv(&x, "ab;cd", 5, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 1, "scratch: ; after a plain token ends the line"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(XelpBuf2Argv(&x, "ab cd#x", 7, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || !t_argv_is(argv, argc, "ab", "cd"), "scratch: # after a plain token ends the line"))
+        return XELP_E_ERR;
+
+    /* after a closing quote, or at the start, ; newline and # still end the line */
+    if (JB_ASSERT(XelpBuf2Argv(&x, "\"a\"#c", 5, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 1, "scratch: # right after a quoted token"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(XelpBuf2Argv(&x, "\"a\"\nb", 5, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 1, "scratch: newline right after a quoted token"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(XelpBuf2Argv(&x, "\"a\";b", 5, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 1, "scratch: ; right after a quoted token"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(XelpBuf2Argv(&x, " #x", 3, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 0, "scratch: a comment at the start"))
+        return XELP_E_ERR;
+    if (JB_ASSERT(XelpBuf2Argv(&x, "\nx", 2, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK
+                  || argc != 0, "scratch: a newline at the start"))
+        return XELP_E_ERR;
+
+    /* empty and negative lengths read nothing */
+    argc = 7;
+    if (JB_ASSERT(XelpBuf2Argv(&x, 0, 0, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK || argc != 0,
+                  "scratch: zero length"))
+        return XELP_E_ERR;
+    argc = 7;
+    if (JB_ASSERT(XelpBuf2Argv(&x, 0, -5, &argc, argv, XELP_ARGV_MAX) != XELP_S_OK || argc != 0,
+                  "scratch: negative length"))
+        return XELP_E_ERR;
+    return XELP_S_OK;
+}
+
+/* ================================================================
    test_XelpBuf2Argv_overflow -- overflow, boundary, and stress tests
    ================================================================ */
 XELPRESULT test_XelpBuf2Argv_overflow(void) {
@@ -5879,6 +5976,13 @@ XELPRESULT test_BranchCoverage(void) {
  and mpAppPtr carries per-instance application context.
  */
 #define T_EXPECT(ok, msg) do { if (JB_EXPECT((ok), (msg))) return XELP_E_ERR; } while (0)
+
+/* The default prompt in expected output; a build without one prints none (TIO-21). */
+#ifdef XELP_CLI_PROMPT
+#define T_PROMPT XELP_CLI_PROMPT
+#else
+#define T_PROMPT ""
+#endif
 
 typedef struct { char buf[1024]; int n; } TPort;
 
@@ -6653,6 +6757,79 @@ static XELPRESULT test_TerminalEditor(void) {
     return XELP_S_OK;
 }
 
+/* TIO-11, TIO-13: a callback may change echo, mute or the output callbacks
+   while xelp is writing.  The change applies from the next byte, and a
+   masked line never shows in clear. */
+static TPort tio_alt;
+static int tio_mut_left, tio_mut_kind;
+static void tio_alt_out(XELP *x, char c) { (void)x; tport_put(&tio_alt, c); }
+static void tio_mut_out(XELP *x, char c) {
+    tport_out(x, c);
+    if (--tio_mut_left != 0) return;
+    if (tio_mut_kind == 1)      XELP_SET_ECHO(*x, XELP_ECHO_NORMAL);
+    else if (tio_mut_kind == 2) XELP_SET_OUT_ENABLE(*x, 0);
+    else if (tio_mut_kind == 3) XELP_CLR_FN_OUT(*x);
+    else                        XELP_SET_FN_OUT(*x, &tio_alt_out);
+}
+static void tio_mut_err(XELP *x, char c) {
+    tport_put(&tio_alt, c);
+    if (--tio_mut_left == 0) XELP_CLR_FN_ERR(*x);
+}
+static void tio_mut_arm(XELP *x, int kind, int after) {
+    tio_mut_kind = kind;
+    tio_mut_left = after;
+    XELP_SET_FN_OUT(*x, &tio_mut_out);
+}
+static XELPRESULT test_TerminalCallbackChanges(void) {
+    XELP x;
+    TPort out;
+    XelpInit(&x, "mutate");
+    XELP_SET_APP_PTR(x, &out);
+
+    /* string output: clear or replace the callback after the first byte */
+    tport_clear(&out);
+    tio_mut_arm(&x, 3, 1);
+    XelpOut(&x, "abc", 0);
+    T_EXPECT(TPORT_IS(&out, "a") && x.mpfOut == 0, "TIO-13: clearing the output callback stops the string");
+    tport_clear(&out); tport_clear(&tio_alt);
+    tio_mut_arm(&x, 4, 1);
+    XelpOut(&x, "abc", 0);
+    T_EXPECT(TPORT_IS(&out, "a") && TPORT_IS(&tio_alt, "bc"), "TIO-13: a replaced output callback gets the rest");
+
+    /* error output: clearing the error callback mid-string is safe */
+    tport_clear(&tio_alt);
+    tio_mut_left = 1;
+    XELP_SET_FN_ERR(x, &tio_mut_err);
+    XelpErr(&x, "efg", 0);
+    T_EXPECT(TPORT_IS(&tio_alt, "e") && x.mpfErr == 0, "TIO-13: clearing the error callback stops the string");
+
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
+    /* masked line, cursor inside it; restore normal echo on the first redraw byte */
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_ECHO(x, '*');
+    t2_type(&x, "abc\033[D\033[D");
+    tport_clear(&out);
+    tio_mut_arm(&x, 1, 1);
+    XelpParseKey(&x, 'x');
+    T_EXPECT(TPORT_IS(&out, "*"), "TIO-11: restoring echo during a redraw shows nothing of a masked line");
+    tport_clear(&out);
+    t2_type(&x, "\033[3~\033[D");
+    T_EXPECT(out.n == 0, "TIO-11: the masked line stays hidden after the restore");
+    XelpDiscardInput(&x);
+
+    /* normal line; mute on the first byte of a Delete redraw */
+    XELP_SET_FN_OUT(x, &tport_out);
+    t2_type(&x, "abc\033[H");
+    tport_clear(&out);
+    tio_mut_arm(&x, 2, 1);
+    t2_type(&x, "\033[3~");
+    T_EXPECT(TPORT_IS(&out, "b"), "TIO-08: mute during a redraw applies from the next byte");
+    XELP_SET_OUT_ENABLE(x, 1);
+    XelpDiscardInput(&x);
+#endif
+    return XELP_S_OK;
+}
+
 #if defined(XELP_ENABLE_KEY) && defined(XELP_ENABLE_THR) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
 static TPort tio_passed;
 static void tio_pass(XELP *x, char byte) { (void)x; tport_put(&tio_passed, byte); }
@@ -6723,7 +6900,7 @@ static XELPRESULT test_TerminalBridgeDeferred(void) {
     static const XELPCLIFuncMapEntry commands[] = {
         { &tio_bridge_later, "bridge", "enter THR" }, XELP_FUNC_ENTRY_LAST
     };
-    static const char expect[] = "bridge\nbridge on\n" XELP_CLI_PROMPT;
+    static const char expect[] = "bridge\nbridge on\n" T_PROMPT;
     XELP x;
     TPort out;
     int pass;
@@ -6777,6 +6954,95 @@ static void tio_console(XELP *x, TPort *out) {
     XELP_SET_FN_CLI(*x, tio_cmds);
 }
 
+/* TIO-21: each instance prints its own prompt, starting at XELP_CLI_PROMPT,
+   and a command can change it for the next prompt. */
+#ifdef XELP_CLI_PROMPT
+static XELPRESULT tio_su(XELP *x, const char *a, int n) {
+    (void)a; (void)n;
+    XELP_SET_VAL_CLI_PROMPT(*x, "xelp-admin>");
+    return XELP_S_OK;
+}
+static const XELPCLIFuncMapEntry tio_prompt_cmds[] = {
+    { &tio_go, "go", "print ok" },
+    { &tio_su, "su", "switch to the admin prompt" },
+    XELP_FUNC_ENTRY_LAST
+};
+#endif
+static XELPRESULT test_TIO_Prompt(void) {
+#ifdef XELP_CLI_PROMPT
+    XELP a, b;
+    TPort pa, pb;
+
+    tio_console(&a, &pa);
+    tio_console(&b, &pb);
+    T_EXPECT(a.mpPrompt != 0 && XelpStrEq(a.mpPrompt, XelpStrLen(a.mpPrompt), T_PROMPT) == XELP_S_OK,
+             "TIO-21: XelpInit sets the default prompt");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n" T_PROMPT), "TIO-21: the default prompt prints with no setup");
+
+    /* two consoles, two prompts, one table */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "ser1>");
+    XELP_SET_VAL_CLI_PROMPT(b, "ble>");
+    t2_type(&a, "go");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "go\nok\nser1>"), "TIO-21: console a prints its own prompt");
+    T_EXPECT(TPORT_IS(&pb, "\nble>"), "TIO-21: console b prints its own prompt");
+
+    /* a command changes the prompt; the change shows at the prompt after it */
+    tport_clear(&pa);
+    XELP_SET_FN_CLI(a, tio_prompt_cmds);
+    t2_type(&a, "su");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "su\nxelp-admin>"), "TIO-21: a command's new prompt prints after it");
+    tport_clear(&pb);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pb, "\nble>"), "TIO-21: changing one console's prompt leaves the other");
+
+    /* assigned directly, the same field */
+    tport_clear(&pa);
+    a.mpPrompt = "p>";
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\np>"), "TIO-21: assigning mpPrompt directly works the same");
+
+    /* null and empty print no prompt */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, 0);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a null prompt prints nothing");
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "");
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: an empty prompt prints nothing");
+
+    /* mute silences the prompt like any ordinary output */
+    tport_clear(&pa);
+    XELP_SET_VAL_CLI_PROMPT(a, "ser1>");
+    XELP_SET_OUT_ENABLE(a, 0);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(pa.n == 0, "TIO-21: mute silences the prompt");
+    XELP_SET_OUT_ENABLE(a, 1);
+
+    /* a copy keeps the prompt; init restores the default */
+    tport_clear(&pa);
+    XelpCopy(&b, &a);
+    XelpParseKey(&b, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\nser1>"), "TIO-21: a copy keeps its source's prompt");
+    tio_console(&a, &pa);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n" T_PROMPT), "TIO-21: XelpInit restores the default prompt");
+#elif defined(XELP_ENABLE_CLI)
+    XELP a;
+    TPort pa;
+
+    tio_console(&a, &pa);
+    XelpParseKey(&a, XELPKEY_ENTER);
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a build without a prompt omits it after Enter (an empty line sends only LF)");
+#endif
+    return XELP_S_OK;
+}
+
 /* TIO-08, TIO-12, TIO-14: the bytes Enter sends, in each output setting. */
 static XELPRESULT test_TIO_EnterBytes(void) {
     XELP x;
@@ -6786,7 +7052,7 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     t2_type(&x, "gox");
     XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "gox\b \b\nok\n" XELP_CLI_PROMPT), "TIO-12: normal echo bytes for gox, Backspace, Enter");
+    T_EXPECT(TPORT_IS(&out, "gox\b \b\nok\n" T_PROMPT), "TIO-12: normal echo bytes for gox, Backspace, Enter");
     T_EXPECT(XELP_R0(x) == XELP_S_OK, "TIO-12: r0 holds the command result");
 
     tport_clear(&out);
@@ -6794,7 +7060,7 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     t2_type(&x, "gox");
     XelpParseKey(&x, XELPKEY_BS);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "\nok\n" XELP_CLI_PROMPT), "TIO-08: echo off still sends the LF, output and prompt");
+    T_EXPECT(TPORT_IS(&out, "\nok\n" T_PROMPT), "TIO-08: echo off still sends the LF, output and prompt");
     XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
 
     tport_clear(&out);
@@ -6810,11 +7076,11 @@ static XELPRESULT test_TIO_EnterBytes(void) {
     tport_clear(&out);
     XELP_SET_R0(x, 41);
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&out, "\n" XELP_CLI_PROMPT) && XELP_R0(x) == 41, "TIO-12: empty line sends LF and prompt, r0 unchanged");
+    T_EXPECT(TPORT_IS(&out, "\n" T_PROMPT) && XELP_R0(x) == 41, "TIO-12: empty line sends LF and prompt, r0 unchanged");
     tport_clear(&out);
     t2_type(&x, "   # note");
     XelpParseKey(&x, XELPKEY_ENTER);
-    T_EXPECT(XELP_R0(x) == 41 && tport_has(&out, "\n" XELP_CLI_PROMPT), "TIO-12: spaces and comment leave r0 unchanged");
+    T_EXPECT(XELP_R0(x) == 41 && tport_has(&out, "\n" T_PROMPT), "TIO-12: spaces and comment leave r0 unchanged");
     t2_type(&x, "zz");
     XelpParseKey(&x, XELPKEY_ENTER);
     T_EXPECT(XELP_R0(x) == XELP_E_CMDNOTFOUND, "TIO-12: unknown command with no default handler");
@@ -6898,9 +7164,9 @@ static XELPRESULT test_TIO_EditingKeys(void) {
     tport_clear(&out);
     XelpParseKey(&x, XELPKEY_ENTER);
 #ifdef XELP_ENABLE_LINE_EDIT
-    T_EXPECT(TPORT_IS(&out, "\nsay hello|" XELP_CLI_PROMPT), "TIO-07: Enter runs the edited line");
+    T_EXPECT(TPORT_IS(&out, "\nsay hello|" T_PROMPT), "TIO-07: Enter runs the edited line");
 #else
-    T_EXPECT(TPORT_IS(&out, "\nsay hlloo|" XELP_CLI_PROMPT), "TIO-07: Enter runs the appended line");
+    T_EXPECT(TPORT_IS(&out, "\nsay hlloo|" T_PROMPT), "TIO-07: Enter runs the appended line");
 #endif
     /* Up and Down without history change nothing */
 #ifndef XELP_ENABLE_HISTORY
@@ -7335,6 +7601,18 @@ XELPRESULT test_NumRoundTrip(void) {
         T_EXPECT(XelpStrToUNum(p.buf + 1, p.n - 1, &u) == XELP_S_OK && u == negMag + 1u,
                  "the same magnitude fits unsigned");
     }
+
+    /* UMAX+1 .. UMAX+4 in decimal.  UMAX (2^k - 1) always ends in 5, so
+       raising the last digit keeps r * 10 in range and makes the final
+       digit add wrap: the parser's second overflow check. */
+    for (k = 1; k <= 4; k++) {
+        t_fmtU(&x, &p, T_UMAX, 0);
+        T_EXPECT(p.buf[p.n - 1] == '5', "UMAX ends in 5");
+        p.buf[p.n - 1] = (char)('5' + k);
+        u = 3;
+        T_EXPECT(XelpStrToUNum(p.buf, p.n, &u) == XELP_E_OVERFLOW && u == 3,
+                 "UMAX+k overflows in the digit add, never wraps");
+    }
     return XELP_S_OK;
 }
 #endif /* XELP_ENABLE_NUMOUT */
@@ -7413,6 +7691,7 @@ int run_tests(void) {
     JumpBug_RunUnit(test_XelpArgIntStr,"XelpArgIntStr");
     JumpBug_RunUnit(test_XelpBuf2Argv,"XelpBuf2Argv");
     JumpBug_RunUnit(test_XelpBuf2Argv_overflow,"Buf2ArgvOverflow");
+    JumpBug_RunUnit(test_XelpBuf2Argv_scratch,"Buf2ArgvScratch");
     JumpBug_RunUnit(test_BranchCoverage,"BranchCoverage");
 #ifdef XELP_ENABLE_LINE_EDIT
     JumpBug_RunUnit(test_CursorWithEcho,"CursorWithEcho");
@@ -7442,11 +7721,13 @@ int run_tests(void) {
     JumpBug_RunUnit(test_DiscardInput,"DiscardInput");
     JumpBug_RunUnit(test_OverlongLine,"OverlongLine");
     JumpBug_RunUnit(test_TerminalEditor,"TIO terminal editor");
+    JumpBug_RunUnit(test_TerminalCallbackChanges,"TIO callback changes");
 #if defined(XELP_ENABLE_KEY) && defined(XELP_ENABLE_THR) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
     JumpBug_RunUnit(test_TerminalBridge,"TIO mode handoff");
     JumpBug_RunUnit(test_TerminalBridgeDeferred,"TIO deferred mode handoff");
 #endif
     JumpBug_RunUnit(test_TIO_EnterBytes,"TIO Enter bytes");
+    JumpBug_RunUnit(test_TIO_Prompt,"TIO prompt per instance");
     JumpBug_RunUnit(test_TIO_EditingKeys,"TIO editing keys");
 #if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
     JumpBug_RunUnit(test_TIO_History,"TIO history");

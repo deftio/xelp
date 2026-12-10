@@ -204,5 +204,18 @@ int main(void)
 #endif
 #endif
 
+#if !defined(XELP_ENABLE_CLI)   /* these profiles keep the default prompt */
+    {
+        /* TIO-21: a build without CLI keeps the prompt setter, as 0.4.2 did,
+           so setup code shared with CLI builds compiles.  It prints nothing. */
+        int i, shown = 0;
+        XELP_SET_VAL_CLI_PROMPT(x, "p>");
+        out.count = 0;
+        FEED(&x, "A\r\n");
+        for (i = 0; i < out.count; i++) if (out.bytes[i] == '>') shown = 1;
+        check(x.mpPrompt != 0 && !shown, "TIO-21: the prompt setter builds without CLI and prints nothing");
+    }
+#endif
+
     return failures ? 1 : 0;
 }

@@ -11,7 +11,7 @@ body:
     attributes:
       label: xelp version
       description: The release (XELP_VERSION in src/xelp.h) or the commit.
-      placeholder: 0.4.2
+      placeholder: 0.4.3
     validations:
       required: true
   - type: input

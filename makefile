@@ -261,6 +261,7 @@ lint:
 		echo "--- cppcheck not found, skipping lint (install: brew/apt install cppcheck) ---"; \
 	fi
 	@bash tools/script-lint.sh
+	@python3 tools/xelp_parser_sm_gen.py --check $(LIB_DIR)/xelp.c
 
 #=======================================================================
 # Repository hygiene.  The Arduino Library Manager rejects any release that

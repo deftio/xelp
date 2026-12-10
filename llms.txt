@@ -2,9 +2,9 @@
 
 > xelp is a command line interpreter, script engine, and single-key menu
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
-> standard library dependencies. Under 1 KB (key dispatch only) to ~5 KB
+> standard library dependencies. Under 1 KB (key dispatch only) to ~4.6 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
-> through 64-bit (ARM64, x86-64) targets. Version 0.4.2.
+> through 64-bit (ARM64, x86-64) targets. Version 0.4.3.
 
 xelp gives bare-metal firmware a real interactive CLI with scriptable
 commands, single-key menus, and pass-through mode. Three source files
@@ -43,6 +43,9 @@ What a console built with xelp does, before any detail:
   table serves typed commands and scripts.
 - **Arguments and numbers** - read the raw line, iterate tokens, or get
   argc/argv; numbers parse as decimal or hex with overflow detection.
+- **Prompts** - each console has its own prompt (`xelp>` by default),
+  changeable at any time: `ser1>` and `ble>` on two ports, or
+  `xelp-admin>` after a login.
 - **Passwords** - an echo mask shows `*` (or any character) and keeps
   the line out of history.
 - **Several consoles at once** - each instance has its own line,
@@ -61,11 +64,11 @@ What a console built with xelp does, before any detail:
 
 - **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
   library functions, and all state lives in one `XELP` struct you own.
-- **Small and modular** - about 0.5 KB (KEY menus only) to about 5 KB of
-  code with everything on (ARM Thumb); 64 to 564 bytes of RAM per
+- **Small and modular** - about 0.5 KB (KEY menus only) to about 4.6 KB of
+  code with everything on (ARM Thumb); 60 to 560 bytes of RAM per
   console. Every feature compiles out on its own. The default build has
   everything on; drop history, argv, number output and THR for about
-  3.7 KB.
+  3.4 KB.
 - **One command table for people and scripts** - the same entry runs
   from the prompt, from a const ROM script, and from the C++ wrapper.
 - **Many ports** - independent instances share one output function and
@@ -79,7 +82,7 @@ What a console built with xelp does, before any detail:
 
 ## Robustness
 
-- **Terminal contract** - 20 rules (TIO-01..TIO-20 in docs/terminal.md):
+- **Terminal contract** - 21 rules (TIO-01..TIO-21 in docs/terminal.md):
   printable-only line (01), escape decoding across packets (02), CR, LF
   and CR LF are one Enter (03), mode keys (04), KEY dispatch (05), input
   feeding and recovery (06), editing keys (07), echo, mask and mute bytes
@@ -87,10 +90,10 @@ What a console built with xelp does, before any detail:
   what Enter prints (12), output vs error channel (13), LF line endings
   (14), several consoles (15), Ctrl+U (16), every mode combination (17),
   THR forwarding (18), overlong lines discarded, never run truncated
-  (19), help layout (20). `make io-contract` fails unless every rule has
+  (19), help layout (20), per-console prompt (21). `make io-contract` fails unless every rule has
   a passing labelled assertion in every build it applies to.
 - **Unit tests** - about 2,500 cases with 100% line coverage of xelp.c,
-  in 16 feature profiles and every mode combination, signed and unsigned
+  in 17 feature profiles and every mode combination, signed and unsigned
   `char`, all under ASan and UBSan as well.
 - **Fuzzing** - libFuzzer on XelpParse, XelpParseKey and XelpBuf2Argv on
   every pull request.
@@ -180,7 +183,7 @@ On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
 - Output control: mute all output, echo masking (a masked line is never redrawn in clear and never saved to history), separate error channel
 - Quoted strings, escape sequences, comments, semicolon statement separator
 - Number parsing and output in `XELPNUM`/`XELPUNUM` (default long): decimal, 0x and h-suffix hex, overflow detection, division-free formatter
-- Terminal behaviour is specified rule by rule (TIO-01..TIO-20 in docs/terminal.md) and every rule has passing labelled tests in the builds it applies to
+- Terminal behaviour is specified rule by rule (TIO-01..TIO-21 in docs/terminal.md) and every rule has passing labelled tests in the builds it applies to
 - 100% line coverage of xelp.c, C++ wrapper tests, every mode combination built and tested, compile tests, and on-board USB + BLE checks for ESP32-S3 (`make hw-esp32s3`)
 - Fuzz tested with libFuzzer
 - BSD 2-Clause license
@@ -188,7 +191,7 @@ On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
 ## Docs
 
 - [Quick Start by Platform](https://github.com/deftio/xelp/blob/master/docs/quickstart.md): Install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal (C and C++) and Linux
-- [Terminal Guide](https://github.com/deftio/xelp/blob/master/docs/terminal.md): Interactive editing, key decoding, output, and transport behavior (rules TIO-01..TIO-20)
+- [Terminal Guide](https://github.com/deftio/xelp/blob/master/docs/terminal.md): Interactive editing, key decoding, output, and transport behavior (rules TIO-01..TIO-21)
 - [AGENTS.md](https://github.com/deftio/xelp/blob/master/AGENTS.md): AI coding agent reference -- function signatures, setup patterns, parser internals, common mistakes, testing patterns
 - [API Reference](https://github.com/deftio/xelp/blob/master/docs/api-reference.md): All public types, functions, macros, return codes, and the C++ wrapper
 - [C++ Guide](https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md): XelpCLI and XelpArduino usage
@@ -204,7 +207,7 @@ On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
 
 - [xelp.h](https://github.com/deftio/xelp/blob/master/src/xelp.h): Public API header -- types, macros, function declarations (~600 lines)
 - [xelp.c](https://github.com/deftio/xelp/blob/master/src/xelp.c): Implementation -- parser state machine, tokenizer, dispatch, line editing, history, numbers (~1550 lines)
-- [xelpcfg.h](https://github.com/deftio/xelp/blob/master/src/xelpcfg.h): Compile-time configuration -- feature flags, key mappings, buffer sizes, number types (~350 lines)
+- [xelpcfg.h](https://github.com/deftio/xelp/blob/master/src/xelpcfg.h): Compile-time configuration -- feature flags, key mappings, buffer sizes, number types (~370 lines)
 - [XelpCLI.h](https://github.com/deftio/xelp/blob/master/src/XelpCLI.h): Portable C++11 wrapper (class XelpCLI), no std library, no heap
 - [XelpArduino.h](https://github.com/deftio/xelp/blob/master/src/XelpArduino.h): Arduino layer (class XelpArduino, a Print bound to a Stream)
 
@@ -333,12 +336,12 @@ or another task hands input to the owner through a queue.
 
 ## Compile-time feature flags
 
-- `XELP_ENABLE_CLI` -- CLI mode + scripting (core, ~2-4 KB)
-- `XELP_ENABLE_LINE_EDIT` -- cursor movement, insert, delete (~800-1000 bytes)
-- `XELP_ENABLE_HISTORY` -- UP/DOWN command recall (~550 bytes, requires LINE_EDIT)
-- `XELP_ENABLE_KEY` -- single keypress mode (~200-500 bytes)
-- `XELP_ENABLE_THR` -- pass-through mode (~50-125 bytes)
-- `XELP_ENABLE_HELP` -- built-in help listing and `help` command (~180-350 bytes)
+- `XELP_ENABLE_CLI` -- CLI mode + scripting (core, ~2.2-3.8 KB)
+- `XELP_ENABLE_LINE_EDIT` -- cursor movement, insert, delete (~450-710 bytes)
+- `XELP_ENABLE_HISTORY` -- UP/DOWN command recall (~390-650 bytes, requires LINE_EDIT)
+- `XELP_ENABLE_KEY` -- single keypress mode (~100-600 bytes)
+- `XELP_ENABLE_THR` -- pass-through mode (~40-90 bytes)
+- `XELP_ENABLE_HELP` -- built-in help listing and `help` command (~340-940 bytes)
 - `XELP_ENABLE_ARGV` -- XelpBuf2Argv argc/argv parsing (requires CLI)
 - `XELP_ENABLE_NUMOUT` -- XelpOutNum / XelpOutUNum (number parsing comes with CLI)
 - `XELP_ENABLE_FULL` -- forces KEY, CLI, THR and HELP on; the other options keep their settings (xelpcfg.h turns every feature on by default)

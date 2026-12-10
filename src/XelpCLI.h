@@ -220,8 +220,9 @@ public:
     void setPassThru(XelpThruFn fn)         { m_x.mpfPassThru = fn; }
 #endif
 #ifdef XELP_CLI_PROMPT
-    /** Per-instance prompt (stored by pointer).  Takes effect when xelpcfg.h
-        sets XELP_CLI_PROMPT to (ths->mpPrompt). */
+    /** This console's prompt, from the next prompt on (TIO-21).  init() sets the
+        default XELP_CLI_PROMPT; nullptr or "" prints none.  Stored by pointer, so
+        the string must outlive its use.  Absent in builds without a CLI prompt. */
     void setPrompt(const char* p)           { m_x.mpPrompt = p; }
 #endif
 

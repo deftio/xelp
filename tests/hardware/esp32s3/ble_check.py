@@ -140,7 +140,7 @@ async def run(usb, r):
     await link.write(burst, chunk=180, response=False)
     got = await link.read(quiet=1.5, limit=15.0)
     diag = usb.read(quiet=0.5)
-    ran_info = got.count(b"xelp 0.4.2\n")
+    ran_info = got.count(b"xelp 0.4.3\n")
     r.check(b"\nyyy" not in got and ran_info == 1,
             "TIO-06/19 long burst: the overlong line never runs, the next command runs once", got[-120:])
     r.note("ring overflowed, loss reported on USB" if b"ble: input lost" in diag

@@ -30,7 +30,7 @@ def main():
     got = s.talk(b"\r")
     r.check(got == b"\r\n" + P, "TIO-12 empty Enter: CR LF and the prompt", got)
     got = s.talk(b"info\r")
-    r.check(got == b"info\r\nxelp 0.4.2\r\n" + P, "info runs; output is CR LF (crlf(true), TIO-14)", got)
+    r.check(got == b"info\r\nxelp 0.4.3\r\n" + P, "info runs; output is CR LF (crlf(true), TIO-14)", got)
     got = s.talk(b"help\r", quiet=0.8)
     r.check(help_aligned(got, "\r\n") and got.endswith(b"\r\n" + P),
             "TIO-20 help: descriptions line up past the longest name, CR LF line ends", got)
@@ -84,7 +84,7 @@ def main():
     got = s.talk(b"echo " + b"x" * 70 + b"\r")
     r.check(got == b"echo " + b"x" * 58 + b"\r\n" + P, "TIO-19 overlong line: echo stops at the buffer, nothing runs", got)
     got = s.talk(b"info\r")
-    r.check(got == b"info\r\nxelp 0.4.2\r\n" + P, "TIO-19 the next command runs", got)
+    r.check(got == b"info\r\nxelp 0.4.3\r\n" + P, "TIO-19 the next command runs", got)
 
     # TIO-04: switches are silent (no key table on this console: Esc waits, then Ctrl+P)
     got = s.talk(b"\x1b\x10")

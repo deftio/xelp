@@ -43,11 +43,11 @@ cover most use cases. Each is shown as an <code>xelp_ovr.h</code> that removes
 features from the defaults.</p>
 
 <p><strong>The default build is the Full profile.</strong> With no configuration,
-every feature is on: about 5 KB of code on ARM Thumb (8.6 KB on AVR) and
-564 bytes of RAM per console on a 32-bit target. That is the right start on
+every feature is on: about 4.6 KB of code on ARM Thumb (7.4 KB on AVR) and
+560 bytes of RAM per console on a 32-bit target. That is the right start on
 most 32-bit parts, and it is what the examples and the C++ wrapper expect.
 When code size matters, the usual trimmed build is the CLI profile: about
-3.7 KB on ARM Thumb.</p>
+3.4 KB on ARM Thumb.</p>
 
 <p>On 8-bit parts RAM is usually the tighter limit. One Full console on AVR
 needs 507 bytes, a quarter of an ATmega328P's 2 KB, and most of it is the
@@ -67,22 +67,22 @@ ENTER needed. Suited to debug menus and hardware test jigs.</p>
 #undef XELP_ENABLE_HELP
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Representative size: <strong>~520 bytes</strong> on ARM Thumb, <strong>~1000 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~510 bytes</strong> on ARM Thumb, <strong>~960 bytes</strong> on AVR.</p>
 
-<h3 id="cli-3-5-kb">CLI (~3.7-6.3 KB)</h3>
+<h3 id="cli-3-5-kb">CLI (~3.4-5.6 KB)</h3>
 
 <p>Line-buffered command prompt with cursor movement, line editing,
 multi-byte ANSI key recognition, tokenizer, scripting, help and KEY mode.
 This is the typical trimmed interactive configuration.</p>
 <pre><code>/* xelp_ovr.h */
-#undef XELP_ENABLE_HISTORY   /* keep it for UP/DOWN recall (~550 bytes) */
+#undef XELP_ENABLE_HISTORY   /* keep it for UP/DOWN recall (~390-650 bytes) */
 #undef XELP_ENABLE_THR
 #undef XELP_ENABLE_ARGV      /* keep it for the C++ wrapper's cmd&lt;&amp;fn&gt; handlers */
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Representative size: <strong>~3700 bytes</strong> on ARM Thumb, <strong>~6300 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~3400 bytes</strong> on ARM Thumb, <strong>~5600 bytes</strong> on AVR.</p>
 
-<h3 id="full-3-5-kb">Full (~5-8.6 KB)</h3>
+<h3 id="full-3-5-kb">Full (~4.6-7.4 KB)</h3>
 
 <p>Everything in CLI plus THR (pass-through) mode, which forwards decoded
 single-byte keys to another peripheral (a modem, radio module, or debug
@@ -90,7 +90,7 @@ port; multi-byte keys such as arrows are not forwarded, see
 <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#modes-cli-key-and-thr">TIO-18</a>),
 plus history, argv parsing and number output. These are the defaults, so
 no <code>xelp_ovr.h</code> is needed.</p>
-<p>Representative size: <strong>~5100 bytes</strong> on ARM Thumb, <strong>~8600 bytes</strong> on AVR.</p>
+<p>Representative size: <strong>~4600 bytes</strong> on ARM Thumb, <strong>~7400 bytes</strong> on AVR.</p>
 <p>Every flag is independent, so you can mix and match. See the
 <a href="https://github.com/deftio/xelp/blob/master/docs/build-profiles.md">Build Profiles &amp; Configuration Guide</a> for full details.</p>
 
@@ -102,13 +102,13 @@ no <code>xelp_ovr.h</code> is needed.</p>
 <thead><tr><th>Flag</th><th>Purpose</th><th>Size Impact</th></tr></thead>
 <tbody>
 <tr><td><code>XELP_ENABLE_CLI</code></td><td>Command line mode with prompt, backspace, and command dispatch</td><td>Required for CLI and scripting</td></tr>
-<tr><td><code>XELP_ENABLE_LINE_EDIT</code></td><td>Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires <code>XELP_ENABLE_CLI</code>. Without it, input is append-only and both BS and DEL erase the last character.</td><td>~800--1000 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_KEY</code></td><td>Single key press mode (menus, immediate actions)</td><td>~200--500 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_THR</code></td><td>Pass-through mode: forward decoded single-byte keys to another peripheral (TIO-18)</td><td>~50--125 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_HELP</code></td><td>Built-in help: <code>XelpHelp()</code> and the <code>help</code> command</td><td>~180--350 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_HISTORY</code></td><td>Command history (UP/DOWN arrow recall). Requires <code>XELP_ENABLE_CLI</code> + <code>XELP_ENABLE_LINE_EDIT</code>.</td><td>~550 bytes</td></tr>
-<tr><td><code>XELP_ENABLE_ARGV</code></td><td>Structured argc/argv parsing (<code>XelpBuf2Argv</code>, <code>XelpArgvNum</code>, <code>XelpArgvStr</code>, <code>XELP_PARSE_ARGV</code>). Adds a scratch buffer per instance. Needed by the C++ <code>cmd&lt;&amp;fn&gt;</code> adapters. Requires <code>XELP_ENABLE_CLI</code> (turned off without it).</td><td>~530--700 bytes + <code>XELP_ARGVBUFSZ</code> RAM</td></tr>
-<tr><td><code>XELP_ENABLE_NUMOUT</code></td><td>Integer output: <code>XelpOutNum</code>, <code>XelpOutUNum</code>, and C++ <code>print(int)</code> / <code>printNum</code>. Number parsing (<code>XelpStrToNum</code> and the argument helpers) comes with CLI.</td><td>small (division-free)</td></tr>
+<tr><td><code>XELP_ENABLE_LINE_EDIT</code></td><td>Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires <code>XELP_ENABLE_CLI</code>. Without it, input is append-only and both BS and DEL erase the last character.</td><td>~450-710 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_KEY</code></td><td>Single key press mode (menus, immediate actions)</td><td>~100-600 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_THR</code></td><td>Pass-through mode: forward decoded single-byte keys to another peripheral (TIO-18)</td><td>~40-90 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_HELP</code></td><td>Built-in help: <code>XelpHelp()</code> and the <code>help</code> command</td><td>~340-940 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_HISTORY</code></td><td>Command history (UP/DOWN arrow recall). Requires <code>XELP_ENABLE_CLI</code> + <code>XELP_ENABLE_LINE_EDIT</code>.</td><td>~390-650 bytes</td></tr>
+<tr><td><code>XELP_ENABLE_ARGV</code></td><td>Structured argc/argv parsing (<code>XelpBuf2Argv</code>, <code>XelpArgvNum</code>, <code>XelpArgvStr</code>, <code>XELP_PARSE_ARGV</code>). Adds a scratch buffer per instance. Needed by the C++ <code>cmd&lt;&amp;fn&gt;</code> adapters. Requires <code>XELP_ENABLE_CLI</code> (turned off without it).</td><td>~360-560 bytes + <code>XELP_ARGVBUFSZ</code> RAM</td></tr>
+<tr><td><code>XELP_ENABLE_NUMOUT</code></td><td>Integer output: <code>XelpOutNum</code>, <code>XelpOutUNum</code>, and C++ <code>print(int)</code> / <code>printNum</code>. Number parsing (<code>XelpStrToNum</code> and the argument helpers) comes with CLI.</td><td>~360-630 bytes (division-free)</td></tr>
 <tr><td><code>XELP_ENABLE_FULL</code></td><td>Forces KEY, CLI, THR, and HELP on. It does not turn anything else off.</td><td>Core modes combined</td></tr>
 </tbody>
 </table>
@@ -232,16 +232,17 @@ others LF, some send both). Only affects interactive input
 
 <h2 id="prompt">Prompt</h2>
 
-<p>The prompt can be shared by all instances or set per instance.</p>
+<p>Each instance has its own prompt, which starts as <code>XELP_CLI_PROMPT</code>.</p>
 <table>
 <thead><tr><th>Define</th><th>Default</th><th>Purpose</th></tr></thead>
 <tbody>
-<tr><td><code>XELP_CLI_PROMPT</code></td><td><code>"xelp&gt;"</code></td><td>String shown at CLI prompt</td></tr>
+<tr><td><code>XELP_CLI_PROMPT</code></td><td><code>"xelp&gt;"</code></td><td>The prompt every instance starts with. <code>#undef</code> it to build with no prompt (no <code>mpPrompt</code> field, and the setters do not compile)</td></tr>
 </tbody>
 </table>
-<p>For per-instance prompts, set to <code>(ths-&gt;mpPrompt)</code> and use
-<code>XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt&gt;")</code> at runtime (or
-<code>setPrompt()</code> in C++).</p>
+<p>Change an instance's prompt at any time with
+<code>XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1&gt;")</code> (or <code>setPrompt()</code> in C++).
+See <a href="terminal.html#the-prompt">TIO-21</a>. In 0.4.2 and earlier this needed
+<code>XELP_CLI_PROMPT</code> set to <code>(ths-&gt;mpPrompt)</code>; that is no longer necessary.</p>
 
 <h2 id="help">Help</h2>
 
@@ -304,7 +305,7 @@ Anything you don't touch keeps its default. The number types are the one
 exception: they are defined after <code>xelp_ovr.h</code>, so they need no <code>#undef</code>.</p>
 <pre><code>/* xelp_ovr.h example */
 #undef  XELP_CLI_PROMPT
-#define XELP_CLI_PROMPT   (ths-&gt;mpPrompt)
+#define XELP_CLI_PROMPT   "dev&gt;"   /* default prompt for every instance */
 
 #undef  XELP_ENABLE_THR    /* disable THR mode */
 
@@ -328,7 +329,7 @@ on) and removes what is not needed.</p>
 #undef XELP_ENABLE_HELP
 #undef XELP_ENABLE_NUMOUT
 </code></pre>
-<p>Size: about 520 bytes on ARM Thumb, 1000 on AVR</p>
+<p>Size: about 510 bytes on ARM Thumb, 960 on AVR</p>
 
 <h3 id="cli-with-help">CLI with help</h3>
 
@@ -339,12 +340,12 @@ on) and removes what is not needed.</p>
 #undef XELP_ENABLE_KEY
 #undef XELP_ENABLE_THR
 </code></pre>
-<p>Size: about 3 KB on ARM Thumb, 5.4 KB on AVR</p>
+<p>Size: about 2.9 KB on ARM Thumb, 4.9 KB on AVR</p>
 
 <h3 id="full">Full</h3>
 
 <p>Use the defaults, with no <code>xelp_ovr.h</code>.</p>
-<p>Size: about 5.1 KB on ARM Thumb, 8.6 KB on AVR</p>
+<p>Size: about 4.6 KB on ARM Thumb, 7.4 KB on AVR</p>
 
 </main>
 

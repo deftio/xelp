@@ -233,6 +233,22 @@ templates.</p>
 <code>XELPREG</code> in <code>xelpcfg.h</code>:</p>
 <pre><code class="language-c">#define XELPREG long
 </code></pre>
+<h2 id="compiler-support-routines">Compiler Support Routines</h2>
+<p>xelp's source calls no C library function and does no division, so
+<code>xelp.o</code> has no undefined symbols with the flags the project tests
+(<code>make symcheck</code>, and <code>make m0-check</code> on Cortex-M0, RV32, Xtensa LX7 and
+MSP430). A compiler can still choose to call its own support library
+(libgcc) for some code shapes. The case to know about:</p>
+<ul>
+<li><strong>Cortex-M0 switch tables</strong> - GCC may build a jump table for a
+  <code>switch</code>, or for a chain of <code>==</code> tests on small values, and call
+  <code>__gnu_thumb1_case_uqi</code> or <code>__gnu_thumb1_case_shi</code> to index it. xelp is
+  written to avoid this, but another GCC version or different flags
+  could produce one.</li>
+</ul>
+<p>Every normal link includes libgcc, so this only matters if you link with
+<code>-nostdlib</code> and without <code>-lgcc</code>. If the linker reports one of these
+symbols, add <code>-lgcc</code>, or compile <code>xelp.c</code> with <code>-fno-jump-tables</code>.</p>
 <h2 id="cross-compilation-test">Cross-Compilation Test</h2>
 <p>The <code>tools/compactbuilds-docker.sh</code> script compiles xelp with various
 cross-toolchains inside Docker and reports code sizes in three

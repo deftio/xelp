@@ -14,13 +14,13 @@ Each flag compiles a feature in when it is defined. `#undef` it in
 | Flag | Purpose | Size Impact |
 |------|---------|-------------|
 | `XELP_ENABLE_CLI` | Command line mode with prompt, backspace, and command dispatch | Required for CLI and scripting |
-| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~800--1000 bytes |
-| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~200--500 bytes |
-| `XELP_ENABLE_THR` | Pass-through mode: forward decoded single-byte keys to another peripheral ([TIO-18](terminal.md#modes-cli-key-and-thr)) | ~50--125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~180--350 bytes |
-| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. Requires `XELP_ENABLE_CLI` (turned off without it). | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing (`XelpStrToNum` and the argument helpers) comes with CLI. | small (division-free) |
+| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~450-710 bytes |
+| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~100-600 bytes |
+| `XELP_ENABLE_THR` | Pass-through mode: forward decoded single-byte keys to another peripheral ([TIO-18](terminal.md#modes-cli-key-and-thr)) | ~40-90 bytes |
+| `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~340-940 bytes |
+| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~390-650 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. Requires `XELP_ENABLE_CLI` (turned off without it). | ~360-560 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing (`XelpStrToNum` and the argument helpers) comes with CLI. | ~360-630 bytes (division-free) |
 | `XELP_ENABLE_FULL` | Forces KEY, CLI, THR, and HELP on. It does not turn anything else off. | Core modes combined |
 
 ```c
@@ -148,15 +148,16 @@ others LF, some send both). Only affects interactive input
 
 ## Prompt
 
-The prompt can be shared by all instances or set per instance.
+Each instance has its own prompt, which starts as `XELP_CLI_PROMPT`.
 
 | Define | Default | Purpose |
 |--------|---------|---------|
-| `XELP_CLI_PROMPT` | `"xelp>"` | String shown at CLI prompt |
+| `XELP_CLI_PROMPT` | `"xelp>"` | The prompt every instance starts with. `#undef` it to build with no prompt (no `mpPrompt` field, and the setters do not compile) |
 
-For per-instance prompts, set to `(ths->mpPrompt)` and use
-`XELP_SET_VAL_CLI_PROMPT(myXelp, "myPrompt>")` at runtime (or
-`setPrompt()` in C++).
+Change an instance's prompt at any time with
+`XELP_SET_VAL_CLI_PROMPT(myXelp, "ser1>")` (or `setPrompt()` in C++).
+See [TIO-21](terminal.md#the-prompt). In 0.4.2 and earlier this needed
+`XELP_CLI_PROMPT` set to `(ths->mpPrompt)`; that is no longer necessary.
 
 ## Help
 
@@ -223,7 +224,7 @@ exception: they are defined after `xelp_ovr.h`, so they need no `#undef`.
 ```c
 /* xelp_ovr.h example */
 #undef  XELP_CLI_PROMPT
-#define XELP_CLI_PROMPT   (ths->mpPrompt)
+#define XELP_CLI_PROMPT   "dev>"   /* default prompt for every instance */
 
 #undef  XELP_ENABLE_THR    /* disable THR mode */
 
@@ -249,7 +250,7 @@ on) and removes what is not needed.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Size: about 520 bytes on ARM Thumb, 1000 on AVR
+Size: about 510 bytes on ARM Thumb, 960 on AVR
 
 ### CLI with help
 
@@ -262,10 +263,10 @@ Size: about 520 bytes on ARM Thumb, 1000 on AVR
 #undef XELP_ENABLE_THR
 ```
 
-Size: about 3 KB on ARM Thumb, 5.4 KB on AVR
+Size: about 2.9 KB on ARM Thumb, 4.9 KB on AVR
 
 ### Full
 
 Use the defaults, with no `xelp_ovr.h`.
 
-Size: about 5.1 KB on ARM Thumb, 8.6 KB on AVR
+Size: about 4.6 KB on ARM Thumb, 7.4 KB on AVR

@@ -378,7 +378,7 @@ Two things to keep in mind when adapting it.
 
 - **Output** - on Arduino, `Serial.write()` inside a `void fn(XELP*, char)`
   callback is your output function.
-- **Prompt** - use `XELP_SET_VAL_CLI_PROMPT` for a custom prompt.
+- **Prompt** - use `XELP_SET_VAL_CLI_PROMPT` (or `setPrompt()`) to give each console its own prompt.
 
 ## Posix argv
 
