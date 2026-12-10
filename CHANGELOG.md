@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
-## [0.4.3] - unreleased
+## [0.4.3] - 2026-12-10
 
 ### Behavior changes
 - **Per-instance prompts work in the default build** (TIO-21, #32). `XelpInit` sets each instance's prompt to `XELP_CLI_PROMPT` (`xelp>`), and the CLI prints the instance's prompt, so `XELP_SET_VAL_CLI_PROMPT`, `setPrompt()` or assigning `mpPrompt` takes effect at the next prompt, including from a command. Before, the default build always printed `XELP_CLI_PROMPT` and silently ignored the setter unless `xelp_ovr.h` set `XELP_CLI_PROMPT` to `(ths->mpPrompt)`; that setting still builds and is no longer needed. A null or empty prompt prints none. `#undef XELP_CLI_PROMPT` builds with no prompt, and then the setters do not compile. A build without CLI keeps the prompt field and setters, as in 0.4.2, so shared setup code still compiles; it never prints a prompt. `XelpInit` now reads `XELP_CLI_PROMPT` once per instance, where 0.4.2 read it at every prompt, so a setting that calls a function or reads changing state is evaluated only at `XelpInit`.
