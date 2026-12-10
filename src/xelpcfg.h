@@ -86,7 +86,7 @@
  Enable Line Editing in CLI Mode.
  When defined, provides cursor movement (left/right, Home/End), mid-line insert,
  and delete-at-cursor using only \b for terminal repositioning.
- Requires XELP_ENABLE_CLI. Adds ~800-1000 bytes on ARM Thumb.
+ Requires XELP_ENABLE_CLI. Adds ~450 bytes on ARM Thumb, ~710 on AVR.
  When not defined, CLI uses append-only input with mpfBksp callback.
  */
 #ifndef XELP_ENABLE_LINE_EDIT
@@ -104,7 +104,7 @@
  defaults on a 32-bit target that is 4*64 + 64 + 16 = 336 bytes.
  The indices are int rather than char deliberately -- see the note on the
  history fields in xelp.h (issue #18).
- Code cost: ~550 bytes on ARM Thumb, ~740 on ARM32, ~910 on AVR (-Os).
+ Code cost: ~400 bytes on ARM Thumb, ~580 on ARM32, ~650 on AVR (-Os).
  */
 #ifndef XELP_ENABLE_HISTORY
 #define XELP_ENABLE_HISTORY 1
@@ -130,7 +130,7 @@
  Enable KEY Mode.
  definining this flag includes support for key mode (each immediate press is used as a command such as in a menu systems) without pressing ENTER.
 
- leaving undefined saves btw 200-500 bytes (target dependent)
+ leaving undefined saves about 100-600 bytes (target dependent)
  */
 #ifndef XELP_ENABLE_KEY
 #define XELP_ENABLE_KEY 	  1
@@ -142,7 +142,7 @@
  definining this flag includes support for redirecting key commands to the mpfThru function.
  Thru mode is useful for redirecting all key strokes to another peripheral such as a modem or other serial console based embedded system.
 
- leaving undefined saves btw 50-125 bytes (target dependent)
+ leaving undefined saves about 40-90 bytes (target dependent)
  */
 #ifndef XELP_ENABLE_THR
 #define XELP_ENABLE_THR 	  1
@@ -150,7 +150,7 @@
 
 /****************************************************************************************************
  Compile built-in help function.
- Leaving undefined saves ~180-350 bytes. (target dependent)
+ Leaving undefined saves ~340-940 bytes. (target dependent)
  XELP_HELP_XXX_STR  are the strings used to prefix sections in the online help.  See examples or docs
  */
 #ifndef XELP_ENABLE_NUMOUT
@@ -217,8 +217,13 @@
   The string is stored by pointer, not copied: it must be null-terminated and outlive its use.
   A null pointer or "" prints no prompt.
 
+  XelpInit reads this setting once per instance; 0.4.2 and earlier read it at every prompt.  A
+  setting that calls a function or reads changing state is therefore evaluated only at XelpInit.
+
   #undef XELP_CLI_PROMPT in xelp_ovr.h to build without a prompt.  That also removes mpPrompt, so
-  XELP_SET_VAL_CLI_PROMPT and setPrompt() do not compile in that build.
+  XELP_SET_VAL_CLI_PROMPT and setPrompt() do not compile in that build.  A build without CLI keeps
+  the field and setters, as 0.4.2 did, so setup code shared with CLI builds still compiles; the
+  prompt is never printed there.
   In 0.4.2 and earlier the pointer was only used when this was set to (ths->mpPrompt).  That setting
   still compiles (the instance then starts with no prompt until one is set) but is no longer needed.
 */
@@ -347,7 +352,8 @@
 #endif
 
 /* Auto-disable dependent features when their base is missing.
-   LINE_EDIT, ARGV and the prompt require CLI; HISTORY requires LINE_EDIT.
+   LINE_EDIT and ARGV require CLI; HISTORY requires LINE_EDIT.  The prompt is not
+   removed without CLI, so prompt setters still compile there (see XELP_CLI_PROMPT).
    This prevents compile errors from invalid override combinations. */
 #if defined(XELP_ENABLE_LINE_EDIT) && !defined(XELP_ENABLE_CLI)
 #undef XELP_ENABLE_LINE_EDIT
@@ -360,9 +366,6 @@
 #endif
 #if defined(XELP_ENABLE_HISTORY) && !defined(XELP_ENABLE_LINE_EDIT)
 #undef XELP_ENABLE_HISTORY
-#endif
-#if defined(XELP_CLI_PROMPT) && !defined(XELP_ENABLE_CLI)
-#undef XELP_CLI_PROMPT	/* the prompt belongs to CLI: no field, no setter without it */
 #endif
 
 #endif  /* __XELP_CONFIG_H__ */

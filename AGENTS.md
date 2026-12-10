@@ -75,7 +75,7 @@ when:
   (`xelp.o` has zero undefined symbols), and keeps all state in one
   `XELP` struct you own.
 - **The part is small** - from about 0.5 KB (KEY menus only) to about
-  4.6 KB of code with everything on (ARM Thumb), and 56 to 560 bytes of
+  4.6 KB of code with everything on (ARM Thumb), and 60 to 560 bytes of
   RAM per console. Features compile out one by one.
 - **The same commands serve people and scripts** - a command table entry
   is callable interactively, from a const ROM script (`XelpParse`), and
@@ -877,14 +877,14 @@ flag to remove it.
 
 | Flag | Purpose | Size impact |
 |------|---------|-------------|
-| `XELP_ENABLE_CLI` | CLI mode + scripting | Core (~2-4 KB) |
-| `XELP_ENABLE_LINE_EDIT` | Cursor movement, insert, delete | ~800-1000 bytes |
-| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN recall) | ~550 bytes |
-| `XELP_ENABLE_KEY` | Single keypress mode | ~200-500 bytes |
-| `XELP_ENABLE_THR` | Pass-through mode | ~50-125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help (`XelpHelp` and the `help` command) | ~180-350 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv); needs CLI | ~530-700 bytes + XELP_ARGVBUFSZ RAM |
-| `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing comes with CLI) | small |
+| `XELP_ENABLE_CLI` | CLI mode + scripting | Core (~2.2-3.8 KB) |
+| `XELP_ENABLE_LINE_EDIT` | Cursor movement, insert, delete | ~450-710 bytes |
+| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN recall) | ~390-650 bytes |
+| `XELP_ENABLE_KEY` | Single keypress mode | ~100-600 bytes |
+| `XELP_ENABLE_THR` | Pass-through mode | ~40-90 bytes |
+| `XELP_ENABLE_HELP` | Built-in help (`XelpHelp` and the `help` command) | ~340-940 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (XelpBuf2Argv); needs CLI | ~360-560 bytes + XELP_ARGVBUFSZ RAM |
+| `XELP_ENABLE_NUMOUT` | `XelpOutNum` / `XelpOutUNum` (parsing comes with CLI) | ~360-630 bytes |
 | `XELP_ENABLE_FULL` | Forces CLI, KEY, THR and HELP on | All combined |
 
 Without `XELP_ENABLE_LINE_EDIT`, input is append-only. Both editors use the
@@ -1174,7 +1174,7 @@ typedef struct XELP_tag {
     const XELPKeyFuncMapEntry *mpKeyModeFuncs;
     XELPRESULT (*mpfDefKey)(struct XELP_tag *, XELPKEYCODE);
 
-    const char* mpPrompt;            /* this instance's prompt (CLI, XELP_CLI_PROMPT defined) */
+    const char* mpPrompt;            /* this instance's prompt (when XELP_CLI_PROMPT is defined) */
     const char* mpAboutMsg;          /* help header string */
 
     /* History indices (if XELP_ENABLE_HISTORY) */
@@ -1634,7 +1634,7 @@ platform, and the C examples.
 | + argv + number output | 3978 | 4306 |
 | + history (everything on) | 4370 | 4914 |
 
-One console instance (`sizeof(XELP)`) on 32-bit targets is 56 bytes KEY
+One console instance (`sizeof(XELP)`) on 32-bit targets is 60 bytes KEY
 only, 156 bytes with CLI, line edit and help, and 560 bytes with everything
 on (default buffers: 64-byte line, 4 history lines, 64-byte argv scratch).
 xelp itself keeps no static variables. `make size-report` measures every

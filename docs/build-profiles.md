@@ -65,10 +65,10 @@ This is the typical interactive configuration.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-Representative size: **~3700 bytes** on ARM Thumb, **~6300 bytes** on AVR.
+Representative size: **~3400 bytes** on ARM Thumb, **~5600 bytes** on AVR.
 
 The C++ wrapper's `cmd<&fn>` handlers need argv, so a C++ build on this
-profile keeps `XELP_ENABLE_ARGV` (about 530-700 bytes more).
+profile keeps `XELP_ENABLE_ARGV` (about 360-560 bytes more).
 
 ### Full (~4.6-7.4 KB)
 
@@ -78,9 +78,9 @@ forwards decoded single-byte keys to another peripheral -- a modem, radio
 module, or debug port. Multi-byte keys such as arrows are not forwarded;
 see [THR mode](terminal.md#modes-cli-key-and-thr) (TIO-18).
 
-Representative size: **~5100 bytes** on ARM Thumb and **~8600 bytes** on
-AVR (the published FULL column). THR alone adds ~50-125 bytes to the CLI
-profile (**~3750 bytes** on ARM Thumb, **~6350 bytes** on AVR).
+Representative size: **~4600 bytes** on ARM Thumb and **~7400 bytes** on
+AVR (the published FULL column). THR alone adds ~40-90 bytes to the CLI
+profile (**~3450 bytes** on ARM Thumb, **~5650 bytes** on AVR).
 
 Every flag is independent -- mix and match. For example, you can enable CLI
 without KEY, or KEY without HELP.
@@ -89,14 +89,14 @@ without KEY, or KEY without HELP.
 
 | Flag | What it enables | Requires | Size impact |
 |------|----------------|----------|-------------|
-| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | -- | ~200-500 bytes |
-| `XELP_ENABLE_CLI` | Command line prompt, backspace, command dispatch, scripting, tokenizer | -- | Core (~2 KB) |
-| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete, multi-byte ANSI key recognition | `XELP_ENABLE_CLI` | ~800-1000 bytes |
-| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall of previous commands) | `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT` | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | `XELP_ENABLE_CLI` | ~530-700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_THR` | Pass-through mode -- forward decoded single-byte keys to another peripheral (TIO-18) | -- | ~50-125 bytes |
-| `XELP_ENABLE_HELP` | `XelpHelp()` and the built-in `help` command listing all registered commands | -- | ~180-350 bytes |
-| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing comes with CLI. | -- | small; division-free |
+| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | -- | ~100-600 bytes |
+| `XELP_ENABLE_CLI` | Command line prompt, backspace, command dispatch, scripting, tokenizer | -- | Core (~2.2-3.8 KB) |
+| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete, multi-byte ANSI key recognition | `XELP_ENABLE_CLI` | ~450-710 bytes |
+| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall of previous commands) | `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT` | ~390-650 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XELP_PARSE_ARGV`). Adds a per-instance scratch buffer. | `XELP_ENABLE_CLI` | ~360-560 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_THR` | Pass-through mode -- forward decoded single-byte keys to another peripheral (TIO-18) | -- | ~40-90 bytes |
+| `XELP_ENABLE_HELP` | `XelpHelp()` and the built-in `help` command listing all registered commands | -- | ~340-940 bytes |
+| `XELP_ENABLE_NUMOUT` | Integer output without `printf` (`XelpOutNum`, `XelpOutUNum`). Number parsing comes with CLI. | -- | ~360-630 bytes; division-free |
 | `XELP_ENABLE_FULL` | Shorthand: enables KEY, CLI, THR, and HELP | -- | All combined |
 
 `XELP_ENABLE_FULL` forces only those four on. It does not turn line

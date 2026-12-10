@@ -65,7 +65,7 @@ What a console built with xelp does, before any detail:
 - **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
   library functions, and all state lives in one `XELP` struct you own.
 - **Small and modular** - about 0.5 KB (KEY menus only) to about 4.6 KB of
-  code with everything on (ARM Thumb); 56 to 560 bytes of RAM per
+  code with everything on (ARM Thumb); 60 to 560 bytes of RAM per
   console. Every feature compiles out on its own. The default build has
   everything on; drop history, argv, number output and THR for about
   3.4 KB.
@@ -207,7 +207,7 @@ On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
 
 - [xelp.h](https://github.com/deftio/xelp/blob/master/src/xelp.h): Public API header -- types, macros, function declarations (~600 lines)
 - [xelp.c](https://github.com/deftio/xelp/blob/master/src/xelp.c): Implementation -- parser state machine, tokenizer, dispatch, line editing, history, numbers (~1550 lines)
-- [xelpcfg.h](https://github.com/deftio/xelp/blob/master/src/xelpcfg.h): Compile-time configuration -- feature flags, key mappings, buffer sizes, number types (~350 lines)
+- [xelpcfg.h](https://github.com/deftio/xelp/blob/master/src/xelpcfg.h): Compile-time configuration -- feature flags, key mappings, buffer sizes, number types (~370 lines)
 - [XelpCLI.h](https://github.com/deftio/xelp/blob/master/src/XelpCLI.h): Portable C++11 wrapper (class XelpCLI), no std library, no heap
 - [XelpArduino.h](https://github.com/deftio/xelp/blob/master/src/XelpArduino.h): Arduino layer (class XelpArduino, a Print bound to a Stream)
 
@@ -336,12 +336,12 @@ or another task hands input to the owner through a queue.
 
 ## Compile-time feature flags
 
-- `XELP_ENABLE_CLI` -- CLI mode + scripting (core, ~2-4 KB)
-- `XELP_ENABLE_LINE_EDIT` -- cursor movement, insert, delete (~800-1000 bytes)
-- `XELP_ENABLE_HISTORY` -- UP/DOWN command recall (~550 bytes, requires LINE_EDIT)
-- `XELP_ENABLE_KEY` -- single keypress mode (~200-500 bytes)
-- `XELP_ENABLE_THR` -- pass-through mode (~50-125 bytes)
-- `XELP_ENABLE_HELP` -- built-in help listing and `help` command (~180-350 bytes)
+- `XELP_ENABLE_CLI` -- CLI mode + scripting (core, ~2.2-3.8 KB)
+- `XELP_ENABLE_LINE_EDIT` -- cursor movement, insert, delete (~450-710 bytes)
+- `XELP_ENABLE_HISTORY` -- UP/DOWN command recall (~390-650 bytes, requires LINE_EDIT)
+- `XELP_ENABLE_KEY` -- single keypress mode (~100-600 bytes)
+- `XELP_ENABLE_THR` -- pass-through mode (~40-90 bytes)
+- `XELP_ENABLE_HELP` -- built-in help listing and `help` command (~340-940 bytes)
 - `XELP_ENABLE_ARGV` -- XelpBuf2Argv argc/argv parsing (requires CLI)
 - `XELP_ENABLE_NUMOUT` -- XelpOutNum / XelpOutUNum (number parsing comes with CLI)
 - `XELP_ENABLE_FULL` -- forces KEY, CLI, THR and HELP on; the other options keep their settings (xelpcfg.h turns every feature on by default)

@@ -579,3 +579,20 @@ The buffer is now sized by `_XELP_NPOW10` (10 bytes for a 32-bit number),
 which is the real maximum, since a number never has more hex digits than
 decimal ones. The cost to record is +16 bytes of stack on Cortex-M0 and
 +12 on AVR, during `XelpOutNum` and `XelpOutUNum` only.
+
+### Second review round
+
+A second review of `cbc61f0` raised four points. Each was checked against
+the code and the 0.4.2 tree before acting.
+
+| Finding | Resolution |
+|---|---|
+| The struct reorder changes the binary layout | Kept. xelp ships only as source, so its compatibility promise is source-level: code that builds against 0.4.2 still builds and behaves the same. Field offsets and `sizeof(XELP)` already differ between feature profiles. The changelog says to reach fields by name and rebuild xelp with its own header. |
+| A build without CLI lost the prompt setters | Fixed. `xelpcfg.h` no longer removes `XELP_CLI_PROMPT` when CLI is off, so KEY-only and THR-only builds keep `mpPrompt`, `XELP_SET_VAL_CLI_PROMPT` and `setPrompt()` as in 0.4.2 (4 bytes of RAM on 32-bit, no code). The terminal-profile check for KEY-only, THR-only and no-CLI fails to compile on the old config. That `XelpInit` now reads the prompt setting once, not at every prompt, is in the changelog. |
+| String output walked a message with no callback | Fixed. `_xelpPuts` stops as soon as the callback is missing. Nothing else runs between bytes, so a missing callback cannot come back, and the output is the same. No size change on Cortex-M0. |
+| Stale demo WASM and a wrong RAM line | The demo is rebuilt from this source (9388 bytes, was 10350), with the same transcript as the 0.4.2 module in Node. It was stale because `tools/build_web_demo.sh` is not called by any build or release step. The changelog RAM line now matches the size report: 4 bytes less on 32-bit in every profile, 8 on 64-bit, unchanged on 8- and 16-bit. |
+
+Lesson: the size pass checked behavior with a differential test, but
+source compatibility needs its own check in every profile. A must-compile
+test for each public setter in the reduced profiles would have caught the
+prompt regression when it was introduced.

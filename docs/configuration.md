@@ -14,13 +14,13 @@ Each flag compiles a feature in when it is defined. `#undef` it in
 | Flag | Purpose | Size Impact |
 |------|---------|-------------|
 | `XELP_ENABLE_CLI` | Command line mode with prompt, backspace, and command dispatch | Required for CLI and scripting |
-| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~800--1000 bytes |
-| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~200--500 bytes |
-| `XELP_ENABLE_THR` | Pass-through mode: forward decoded single-byte keys to another peripheral ([TIO-18](terminal.md#modes-cli-key-and-thr)) | ~50--125 bytes |
-| `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~180--350 bytes |
-| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~550 bytes |
-| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. Requires `XELP_ENABLE_CLI` (turned off without it). | ~530--700 bytes + `XELP_ARGVBUFSZ` RAM |
-| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing (`XelpStrToNum` and the argument helpers) comes with CLI. | small (division-free) |
+| `XELP_ENABLE_LINE_EDIT` | Cursor movement (left/right, Home/End), insert-at-cursor, Delete. Requires `XELP_ENABLE_CLI`. Without it, input is append-only and both BS and DEL erase the last character. | ~450-710 bytes |
+| `XELP_ENABLE_KEY` | Single key press mode (menus, immediate actions) | ~100-600 bytes |
+| `XELP_ENABLE_THR` | Pass-through mode: forward decoded single-byte keys to another peripheral ([TIO-18](terminal.md#modes-cli-key-and-thr)) | ~40-90 bytes |
+| `XELP_ENABLE_HELP` | Built-in help: `XelpHelp()` and the `help` command | ~340-940 bytes |
+| `XELP_ENABLE_HISTORY` | Command history (UP/DOWN arrow recall). Requires `XELP_ENABLE_CLI` + `XELP_ENABLE_LINE_EDIT`. | ~390-650 bytes |
+| `XELP_ENABLE_ARGV` | Structured argc/argv parsing (`XelpBuf2Argv`, `XelpArgvNum`, `XelpArgvStr`, `XELP_PARSE_ARGV`). Adds a scratch buffer per instance. Needed by the C++ `cmd<&fn>` adapters. Requires `XELP_ENABLE_CLI` (turned off without it). | ~360-560 bytes + `XELP_ARGVBUFSZ` RAM |
+| `XELP_ENABLE_NUMOUT` | Integer output: `XelpOutNum`, `XelpOutUNum`, and C++ `print(int)` / `printNum`. Number parsing (`XelpStrToNum` and the argument helpers) comes with CLI. | ~360-630 bytes (division-free) |
 | `XELP_ENABLE_FULL` | Forces KEY, CLI, THR, and HELP on. It does not turn anything else off. | Core modes combined |
 
 ```c
@@ -263,7 +263,7 @@ Size: about 510 bytes on ARM Thumb, 960 on AVR
 #undef XELP_ENABLE_THR
 ```
 
-Size: about 2.7 KB on ARM Thumb, 4.9 KB on AVR
+Size: about 2.9 KB on ARM Thumb, 4.9 KB on AVR
 
 ### Full
 

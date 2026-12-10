@@ -193,8 +193,12 @@ Future:
 
 - [x] **README size messaging** -- 3-column table (KEY/CLI/FULL),
       grouped by word size, clear opening paragraph.
-- [ ] **Interactive web demo** -- Emscripten/WASM build of xelp running
-      in the browser on the GitHub Pages site.
+- [x] **Interactive web demo** -- `pages/try.html` runs xelp compiled to
+      wasm32 (`tools/build_web_demo.sh`, Clang and wasm-ld, no Emscripten).
+- [ ] **Keep the web demo current** -- `pages/demo/console.wasm` is checked in
+      and no build or release step rebuilds it, so it went stale after 0.4.2.
+      Rebuild it in the release flow, or fail a check when it is older than
+      `src/xelp.c`.
 - [ ] **Migration guide** -- standalone doc for upgrading from v0.2.x to
       v0.3.x (currently in CHANGELOG overview, could be a separate page).
 

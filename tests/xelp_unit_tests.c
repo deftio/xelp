@@ -7038,7 +7038,7 @@ static XELPRESULT test_TIO_Prompt(void) {
 
     tio_console(&a, &pa);
     XelpParseKey(&a, XELPKEY_ENTER);
-    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a build without a prompt sends LF only");
+    T_EXPECT(TPORT_IS(&pa, "\n"), "TIO-21: a build without a prompt omits it after Enter (an empty line sends only LF)");
 #endif
     return XELP_S_OK;
 }

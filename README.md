@@ -222,28 +222,28 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 <!-- Build Size Table -->
 | CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.2 | KEY RAM | CLI RAM | FULL RAM |
 |-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 950 | 5499 | 7272 | -1065 | 31 | 113 | 507 |
-| AVR (ATmega328P) | 8 | avr-gcc | 956 | 5603 | 7422 | -1145 | 31 | 113 | 507 |
-| 6502 | 8 | cc65 | 1784 | 9217 | 12251 | -1476 | 31 | 113 | 507 |
-| Z80 | 8 | SDCC | 1796 | 9936 | 12868 | -1109 | 31 | 113 | 507 |
-| 6800 (HC08) | 8 | SDCC | 2058 | 11207 | 14578 | -1469 | 31 | 113 | 507 |
-| MCS-51 (8051) | 8 | SDCC | 2203 | 12890 | 16895 | -1397 | 34 | 122 | 516 |
-| MSP430 | 16 | msp430-gcc | 756 | 4823 | 6450 | -584 | 32 | 114 | 508 |
-| 68HC11 | 16 | m68hc11-gcc | 1821 | 9451 | 12862 | -1175 | 41 | 123 | 525 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 508 | 3413 | 4578 | -524 | 56 | 156 | 560 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3369 | 4602 | -432 | 56 | 156 | 560 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 653 | 3866 | 5243 | -400 | 56 | 156 | 560 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4059 | 5456 | -488 | 56 | 156 | 560 |
-| m68k | 32 | m68k-linux-gnu-gcc | 708 | 4507 | 5964 | -460 | 56 | 154 | 558 |
-| ARM32 | 32 | arm-none-eabi-gcc | 896 | 5297 | 7042 | -480 | 56 | 156 | 560 |
-| x86-32 | 32 | GCC | 1040 | 6366 | 8298 | -559 | 56 | 156 | 560 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1136 | 6704 | 8712 | -544 | 56 | 156 | 560 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1400 | 8028 | 10317 | -405 | 56 | 156 | 560 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4581 | 6192 | -454 | 88 | 224 | 632 |
-| x86-64 | 64 | Clang | 1024 | 6657 | 8936 | -1103 | 88 | 224 | 632 |
-| x86-64 | 64 | GCC | 1025 | 6546 | 8543 | -832 | 88 | 224 | 632 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1248 | 7133 | 9246 | -560 | 88 | 224 | 632 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7632 | 10056 | -736 | 88 | 224 | 632 |
+| AVR (ATtiny85) | 8 | avr-gcc | 950 | 5499 | 7272 | -1065 | 33 | 113 | 507 |
+| AVR (ATmega328P) | 8 | avr-gcc | 956 | 5603 | 7422 | -1145 | 33 | 113 | 507 |
+| 6502 | 8 | cc65 | 1775 | 9208 | 12242 | -1485 | 33 | 113 | 507 |
+| Z80 | 8 | SDCC | 1783 | 9923 | 12855 | -1122 | 33 | 113 | 507 |
+| 6800 (HC08) | 8 | SDCC | 2061 | 11217 | 14573 | -1474 | 33 | 113 | 507 |
+| MCS-51 (8051) | 8 | SDCC | 2202 | 12889 | 16894 | -1398 | 37 | 122 | 516 |
+| MSP430 | 16 | msp430-gcc | 756 | 4823 | 6450 | -584 | 34 | 114 | 508 |
+| 68HC11 | 16 | m68hc11-gcc | 1811 | 9441 | 12852 | -1185 | 43 | 123 | 525 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 508 | 3413 | 4578 | -524 | 60 | 156 | 560 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3369 | 4602 | -432 | 60 | 156 | 560 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 653 | 3866 | 5243 | -400 | 60 | 156 | 560 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4059 | 5456 | -488 | 60 | 156 | 560 |
+| m68k | 32 | m68k-linux-gnu-gcc | 708 | 4507 | 5964 | -460 | 60 | 154 | 558 |
+| ARM32 | 32 | arm-none-eabi-gcc | 900 | 5301 | 7046 | -476 | 60 | 156 | 560 |
+| x86-32 | 32 | GCC | 1040 | 6366 | 8298 | -559 | 60 | 156 | 560 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1136 | 6704 | 8712 | -544 | 60 | 156 | 560 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 1400 | 8028 | 10317 | -405 | 60 | 156 | 560 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4581 | 6192 | -454 | 96 | 224 | 632 |
+| x86-64 | 64 | Clang | 1021 | 6657 | 8936 | -1103 | 96 | 224 | 632 |
+| x86-64 | 64 | GCC | 1025 | 6546 | 8543 | -832 | 96 | 224 | 632 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1244 | 7133 | 9246 | -560 | 96 | 224 | 632 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7632 | 10056 | -736 | 96 | 224 | 632 |
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
@@ -276,7 +276,7 @@ ENTER needed. Ideal for debug menus and hardware test jigs.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-#### CLI Lean (~2.3-4.3 KB)
+#### CLI Lean (~2.2-3.8 KB)
 
 Append-only command line with tokenizer, scripting, and command dispatch.
 No line editing, no cursor movement, no help listing. Ideal for the
@@ -292,7 +292,7 @@ most size-constrained targets that still need a CLI.
 #undef XELP_ENABLE_NUMOUT
 ```
 
-#### CLI (~3.7-6.3 KB)
+#### CLI (~3.4-5.6 KB)
 
 Line-buffered command prompt with cursor movement, line editing, multi-byte
 ANSI key recognition, tokenizer, scripting, and help. This is the typical
@@ -307,9 +307,9 @@ interactive configuration.
 ```
 
 Optional: keep `XELP_ENABLE_HISTORY` for UP/DOWN arrow command recall
-(~550 bytes, requires `XELP_ENABLE_LINE_EDIT`).
+(~390-650 bytes, requires `XELP_ENABLE_LINE_EDIT`).
 
-#### Full (~5-10 KB)
+#### Full (~4.6-7.4 KB)
 
 Everything: the default `xelpcfg.h` with no override. It adds history, argv
 parsing, number output and THR pass-through mode, which forwards typed keys

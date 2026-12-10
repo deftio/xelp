@@ -410,16 +410,17 @@ int XelpStrLen (const char* c) {
  _xelpPuts() - send a string to the normal output (err = 0) or the error
  output (err = 1): up to maxlen bytes when maxlen > 0, else to the null.
  XelpOut and XelpErr share it.  The callback is looked up again for every
- byte, because a callback may change or clear it partway through; a
- cleared callback sends nothing more.
+ byte, because a callback may change or clear it partway through.  With no
+ callback the loop stops at once: nothing else runs between bytes, so a
+ missing callback cannot come back, and a message with no sink costs nothing.
  */
 static void _xelpPuts(XELP *ths, int err, const char *msg, int maxlen) {
 	XelpOutFn fn;
 	if (!msg) return;
 	while (*msg) {
 		fn = err ? ths->mpfErr : ths->mpfOut;
-		if (fn) fn(ths, *msg);
-		msg++;
+		if (!fn) break;
+		fn(ths, *msg++);
 		if (maxlen > 0 && --maxlen == 0) break;
 	}
 }

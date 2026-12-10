@@ -755,7 +755,7 @@ help        list commands
 <li><strong>Per console</strong> - two consoles can show <code>ser1&gt;</code> and <code>ble&gt;</code> from one command table, and a command can change its own console's prompt, for example to <code>xelp-admin&gt;</code> after a login. Other consoles keep theirs.</li>
 <li><strong>Stored by pointer</strong> - the string is not copied. It must be null-terminated and stay valid while it is the prompt. A null pointer or <code>""</code> prints no prompt.</li>
 <li><strong>Copies and init</strong> - <code>XelpCopy</code> keeps the source's prompt; <code>XelpInit</code>, <code>init()</code> and <code>begin()</code> restore the default.</li>
-<li><strong>Without a prompt</strong> - <code>#undef XELP_CLI_PROMPT</code> in <code>xelp_ovr.h</code> builds with no prompt: Enter sends LF only, and the setters do not compile. A build without CLI has no prompt either.</li>
+<li><strong>Without a prompt</strong> - <code>#undef XELP_CLI_PROMPT</code> in <code>xelp_ovr.h</code> builds with no prompt: Enter omits the prompt (the LF and any command output still go out), and the setters do not compile. A build without CLI never prints a prompt, but keeps the field and setters, as 0.4.2 did, so setup code shared with CLI builds still compiles.</li>
 </ul>
 <table>
 <thead>

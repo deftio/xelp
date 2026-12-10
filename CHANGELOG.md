@@ -11,7 +11,7 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 ## [0.4.3] - unreleased
 
 ### Behavior changes
-- **Per-instance prompts work in the default build** (TIO-21, #32). `XelpInit` sets each instance's prompt to `XELP_CLI_PROMPT` (`xelp>`), and the CLI prints the instance's prompt, so `XELP_SET_VAL_CLI_PROMPT`, `setPrompt()` or assigning `mpPrompt` takes effect at the next prompt, including from a command. Before, the default build always printed `XELP_CLI_PROMPT` and silently ignored the setter unless `xelp_ovr.h` set `XELP_CLI_PROMPT` to `(ths->mpPrompt)`; that setting still builds and is no longer needed. A null or empty prompt prints none. `#undef XELP_CLI_PROMPT` builds with no prompt, and then the setters do not compile; a build without CLI has no prompt field either, so a KEY-only console is one pointer smaller.
+- **Per-instance prompts work in the default build** (TIO-21, #32). `XelpInit` sets each instance's prompt to `XELP_CLI_PROMPT` (`xelp>`), and the CLI prints the instance's prompt, so `XELP_SET_VAL_CLI_PROMPT`, `setPrompt()` or assigning `mpPrompt` takes effect at the next prompt, including from a command. Before, the default build always printed `XELP_CLI_PROMPT` and silently ignored the setter unless `xelp_ovr.h` set `XELP_CLI_PROMPT` to `(ths->mpPrompt)`; that setting still builds and is no longer needed. A null or empty prompt prints none. `#undef XELP_CLI_PROMPT` builds with no prompt, and then the setters do not compile. A build without CLI keeps the prompt field and setters, as in 0.4.2, so shared setup code still compiles; it never prints a prompt. `XelpInit` now reads `XELP_CLI_PROMPT` once per instance, where 0.4.2 read it at every prompt, so a setting that calls a function or reads changing state is evaluated only at `XelpInit`.
 - **A callback that mutes output or changes echo during a line redraw** takes effect from the next byte (TIO-08, TIO-11). Before, the cursor and blanking bytes of that redraw still went out after a mute. A masked line stays hidden whatever a callback does (TIO-11).
 
 ### Fixed
@@ -21,25 +21,26 @@ Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 ### Changed
 - **Smaller core, same behavior.** The core was reworked for size with no change to the API or to what a console sends: unit tests, the terminal rules, and a differential test that feeds the same random key streams to 0.4.3 and the new code in all 18 build profiles show the same bytes and the same `r0` (the one exception is in Behavior changes, for callbacks that mute mid-redraw). Where the bytes went:
   - **One line edit** - `_xelpSplice()` replaces the separate insert, Backspace, Delete, Ctrl+U and history-redraw code. Multi-byte keys map to editor actions through one small table, so the Home and End aliases are table rows instead of switch cases.
-  - **Field order in `XELP`** - small, often-used fields now come before the buffers, so the short load and store instructions on Thumb, AVR, RV32C and Xtensa reach them. This was the largest single saving (about 200 bytes on Cortex-M0, 330 on AVR). The fields and macros are unchanged; only the layout differs, so code that reaches fields by name is unaffected. Do not mix a prebuilt `xelp.o` with a header from another version.
+  - **Field order in `XELP`** - small, often-used fields now come before the buffers, so the short load and store instructions on Thumb, AVR, RV32C and Xtensa reach them. This was the largest single saving (about 200 bytes on Cortex-M0, 330 on AVR). Source compatibility is unchanged: the fields, macros and setters are the same, and code that reaches fields by name builds as before. Field offsets and `sizeof(XELP)` differ, as they already do between feature profiles; rebuild xelp with the header it ships with.
   - **Numbers** - the parser catches overflow by checking for unsigned wraparound against one limit instead of three precomputed thresholds, and the formatter uses one loop for decimal and hex.
   - **argv decoding** - `XelpBuf2Argv` copies the line to the start of its scratch buffer and decodes it in place in one loop. The input may be one of its own earlier tokens, to split a quoted argument again.
   - **Tokenizer table** - two bytes per entry instead of three (flags and next state share a byte), 62 bytes instead of 94.
-  - **History, help key names and string output** - shorter shared code for Up and Down, key names looked up by one byte, and one loop behind `XelpOut` and `XelpErr` that looks up the callback for every byte.
+  - **History, help key names and string output** - shorter shared code for Up and Down, key names looked up by one byte, and one loop behind `XelpOut` and `XelpErr` that looks up the callback for every byte and stops at once when there is none.
 - **Comments** - the editor, tokenizer table, number parser and struct layout explain why they are shaped the way they are, including two compiler pitfalls: equality chains that GCC lowers to a jump table needing `__gnu_thumb1_case_*` on Cortex-M0, and an avr-gcc 7.3 LTO branch-length bug (`R_AVR_7_PCREL`) that an earlier shape of the splice triggered in the Arduino AVR sketches.
 
+- **Browser demo** - `pages/demo/console.wasm` is rebuilt from this source (9388 bytes, was 10350); its transcript is unchanged.
 - **Parser table generator** - `tools/xelp_parser_sm_gen.py` writes the packed table, refuses a table that does not fit it, and `--check` compares its tables with `xelp.c`; `make lint` runs the check.
 
 ### Size
-- Cortex-M0 (`-Os`, `make sizes`): everything on is 4370 bytes (was 4914 in 0.4.2, 11% smaller), CLI only 2036 (was 2156), KEY only 468 (was 484). Other architectures, everything on: RV32 −513, Xtensa LX7 −401 and AVR −1143 bytes.
-- RAM: `sizeof(XELP)` is 4 bytes smaller on 32-bit targets in every profile (KEY only 56, everything on 560). On AVR the read-only data the linker copies to SRAM drops from 299 to 226 bytes.
+- Cortex-M0 (`-Os`, `make sizes`): everything on is 4370 bytes (was 4914 in 0.4.2, 11% smaller), CLI only 2036 (was 2156), KEY only 468 (was 484). In the cross-build size report (everything on, against 0.4.2) every target is smaller: ARM Thumb −524, RISC-V rv32 −488, Xtensa LX7 −432, AVR ATmega328P −1145, MSP430 −584 bytes.
+- RAM: `sizeof(XELP)` is 4 bytes smaller on 32-bit targets in every profile (KEY only 60, CLI 156, everything on 560) and 8 bytes smaller on 64-bit targets; 8- and 16-bit targets are unchanged. On AVR the read-only data the linker copies to SRAM drops from 299 to 226 bytes.
 - Stack: the number formatter's frame grew from 48 to 64 bytes on Cortex-M0 and from 24 to 36 on AVR (register use in the shared loop, not its 10-byte digit buffer).
 
 ### Tests
 - The `XelpBuf2Argv` fuzz harness re-splits one of its own tokens in place and aborts unless the result matches splitting a copy from a separate buffer.
 - Callbacks that change echo, mute, or the output and error callbacks while xelp writes (TIO-08, TIO-11, TIO-13), and `XelpBuf2Argv` given one of its own tokens as input, at the start of the scratch buffer and at an offset, plus `;`, newline and `#` right after a quoted token.
 - Help prints CSI-shaped keycodes that have no name (`ESC [ A ~`, `ESC [ 3`, `ESC [ G`) as hex, and the decimal parser reports `XELP_E_OVERFLOW` for `UMAX+1` through `UMAX+4`, where only the final digit add overflows.
-- TIO-21 in the terminal contract, with unit tests (two consoles, a command that changes its own prompt, null and empty prompts, copy and re-init), C++ and `XelpArduino` checks, a `no-prompt` profile, and must-fail compile tests for the setters in a build without a prompt.
+- TIO-21 in the terminal contract, with unit tests (two consoles, a command that changes its own prompt, null and empty prompts, copy and re-init), C++ and `XelpArduino` checks, a `no-prompt` profile, and must-fail compile tests for the setters in a build without a prompt. The KEY-only, THR-only and no-CLI terminal profiles check that the prompt setter still builds there and prints nothing.
 
 ### Credits
 - Done with Anthropic's Claude (Claude Code), under the maintainer's direction and review.

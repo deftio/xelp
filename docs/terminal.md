@@ -442,7 +442,7 @@ The table lists the cursor sequences xelp recognizes. The decoder consumes compl
 * **Per console** - two consoles can show `ser1>` and `ble>` from one command table, and a command can change its own console's prompt, for example to `xelp-admin>` after a login. Other consoles keep theirs.
 * **Stored by pointer** - the string is not copied. It must be null-terminated and stay valid while it is the prompt. A null pointer or `""` prints no prompt.
 * **Copies and init** - `XelpCopy` keeps the source's prompt; `XelpInit`, `init()` and `begin()` restore the default.
-* **Without a prompt** - `#undef XELP_CLI_PROMPT` in `xelp_ovr.h` builds with no prompt: Enter sends LF only, and the setters do not compile. A build without CLI has no prompt either.
+* **Without a prompt** - `#undef XELP_CLI_PROMPT` in `xelp_ovr.h` builds with no prompt: Enter omits the prompt (the LF and any command output still go out), and the setters do not compile. A build without CLI never prints a prompt, but keeps the field and setters, as 0.4.2 did, so setup code shared with CLI builds still compiles.
 
 | Input, `a` and `b` sharing one table | Output on `a` | Output on `b` |
 | --- | --- | --- |
