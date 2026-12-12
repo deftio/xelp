@@ -1,6 +1,6 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
-![Version](https://img.shields.io/badge/version-0.4.3-blue.svg)
+![Version](https://img.shields.io/badge/version-0.4.4-blue.svg)
 [<img class="quikdown-img" src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" alt="License" data-qd-alt="License" data-qd-src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" data-qd="!">](https://opensource.org/licenses/BSD-2-Clause)
 [<img class="quikdown-img" src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" alt="CI" data-qd-alt="CI" data-qd-src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" data-qd="!">](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
@@ -12,11 +12,10 @@
 # xelp
 
 A tiny extensible command interpreter with scripting support for embedded systems which can run on any OS or on bare metal. 
-Add an interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
-from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C, no malloc, no OS,
-about 4.6 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
+Xelp provides interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
+from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C (with a C++ wrapper). Xelp does not use mallocand is 4.6 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
 
-Xelp is instance based so it's possible to run distinct copies on different ports (such as serial, BLE, and WiFi at the same time). Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
+Xelp is instance based so it's possible to run several distinct copies on different ports (such as serial, BLE, and WiFi at the same time). Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
 <img src="https://deftio.github.io/xelp/img/xelp-cli-demo.png" width="70%" alt="xelp CLI demo session">
 
@@ -28,7 +27,7 @@ Many embedded projects end up with an ad-hoc `if (char == 'x')` debug
 console. xelp replaces that with a proper CLI that:
 
 - Compiles on 8-bit to 64-bit targets with any C89 or later compiler
-- Fits in ~1 KB (key dispatch only) to ~4.6 KB (full CLI with line editing)
+- Fits in ~1 KB (key dispatch only) to ~4.6 KB (full CLI with line editing and history)
 - Uses zero dynamic memory -- no malloc, no heap, and no library calls (`xelp.o` has no undefined symbols)
 - Supports multiple independent instances -- one per UART, no globals. Every callback receives its instance, and each instance can carry a pointer to your own data (`XELP_SET_APP_PTR`), so one output function serves every port
 - Runs scripts: command sequences saved as const strings (ROM-able; the parser never modifies its input) and run from C or from the CLI
@@ -135,6 +134,9 @@ library. Start from the example for your platform in
 [examples/cpp/](examples/cpp/), change the lines marked `PORT:`, and add
 commands to `commands.cpp`.
 
+xelp 0.4.4 introduced `XELP_CMD_TABLE` and `XELP_KEY_TABLE` to declare named
+tables. Use `XELP_CMD` for command entries and `XELP_KEY` for single-key bindings.
+
 ```cpp
 #include "XelpCLI.h"
 
@@ -150,10 +152,9 @@ static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_led, "led", "led <n> on|off")
+);
 
 XelpCLI cli;
 

@@ -28,32 +28,38 @@
 }
 
 .demo-screen {
+    --terminal-rows: 24;
     position: relative;
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 4px;
+    font: 0.9rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+    font-variant-ligatures: none;
 }
 
 .demo-screen:focus-within { border-color: var(--accent); }
 
 .demo-viewport {
-    height: 16rem;
-    overflow: auto;
-    overscroll-behavior: contain;
-    overflow-anchor: none;
-    scrollbar-gutter: stable;
+    box-sizing: content-box;
+    height: calc(var(--terminal-rows) * 1lh);
+    overflow: clip;
     padding: 0.75rem;
 }
 
+.demo-cell {
+    position: absolute;
+    width: 1ch;
+    height: 1lh;
+    visibility: hidden;
+}
+
 .demo-viewport pre {
-    width: max-content;
-    min-width: 100%;
     overflow: visible;
     margin: 0;
     padding: 0;
     border: 0;
     background: transparent;
-    font: 0.95rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+    font: inherit;
     white-space: pre;
 }
 

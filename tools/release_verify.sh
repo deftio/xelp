@@ -7,8 +7,8 @@
 #   ci.yml (package job)    on every PR, when the tree is a release tree
 #   release.yml (verify)    on the pushed tag, before anything is published
 #
-# It checks that src/xelp.h, library.json, library.properties and
-# idf_component.yml carry the same version, and that CHANGELOG.md and
+# It checks that src/xelp.h, library.json, library.properties,
+# idf_component.yml and CMakeLists.txt carry the same version, and that CHANGELOG.md and
 # pages/releases.html have one dated heading for it with non-empty notes.
 #
 # Usage:
@@ -70,6 +70,8 @@ lp=$(sed -n 's/^version=//p' "$dir/library.properties" 2>/dev/null || true)
 [ "$lp" = "$ver" ] || bad "library.properties is '$lp', expected $ver"
 idf=$(sed -n 's/^version: "\(.*\)"/\1/p' "$dir/idf_component.yml" 2>/dev/null || true)
 [ "$idf" = "$ver" ] || bad "idf_component.yml is '$idf', expected $ver"
+cm=$(sed -n 's/^    VERSION \([0-9][0-9.]*\)$/\1/p' "$dir/CMakeLists.txt" 2>/dev/null || true)
+[ "$cm" = "$ver" ] || bad "CMakeLists.txt project VERSION is '$cm', expected $ver"
 metadata check "$dir" "$ver" || ok=1
 
 if [ "$mode" = tag ]; then

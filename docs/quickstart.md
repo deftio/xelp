@@ -4,6 +4,12 @@ A working console on your platform in a few minutes: how to install xelp, the co
 
 Every snippet registers one command, `hello`. Type `hello` and press Enter, or type `help` for the list.
 
+The C++ snippets use `XELP_CMD_TABLE` and `XELP_CMD`, introduced in xelp 0.4.4.
+The first argument, `kCmds`, is a name you choose for the array. The macro
+appends the table terminator. Register the array with `cli.commands(kCmds)`
+after initializing the console. For single-key bindings, see the
+[C++ guide](cpp-guide.md#single-key-bindings).
+
 | Platform | Install | Example to copy |
 |----------|---------|-----------------|
 | [Arduino](#arduino) (AVR, ESP32, RP2040, SAMD, ...) | Library Manager: **xelp** | [`examples/cpp/arduino-serial`](../examples/cpp/arduino-serial/) |
@@ -26,10 +32,9 @@ XelpArduino cli;
 
 static void cmd_hello(XelpArduino& c, int, const char**) { c.println("hello"); }
 
-static const XelpArduino::Cmd kCmds[] = {
-    { &XelpArduino::cmd<&cmd_hello>, "hello", "say hello" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_hello, "hello", "say hello")
+);
 
 void setup() {
     Serial.begin(115200);
@@ -40,6 +45,19 @@ void setup() {
 
 void loop() { cli.poll(); }           // feed whatever Serial has received
 ```
+
+`XELP_CMD` accepts a named handler returning `XELPRESULT` or `void` with
+parameters `(XelpArduino&, int argc, const char** argv)`. Use `XelpCLI&` as
+the first parameter to share a handler with the portable C++ wrapper.
+`XelpArduino::begin(about, stream)` resets the console and binds a `Stream`.
+The portable equivalent is `XelpCLI::init(about, out)`, which takes an output callback.
+
+The default command buffer holds 63 input characters. To increase it, pass a
+build flag such as `-DXELP_CMDBUFSZ=256` to both the C library and the sketch.
+In PlatformIO, use `build_flags = -DXELP_CMDBUFSZ=256`. A larger buffer also
+increases RAM for history and the default argv scratch buffer when enabled.
+Enter on an overlong line discards it and sets `cli.r0()` to `XELP_E_CMDBUFFULL`.
+[Buffer sizes](configuration.md#buffer-and-register-sizes) · [Terminal behavior](terminal.md#full-line)
 
 - **Serial Monitor** - 115200 baud, line ending Newline (or Carriage return, or Both).
 - **A raw terminal** (`screen`, PuTTY, `tio`) - add `cli.crlf(true);` after `begin()` so lines end in CR LF, and turn the terminal's local echo off. See [Connect a terminal](terminal.md#connect-a-terminal).
@@ -76,10 +94,9 @@ static void out(XELP*, char c) { uart_write_bytes(UART_NUM_0, &c, 1); }
 
 static void cmd_hello(XelpCLI& c, int, const char**) { c.println("hello"); }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_hello>, "hello", "say hello" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_hello, "hello", "say hello")
+);
 
 static XelpCLI cli;
 
@@ -119,10 +136,9 @@ static void out(XELP*, char c) { putchar_raw(c); }
 
 static void cmd_hello(XelpCLI& c, int, const char**) { c.println("hello"); }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_hello>, "hello", "say hello" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_hello, "hello", "say hello")
+);
 
 static XelpCLI cli;
 
@@ -188,10 +204,9 @@ static void out(XELP*, char c) { /* write c to your UART */ (void)c; }
 
 static void cmd_hello(XelpCLI& c, int, const char**) { c.println("hello"); }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_hello>, "hello", "say hello" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_hello, "hello", "say hello")
+);
 
 int main()
 {

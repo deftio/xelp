@@ -1,0 +1,13 @@
+.hljs {
+    --syntax-comment: #a2adba;
+    --syntax-keyword: #ffa198;
+    --syntax-string: #a5d6ff;
+    --syntax-literal: #79c0ff;
+    --syntax-name: #d2a8ff;
+}
+
+.hljs-comment { color: var(--syntax-comment); }
+.hljs-keyword, .hljs-selector-tag, .hljs-type { color: var(--syntax-keyword); }
+.hljs-string { color: var(--syntax-string); }
+.hljs-number, .hljs-literal, .hljs-built_in { color: var(--syntax-literal); }
+.hljs-meta, .hljs-title, .hljs-variable { color: var(--syntax-name); }

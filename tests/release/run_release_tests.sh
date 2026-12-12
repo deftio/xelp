@@ -809,6 +809,7 @@ t_verify_tree_version() {
     printf '{\n    "version": "%s"\n}\n' "$v" > library.json
     printf 'version=%s\n' "$v" > library.properties
     printf 'version: "%s"\n' "$v" > idf_component.yml
+    printf 'project(xelp\n    VERSION %s\n    LANGUAGES C\n)\n' "$v" > CMakeLists.txt
     sed "s/0\.4\.0/$v/g" CHANGELOG.md > CHANGELOG.tmp && mv CHANGELOG.tmp CHANGELOG.md
     printf '<h2>v%s (2026-12-01)</h2>\n' "$v" > pages/releases.html
     verify_tree_version "$(pwd)" "$v" || die_case "matching tree"
@@ -817,6 +818,10 @@ t_verify_tree_version() {
     printf '<h2>v%s (2026-12-01)</h2>\n' "$v" > pages/releases.html
     printf 'version=0.0.1\n' > library.properties
     if verify_tree_version "$(pwd)" "$v" > /dev/null; then die_case "manifest mismatch must fail"; fi
+    printf 'version=%s\n' "$v" > library.properties
+    verify_tree_version "$(pwd)" "$v" > /dev/null || die_case "restored tree"
+    printf 'project(xelp\n    VERSION 0.4.0\n    LANGUAGES C\n)\n' > CMakeLists.txt
+    if verify_tree_version "$(pwd)" "$v" > /dev/null; then die_case "CMakeLists.txt mismatch must fail"; fi
 }
 
 t_confirm_eof_aborts() {
@@ -844,6 +849,7 @@ t_full_rerun_when_published() {
     printf '{\n    "version": "%s"\n}\n' "$v" > library.json
     printf 'version=%s\n' "$v" > library.properties
     printf 'version: "%s"\n' "$v" > idf_component.yml
+    printf 'project(xelp\n    VERSION %s\n    LANGUAGES C\n)\n' "$v" > CMakeLists.txt
     printf '# Changelog\n\n## [%s] - 2026-12-01\n\n- new\n' "$v" > CHANGELOG.md
     mkdir -p pages && printf '<h2>v%s (2026-12-01)</h2>\n' "$v" > pages/releases.html
     g add -A && g commit -q -m "Release $v (#40)" && g push -q origin master
@@ -890,6 +896,7 @@ t_full_new_release() {
     printf '{\n    "version": "0.3.5"\n}\n' > library.json
     printf 'version=0.3.5\n' > library.properties
     printf 'version: "0.3.5"\n' > idf_component.yml
+    printf 'project(xelp\n    VERSION 0.3.5\n    LANGUAGES C\n)\n' > CMakeLists.txt
     printf '# Changelog\n\n## [%s] - unreleased\n\n- new\n\n## [0.3.5] - 2026-08-01\n\n- old\n' "$v" > CHANGELOG.md
     printf '<h2>v%s (unreleased)</h2>\n<h2>v0.3.5 (2026-08-01)</h2>\n' "$v" > pages/releases.html
     printf '![v](https://img.shields.io/badge/version-0.3.5-blue.svg)\nsizes: old\n' > README.md
@@ -911,6 +918,7 @@ t_full_new_release() {
     g show "$sha:CHANGELOG.md" | grep -qxF "## [$v] - $today" || die_case "notes not dated $today"
     g show "$sha:pages/releases.html" | grep -qxF "<h2>v$v ($today)</h2>" || die_case "release page not dated"
     g show "$sha:library.properties" | grep -qxF "version=$v" || die_case "manifest not synced"
+    g show "$sha:CMakeLists.txt" | grep -qxF "    VERSION $v" || die_case "CMakeLists.txt not synced"
     g show "$sha:README.md" | grep -q "version-$v-blue" || die_case "badge not updated"
     g show "$sha:README.md" | grep -q "sizes: new" || die_case "size tables not updated"
     g show "$sha:dev/sizes/xelp-$v-sizes.json" | grep -q "\"$v\"" || die_case "size snapshot not committed"

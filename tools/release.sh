@@ -19,7 +19,7 @@
 #              settings; no .claude/ files; tags and published versions;
 #              the release.yml run lookup works on the last release.
 #   sync       manifests (library.json, library.properties,
-#              idf_component.yml), README/pages badges, size tables from the
+#              idf_component.yml, CMakeLists.txt), README/pages badges, size tables from the
 #              Docker cross-build, release dates.
 #   local CI   make validate (strict build, lint, every test, 100% line
 #              coverage) and make m0-check (Cortex-M0 links); the
@@ -61,7 +61,10 @@ ARDUINO_URL="https://downloads.arduino.cc/libraries/library_index.json.gz"
 # are also committed by the tool, but conflicts in their files need review.
 # The size step also writes this release's snapshot, dev/sizes/xelp-X.Y.Z-sizes.json
 # (size_snapshot below); any other change in dev/sizes/ is the developer's.
-PIPELINE_FILES="README.md pages/index.html library.json library.properties idf_component.yml"
+PIPELINE_FILES="README.md pages/index.html library.json library.properties idf_component.yml CMakeLists.txt"
+# Pipeline files that also hold build logic: committed by the tool, but a
+# merge conflict in them needs review instead of keeping ours.
+PIPELINE_REVIEW_FILES="CMakeLists.txt"
 RELEASE_METADATA_FILES=(CHANGELOG.md pages/releases.html)
 RELEASE_METADATA_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release_metadata.py"
 
@@ -558,7 +561,7 @@ EOF
 # -----------------------------------------------------------------------
 
 do_sync_manifests() {
-    step_header "Sync version in library.json, library.properties, idf_component.yml"
+    step_header "Sync version in library.json, library.properties, idf_component.yml, CMakeLists.txt"
 
     local ver="$VER_STRING"
 
@@ -603,6 +606,19 @@ p.write_text(json.dumps(d, indent=4) + '\n')
             sed -i.bak "s/^version: \".*\"/version: \"$ver\"/" idf_component.yml
             rm -f idf_component.yml.bak
             pass "idf_component.yml updated to $ver"
+        fi
+    fi
+
+    if [ -f CMakeLists.txt ]; then
+        local cur_cm
+        cur_cm=$(sed -n 's/^    VERSION \([0-9][0-9.]*\)$/\1/p' CMakeLists.txt)
+        if [ "$cur_cm" = "$ver" ]; then
+            pass "CMakeLists.txt already at $ver"
+        else
+            echo "  CMakeLists.txt: $cur_cm -> $ver"
+            sed -i.bak "s/^    VERSION [0-9][0-9.]*$/    VERSION $ver/" CMakeLists.txt
+            rm -f CMakeLists.txt.bak
+            pass "CMakeLists.txt updated to $ver"
         fi
     fi
 }
@@ -804,6 +820,9 @@ do_push_branch() {
                     found=false
                     for known in $PIPELINE_FILES; do
                         if [ "$cfile" = "$known" ]; then found=true; break; fi
+                    done
+                    for known in $PIPELINE_REVIEW_FILES; do
+                        if [ "$cfile" = "$known" ]; then found=false; break; fi
                     done
                     if ! $found; then all_known=false; break; fi
                 done <<< "$conflicted"

@@ -3,13 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Build an embedded command-line console — xelp tutorial</title>
+  <title>Build an embedded command-line console — xelp</title>
   <meta name="description" content="Build an embedded console with xelp, register C commands, and add argument parsing, history and multiple instances.">
   <link rel="canonical" href="https://deftio.github.io/xelp/pages/tutorial.html">
   <link rel="stylesheet" href="assets/main.css">
   <link rel="icon" href="../img/favicon-32x32.png" type="image/png">
+  <link rel="stylesheet" href="assets/tutorial-highlight.css">
+  <script defer src="libs/highlight.min.js"></script>
+  <script defer src="assets/tutorial-highlight.js"></script>
 </head>
 <body>
+<!-- Generated from docs/tutorial.md by tools/build_pages.py.  Edit the source, then run make pages. -->
 
 <header>
   <nav>
@@ -29,28 +33,22 @@
 <main>
 
 <h1 id="tutorial">Tutorial</h1>
-
 <p>A step-by-step introduction to xelp. By the end you will have a working
 CLI with custom commands, KEY mode shortcuts, scripting, token parsing,
 and several consoles sharing one command table, in C and in C++.</p>
-
 <p>To get a console running on your board first, see
 <a href="quickstart.html">Quick start by platform</a>. For what each key does at the
 prompt, see the <a href="terminal.html">terminal guide</a>.</p>
-
 <h2 id="prerequisites">Prerequisites</h2>
-
 <p>You need a compiler and the library sources.</p>
 <ul>
 <li>A C compiler (GCC, Clang, or any C89-compatible toolchain)</li>
 <li>The three xelp source files: <code>xelp.c</code>, <code>xelp.h</code>, <code>xelpcfg.h</code></li>
 <li>For the C++ sections, a C++11 compiler and <code>XelpCLI.h</code></li>
 </ul>
-
 <h2 id="1-hello-world-minimal-cli">1. Hello World -- minimal CLI</h2>
-
 <p>The smallest useful xelp program: one command, one output function.</p>
-<pre><code>#include &lt;stdio.h&gt;
+<pre><code class="language-c">#include &lt;stdio.h&gt;
 #include &quot;xelp.h&quot;
 
 /* Platform: write one char. Replace with your UART TX.
@@ -88,14 +86,12 @@ int main(void) {
 }
 </code></pre>
 <p>Compile and run:</p>
-<pre><code>gcc -Isrc src/xelp.c tutorial.c -o tutorial
+<pre><code class="language-bash">gcc -Isrc src/xelp.c tutorial.c -o tutorial
 ./tutorial
 </code></pre>
 <p>Type <code>hello</code> and press ENTER. You should see <code>Hello, world!</code>. Type <code>help</code>
 to see the command list; help is built in.</p>
-
 <h3 id="what-just-happened">What just happened</h3>
-
 <p>Each setup call does one thing.</p>
 <ol>
 <li><code>XelpInit</code> zeroes all internal state, clears every callback and stores the about message.</li>
@@ -109,13 +105,11 @@ to see the command list; help is built in.</p>
 <p>The callback setters check the function's argument list at compile time,
 so a callback with the wrong signature does not build. They cannot take
 <code>0</code>; use <code>XELP_CLR_FN_OUT(cli)</code> and its siblings to unbind a callback.</p>
-
 <h2 id="2-commands-with-arguments">2. Commands with arguments</h2>
-
 <p>Command functions receive the raw argument string and its length. Use
 <code>XelpArgs</code> to iterate tokens left-to-right, and <code>XelpOutNum</code> to print a
 number without <code>printf</code>:</p>
-<pre><code>XELPRESULT cmd_add(XELP *ths, const char *args, int len) {
+<pre><code class="language-c">XELPRESULT cmd_add(XELP *ths, const char *args, int len) {
     XelpArgs a;
     XELPNUM x, y;
 
@@ -132,12 +126,10 @@ number without <code>printf</code>:</p>
 }
 </code></pre>
 <p>Register it:</p>
-<pre><code>{ &amp;cmd_add, &quot;add&quot;, &quot;add &lt;a&gt; &lt;b&gt;&quot; },
+<pre><code class="language-c">{ &amp;cmd_add, &quot;add&quot;, &quot;add &lt;a&gt; &lt;b&gt;&quot; },
 </code></pre>
 <p>Usage: <code>add 10 25</code></p>
-
 <h3 id="tokenizer-rules">Tokenizer rules</h3>
-
 <p>The tokenizer reads the line without changing it.</p>
 <ul>
 <li>Tokens are separated by whitespace (spaces, tabs)</li>
@@ -147,14 +139,12 @@ number without <code>printf</code>:</p>
 <li>Backtick (<code>`</code>) escapes the next character at the CLI</li>
 <li>Backslash (<code>\</code>) escapes inside quoted strings</li>
 </ul>
-
 <h3 id="argcargv-style-alternative">argc/argv style (alternative)</h3>
-
 <p>If you prefer standard C argc/argv conventions, keep <code>XELP_ENABLE_ARGV</code>
 on (it is by default) and use <code>XELP_PARSE_ARGV</code>. This tokenizes the
 command line into the instance's own scratch buffer, strips quotes,
 processes escape sequences (<code>\n</code>, <code>\t</code>), and null-terminates each token:</p>
-<pre><code>XELPRESULT cmd_add(XELP *ths, const char *args, int len) {
+<pre><code class="language-c">XELPRESULT cmd_add(XELP *ths, const char *args, int len) {
     XELPNUM x, y;
     XELP_PARSE_ARGV(ths, args, len);
     /* argv[0] = &quot;add&quot;, argv[1] = first arg, argv[2] = second arg */
@@ -172,11 +162,9 @@ spans).</p>
 <p>For new code, <code>XELP_PARSE_ARGV</code> is the recommended approach when you need
 multiple arguments. Use <code>XelpArgs</code> when code size is critical or you only
 need a left-to-right single pass.</p>
-
 <h2 id="3-counting-and-iterating-tokens">3. Counting and iterating tokens</h2>
-
 <p>Using <code>XelpArgs</code> to walk all tokens sequentially:</p>
-<pre><code>XELPRESULT cmd_args(XELP *ths, const char *args, int len) {
+<pre><code class="language-c">XELPRESULT cmd_args(XELP *ths, const char *args, int len) {
     XelpArgs a;
     XelpBuf tok;
     int n;
@@ -192,16 +180,14 @@ need a left-to-right single pass.</p>
 }
 </code></pre>
 <p>For random access by index (e.g. "get the 3rd argument"), use <code>XelpTokN</code>:</p>
-<pre><code>XelpBuf b, tok;
+<pre><code class="language-c">XelpBuf b, tok;
 XELP_XB_INIT(b, (char*)args, len);  /* cast required: XELP_XB_INIT takes char* */
 XelpTokN(&amp;b, 2, &amp;tok);              /* 0-indexed: token 2 = third token */
 </code></pre>
-
 <h2 id="4-key-mode-single-keypress-actions">4. KEY mode -- single keypress actions</h2>
-
 <p>KEY mode is for menus and quick toggles. Each keypress fires a function
 immediately (no ENTER needed):</p>
-<pre><code>XELPRESULT key_help(XELP *ths, XELPKEYCODE c) {
+<pre><code class="language-c">XELPRESULT key_help(XELP *ths, XELPKEYCODE c) {
     (void)c;
     return XelpHelp(ths);
 }
@@ -220,9 +206,7 @@ static const XELPKeyFuncMapEntry key_commands[] = {
 };
 </code></pre>
 <p>Register with <code>XELP_SET_FN_KEY(cli, key_commands)</code>.</p>
-
 <h3 id="switching-modes">Switching modes</h3>
-
 <p>The default mode keys are below. They are configurable in <code>xelpcfg.h</code> or
 <code>xelp_ovr.h</code>.</p>
 <ul>
@@ -230,16 +214,14 @@ static const XELPKeyFuncMapEntry key_commands[] = {
 <li><strong>CTRL-P</strong> switches to CLI mode (always, even with no command table)</li>
 <li><strong>CTRL-T</strong> switches to THR (pass-through) mode (needs a pass-through function)</li>
 </ul>
-
 <h2 id="5-scripting">5. Scripting</h2>
-
 <p>Any sequence of commands can be run as a script. Scripts are const
 strings -- they can live in ROM on embedded targets:</p>
-<pre><code>const char *startup = &quot;hello; add 10 20; echo done&quot;;
+<pre><code class="language-c">const char *startup = &quot;hello; add 10 20; echo done&quot;;
 XelpParse(&amp;cli, startup, XelpStrLen(startup));
 </code></pre>
 <p>Multi-line scripts work too:</p>
-<pre><code>const char *script =
+<pre><code class="language-c">const char *script =
     &quot;# configuration script\n&quot;
     &quot;set mode 1\n&quot;
     &quot;set gain 50\n&quot;
@@ -248,35 +230,29 @@ XelpParse(&amp;cli, script, XelpStrLen(script));
 </code></pre>
 <p><code>XelpParse</code> returns the parser's own status. Each command's result is in
 R0 after it runs (see section 14).</p>
-
 <h3 id="xelpbuf-variant">XelpBuf variant</h3>
-
 <p>For scripts already in an <code>XelpBuf</code>:</p>
-<pre><code>XelpBuf xb;
+<pre><code class="language-c">XelpBuf xb;
 XELP_XB_INIT(xb, (char*)script, XelpStrLen(script));
 XelpParseXB(&amp;cli, &amp;xb);
 </code></pre>
-
 <h2 id="6-help-system">6. Help system</h2>
-
 <p>If <code>XELP_ENABLE_HELP</code> is defined (it is by default), typing <code>help</code> lists
 all registered KEY and CLI commands with their help strings, and
 <code>XelpHelp(&amp;cli)</code> does the same from code. You do not need a <code>help</code> entry in
 your table. If you add one, yours wins. This is why the third field in
 every command table entry matters:</p>
-<pre><code>{ &amp;cmd_hello, &quot;hello&quot;, &quot;say hello&quot; },
+<pre><code class="language-c">{ &amp;cmd_hello, &quot;hello&quot;, &quot;say hello&quot; },
 /*                      ^^^^^^^^^^^ shown in help output */
 </code></pre>
 <p>The command word is <code>XELP_HELP_CMD</code>; see the
 <a href="configuration.html#help">Configuration Guide</a> to rename it or turn it off.</p>
-
 <h2 id="7-per-command-context">7. Per-command context</h2>
-
 <p>A table entry holds a function, a name and a help string, and no extra
 data. When several commands do the same job with different data, put the
 data in the handler. There are two plain ways to do it.</p>
 <p><strong>Two small handlers</strong> that call one generic function:</p>
-<pre><code>static XELPRESULT led_cmd(XELP *ths, int pin, const char *args, int len) {
+<pre><code class="language-c">static XELPRESULT led_cmd(XELP *ths, int pin, const char *args, int len) {
     XELPNUM on;
     if (XelpArgNum(args, len, 1, &amp;on) != XELP_S_OK) {
         XelpOut(ths, &quot;usage: &lt;led&gt; 0|1\n&quot;, 0);
@@ -297,7 +273,7 @@ static const XELPCLIFuncMapEntry commands[] = {
 </code></pre>
 <p><strong>One handler that reads its arguments</strong> and then calls the generic
 function. This keeps the table short when there are many similar items:</p>
-<pre><code>/* led &lt;n&gt; 0|1 */
+<pre><code class="language-c">/* led &lt;n&gt; 0|1 */
 static XELPRESULT cmd_led(XELP *ths, const char *args, int len) {
     XELPNUM n, on;
     if (XelpArgNum(args, len, 1, &amp;n)  != XELP_S_OK || n &lt; 0 || n &gt; 7 ||
@@ -311,15 +287,13 @@ static XELPRESULT cmd_led(XELP *ths, const char *args, int len) {
 </code></pre>
 <p>Data that belongs to a console rather than a command (which port, which
 user, what they may do) goes in the application pointer, shown next.</p>
-
 <h2 id="8-multiple-consoles-one-table-c">8. Multiple consoles, one table (C)</h2>
-
 <p>xelp uses no global state, so you can run independent consoles on
 different ports. Every callback and every command receives the console
 that called it, and each console carries a pointer to your own data for
 it (<code>mpAppPtr</code>). One output function and one const table can therefore
 serve all of them.</p>
-<pre><code>/* Long-lived context, one per console: static, never on the stack */
+<pre><code class="language-c">/* Long-lived context, one per console: static, never on the stack */
 typedef struct {
     int         uart;    /* which UART this console is on */
     const char *name;
@@ -389,13 +363,11 @@ void consoles_init(void) {
 </ul>
 <p>Each instance has its own command buffer, history, mode, registers and
 prompt. See <code>examples/multi-instance/</code> for a complete example.</p>
-
 <h2 id="9-the-same-in-c">9. The same in C++</h2>
-
-<p>The C++ wrapper <code>XelpCLI.h</code> does the same with C++ syntax. Commands are
-plain functions bound into a const table with <code>XelpCLI::cmd&lt;&amp;fn&gt;</code>, and
-<code>appPtr()</code> returns the console's context.</p>
-<pre><code>#include &quot;XelpCLI.h&quot;
+<p>The C++ wrapper <code>XelpCLI.h</code> does the same with C++ syntax. In 0.4.4 and later,
+<code>XELP_CMD_TABLE</code> declares a const table and <code>XELP_CMD</code> binds a named handler
+in it. <code>appPtr()</code> returns the console's context.</p>
+<pre><code class="language-cpp">#include &quot;XelpCLI.h&quot;
 
 struct Console { int uart; const char* name; int level; };
 static Console gConsoles[2] = { { 0, &quot;debug&quot;, 2 }, { 1, &quot;service&quot;, 1 } };   /* long-lived */
@@ -422,11 +394,10 @@ static XELPRESULT cmd_reboot(XelpCLI&amp; c, int, const char**) {
     return XELP_S_OK;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &amp;XelpCLI::cmd&lt;&amp;cmd_whoami&gt;, &quot;whoami&quot;, &quot;this console&quot;      },
-    { &amp;XelpCLI::cmd&lt;&amp;cmd_reboot&gt;, &quot;reboot&quot;, &quot;restart (level 2)&quot; },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_whoami, &quot;whoami&quot;, &quot;this console&quot;),
+    XELP_CMD(cmd_reboot, &quot;reboot&quot;, &quot;restart (level 2)&quot;)
+);
 
 static XelpCLI gCli[2];
 
@@ -439,14 +410,12 @@ void consoles_init() {
 }
 /* the owner loop: gCli[i].parseKey(byte) for each received byte */
 </code></pre>
-<p><code>cmd&lt;&amp;fn&gt;</code> splits the line into <code>argc</code>/<code>argv</code> for you; use
+<p>For argv handlers, <code>XELP_CMD</code> splits the line into <code>argc</code> and <code>argv</code>. Use
 <code>XelpCLI::argNum</code>, <code>argStr</code> and <code>argIs</code> to read arguments. On Arduino,
 <code>XelpArduino</code> adds <code>begin(about, Stream&amp;)</code> and <code>poll()</code>. To start on a real
 board, copy the matching example from <code>examples/cpp/</code> and change only the
 lines marked <code>PORT:</code>.</p>
-
 <h3 id="static-allocation-in-c">Static allocation in C++</h3>
-
 <p>The wrapper is written so it never allocates, and application code around
 it should follow the same rules.</p>
 <ul>
@@ -464,12 +433,10 @@ it should follow the same rules.</p>
 </ul>
 <p><code>make tests-cpp</code> checks that the wrapper links against nothing but xelp's
 C API. See the <a href="https://github.com/deftio/xelp/blob/master/docs/cpp-guide.md">C++ guide</a> for the full wrapper.</p>
-
 <h2 id="10-numeric-parsing-and-output">10. Numeric parsing and output</h2>
-
 <p>xelp parses decimal and hexadecimal into <code>XELPNUM</code> (default <code>long</code>) and
 reports what went wrong:</p>
-<pre><code>XELPNUM  v;
+<pre><code class="language-c">XELPNUM  v;
 XELPUNUM u;
 XELPRESULT r;
 
@@ -483,16 +450,14 @@ r = XelpStrToNum(&quot;99999999999999999999&quot;, 20, &amp;v);  /* XELP_E_OVERF
 </code></pre>
 <p>Test <code>r != XELP_S_OK</code> for "any failure". To print numbers, use
 <code>XelpOutNum</code> / <code>XelpOutUNum</code> with optional hex, prefix, zero-pad and width:</p>
-<pre><code>XelpOutNum (ths, -12, 0);                                       /* -12        */
+<pre><code class="language-c">XelpOutNum (ths, -12, 0);                                       /* -12        */
 XelpOutUNum(ths, 255, XELP_NUM_HEX | XELP_NUM_PFX);             /* 0xff       */
 XelpOutUNum(ths, 255, XELP_NUM_HEX | XELP_NUM_PFX | XELP_NUM_ZPAD | 6);  /* 0x00ff */
 </code></pre>
-
 <h2 id="11-thr-pass-through-mode">11. THR (pass-through) mode</h2>
-
 <p>THR mode forwards typed keys to another peripheral -- useful for
 interacting with a modem or a second MCU through the same terminal:</p>
-<pre><code>void modem_send(XELP *ths, char c) {
+<pre><code class="language-c">void modem_send(XELP *ths, char c) {
     (void)ths;
     /* forward to modem UART */
 }
@@ -504,17 +469,14 @@ instead of the command line, one byte at a time, including CR, LF, Tab and
 Backspace. xelp still decodes the input first: CTRL-P returns to CLI and
 is not forwarded, and multi-byte keys such as arrows are consumed, not
 forwarded. To send arbitrary binary data, use your own route to the
-peripheral. See <a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#modes-cli-key-and-thr">THR mode</a> (TIO-18).</p>
-
+peripheral. See <a href="terminal.html#modes-cli-key-and-thr">THR mode</a> (TIO-18).</p>
 <h2 id="12-line-editing">12. Line editing</h2>
-
-<p>The default editor supports cursor movement, insertion, Backspace, Delete,
-and Ctrl+U. See the
-<a href="https://github.com/deftio/xelp/blob/master/docs/terminal.md#cli-typing-and-editing-a-line">terminal walkthrough</a>
-for keystrokes, supported sequences, and append-only behavior.</p>
-
+<p>In the default editor, move Left or Right and type to insert at the cursor.
+Home and End move to the line's edges. Backspace erases before the cursor
+and Delete erases at the cursor. Ctrl+U clears the line. The
+<a href="terminal.html#cli-typing-and-editing-a-line">terminal guide</a> shows an editing
+session and the corresponding append-only behavior.</p>
 <h2 id="12a-command-history">12a. Command history</h2>
-
 <p>When <code>XELP_ENABLE_HISTORY</code> is defined (requires <code>XELP_ENABLE_LINE_EDIT</code>),
 the CLI remembers previously entered commands. Press UP to recall older
 commands, DOWN to return to newer ones.</p>
@@ -525,12 +487,10 @@ commands, DOWN to return to newer ones.</p>
 <li>The number of stored commands is configurable via <code>XELP_HIST_DEPTH</code> (default 4)</li>
 </ul>
 <p>No API calls are needed -- history works automatically once enabled.</p>
-
 <h2 id="13-mode-change-callback">13. Mode change callback</h2>
-
 <p>Get notified when the user switches modes. The callback receives the
 console that changed mode:</p>
-<pre><code>void on_mode_change(XELP *ths, int mode) {
+<pre><code class="language-c">void on_mode_change(XELP *ths, int mode) {
     if (mode == XELP_MODE_CLI)
         XelpOut(ths, &quot;[CLI]\n&quot;, 0);
     else if (mode == XELP_MODE_KEY)
@@ -541,46 +501,36 @@ console that changed mode:</p>
 
 XELP_SET_FN_EMCHG(cli, &amp;on_mode_change);
 </code></pre>
-
 <h2 id="14-registers-returning-values-from-commands">14. Registers -- returning values from commands</h2>
-
 <p>Every XELP instance has 4 integer registers (<code>mR[0]</code>..<code>mR[3]</code>).
 The engine writes R0 with the command's return code after every dispatch.
 R1-R3 are available for commands to return extra values to the caller.</p>
 <p><strong>Convention: callee-clobbers-all</strong> -- any command call may overwrite all
 registers, so read them immediately after dispatch.</p>
-
 <h3 id="reading-r0-after-a-command">Reading R0 after a command</h3>
-
-<pre><code>XelpParse(&amp;cli, &quot;hello&quot;, 5);
+<pre><code class="language-c">XelpParse(&amp;cli, &quot;hello&quot;, 5);
 if (XELP_R0(cli) == XELP_S_OK) {
     /* command succeeded */
 }
 </code></pre>
 <p>An unknown command with no default handler leaves <code>XELP_E_CMDNOTFOUND</code> in
 R0.</p>
-
 <h3 id="writing-r1-r3-in-a-command-handler">Writing R1-R3 in a command handler</h3>
-
-<pre><code>XELPRESULT cmd_divmod(XELP *ths, const char *args, int len) {
+<pre><code class="language-c">XELPRESULT cmd_divmod(XELP *ths, const char *args, int len) {
     int a = 17, b = 5;
     ths-&gt;mR[1] = a / b;  /* quotient  -&gt; R1 */
     ths-&gt;mR[2] = a % b;  /* remainder -&gt; R2 */
     return XELP_S_OK;    /* engine writes R0 */
 }
 </code></pre>
-
 <h3 id="reading-results">Reading results</h3>
-
-<pre><code>XelpParse(&amp;cli, &quot;divmod 17 5&quot;, 11);
+<pre><code class="language-c">XelpParse(&amp;cli, &quot;divmod 17 5&quot;, 11);
 int quot = XELP_R1(cli);   /* 3 */
 int rem  = XELP_R2(cli);   /* 2 */
 </code></pre>
 <p>Registers are <code>XELPREG</code> (<code>int</code> by default). A parsed <code>XELPNUM</code> is <code>long</code>,
 so range-check it before storing it in a register on a 16-bit target.</p>
-
 <h2 id="next-steps">Next steps</h2>
-
 <p>These pages go further.</p>
 <ul>
 <li><a href="api-reference.html">API Reference</a> -- complete function and macro documentation</li>
@@ -594,7 +544,8 @@ so range-check it before storing it in a register on a 16-bit target.</p>
 </main>
 
 <footer>
-  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a></p>
+  <p>xelp &mdash; <a href="https://github.com/deftio/xelp">github.com/deftio/xelp</a> &middot;
+  source: <a href="https://github.com/deftio/xelp/blob/master/docs/tutorial.md">docs/tutorial.md</a></p>
 </footer>
 
 </body>

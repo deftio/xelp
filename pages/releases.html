@@ -33,6 +33,26 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
+<h2>v0.4.4 (unreleased)</h2>
+<p>This patch adds optional shorthand for C++ and Arduino command and key tables.
+Existing C and C++ users can upgrade without editing their tables.</p>
+<ul>
+  <li><code>XELP_CMD_TABLE</code> and <code>XELP_KEY_TABLE</code> declare named
+  constant arrays and append the terminator for you.</li>
+  <li><code>XELP_CMD(handler, name, help)</code> builds a constant C++11 table
+  entry for portable, Arduino and raw C handlers. It reports the accepted
+  signatures when a named handler has the wrong type.
+  <a href="https://github.com/deftio/xelp/issues/34">#34</a></li>
+  <li><code>XELP_KEY(handler, keycode, help)</code> does the same for KEY tables.</li>
+  <li>The tutorial highlights code snippets. The browser demo displays a
+  24-row serial terminal with wrapped columns and local scrollback.</li>
+  <li><code>CMakeLists.txt</code> now carries the release version (it said 0.4.0
+  since 0.4.0), and the release tooling syncs and checks it.</li>
+  <li>The <a href="quickstart.html#arduino">Arduino quick start</a> explains the
+  existing line buffer build flag, overlong-line status, and the relationship between
+  <code>begin()</code> and <code>init()</code>.</li>
+</ul>
+
 <h2>v0.4.3 (2026-12-10)</h2>
 <p>Per-console prompts work in the default build. Each console starts with
 <code>xelp&gt;</code> and can change its prompt at any time, so two ports can show

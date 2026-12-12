@@ -8,7 +8,8 @@ const keyBytes = new Map([
 const bitwrench = globalThis.bw;
 const input = document.getElementById("terminal-input");
 const screen = document.getElementById("terminal-screen");
-const transcript = document.getElementById("screen-transcript");
+const display = screen.querySelector("pre");
+const cell = screen.querySelector(".demo-cell");
 const before = document.getElementById("screen-before");
 const cursor = document.getElementById("screen-cursor");
 const after = document.getElementById("screen-after");
@@ -23,10 +24,13 @@ const led = document.getElementById("board-led");
 const ledStatus = document.getElementById("led-status");
 const terminalKeys = document.getElementById("terminal-keys");
 
-let lines = [];
+const lines = [];
+const screenRows = Number(getComputedStyle(screen).getPropertyValue("--terminal-rows"));
 let line = "";
 let column = 0;
-let transcriptChanged = false;
+let scrollback = 0;
+let scrollbackLimit = 0;
+let wheelPixels = 0;
 
 // Render only the display bytes used by xelp's single-row editor.
 // xelp owns the draft, cursor decisions, command dispatch and history.
@@ -34,7 +38,6 @@ function putByte(byte) {
     if (byte === 10) {
         if (lines.length === 200) lines.shift();
         lines.push(line);
-        transcriptChanged = true;
         line = "";
         column = 0;
     } else if (byte === 13) {
@@ -50,23 +53,42 @@ function putByte(byte) {
     }
 }
 
+function appendRows(rows, text, columns) {
+    for (let start = 0; start < Math.max(1, text.length); start += columns) {
+        rows.push(text.slice(start, start + columns));
+    }
+}
+
 function drawScreen() {
-    if (transcriptChanged) {
-        transcript.textContent = lines.length ? lines.join("\n") + "\n" : "";
-        transcriptChanged = false;
+    const cellWidth = cell.getBoundingClientRect().width;
+    const columns = Math.max(1, Math.floor(display.getBoundingClientRect().width / (cellWidth || 1)));
+    const rows = [];
+    for (const savedLine of lines) appendRows(rows, savedLine, columns);
+    const cursorRow = rows.length + Math.floor(column / columns);
+    const cursorColumn = column % columns;
+    appendRows(rows, line.padEnd(column + 1, " "), columns);
+
+    scrollbackLimit = Math.max(0, rows.length - screenRows);
+    scrollback = Math.min(scrollback, scrollbackLimit);
+    const firstRow = scrollbackLimit - scrollback;
+    const visible = rows.slice(firstRow, firstRow + screenRows);
+    const caret = cursorRow - firstRow;
+    cursor.hidden = scrollback !== 0 || caret < 0 || caret >= visible.length;
+    if (cursor.hidden) {
+        before.textContent = visible.join("\n");
+        after.textContent = "";
+        return;
     }
-    before.textContent = line.slice(0, column);
-    cursor.textContent = line[column] || " ";
-    after.textContent = line.slice(column + 1);
-    screen.scrollTop = screen.scrollHeight;
-    const left = screen.getBoundingClientRect().left + screen.clientLeft;
-    const right = left + screen.clientWidth;
-    const cursorBounds = cursor.getBoundingClientRect();
-    if (cursorBounds.right > right) {
-        screen.scrollLeft += cursorBounds.right - right;
-    } else if (cursorBounds.left < left) {
-        screen.scrollLeft += cursorBounds.left - left;
-    }
+
+    const currentRow = visible[caret];
+    before.textContent = [...visible.slice(0, caret), currentRow.slice(0, cursorColumn)].join("\n");
+    cursor.textContent = currentRow[cursorColumn];
+    after.textContent = [currentRow.slice(cursorColumn + 1), ...visible.slice(caret + 1)].join("\n");
+}
+
+function scrollRows(delta) {
+    scrollback = Math.max(0, scrollback + delta);
+    drawScreen();
 }
 
 function focusTerminal() {
@@ -98,6 +120,7 @@ async function startConsole() {
     const { demo_reset, demo_input } = instance.exports;
 
     function send(bytes) {
+        scrollback = wheelPixels = 0;
         for (const char of bytes) demo_input(char.charCodeAt(0));
         drawScreen();
     }
@@ -108,17 +131,18 @@ async function startConsole() {
     }
 
     function resetConsole() {
-        lines = [];
+        lines.length = 0;
         line = "";
         column = 0;
+        scrollback = wheelPixels = 0;
         demo_reset();
-        if (lines.length === 1 && lines[0] === "") lines = [];
-        screen.scrollLeft = 0;
+        if (lines.length === 1 && lines[0] === "") lines.length = 0;
         drawScreen();
     }
 
     resetConsole();
-    status.textContent = "Click the terminal to type. Shift+Page Up and Shift+Page Down scroll the console.";
+    new ResizeObserver(drawScreen).observe(screen);
+    status.textContent = `Click the ${screenRows}-row terminal to type. Scroll with the wheel or Shift+Page Up / Down.`;
     input.disabled = false;
     reset.disabled = false;
     toggleKey.disabled = false;
@@ -129,12 +153,22 @@ async function startConsole() {
         if (selection.isCollapsed || !screen.contains(selection.anchorNode)) focusTerminal();
     });
 
+    screen.addEventListener("wheel", event => {
+        if (!scrollbackLimit || !event.deltaY || event.ctrlKey) return;
+        event.preventDefault();
+        const rowHeight = cell.getBoundingClientRect().height;
+        const unit = event.deltaMode === 2 ? screenRows * rowHeight : event.deltaMode === 1 ? rowHeight : 1;
+        wheelPixels += event.deltaY * unit;
+        const rows = Math.trunc(wheelPixels / rowHeight);
+        wheelPixels -= rows * rowHeight;
+        if (rows) scrollRows(-rows);
+    }, { passive: false });
+
     input.addEventListener("keydown", event => {
         if (event.isComposing || event.metaKey || event.altKey) return;
         if (event.shiftKey && (event.key === "PageUp" || event.key === "PageDown")) {
             event.preventDefault();
-            const direction = event.key === "PageUp" ? -1 : 1;
-            screen.scrollTop += direction * screen.clientHeight;
+            scrollRows(event.key === "PageUp" ? screenRows : -screenRows);
             return;
         }
         const lower = event.key.toLowerCase();
@@ -162,13 +196,17 @@ async function startConsole() {
         ["ArrowUp", "↑", "Recall previous command"], ["ArrowDown", "↓", "Recall next command"],
         ["ArrowLeft", "←", "Move cursor left"], ["ArrowRight", "→", "Move cursor right"],
         ["Backspace", "Backspace", "Backspace"], ["Enter", "Enter", "Enter"],
+        ["Older", "Older", "Scroll to older output"], ["Newer", "Newer", "Scroll to newer output"],
     ];
     bitwrench.DOM(terminalKeys, controls.map(([key, text, label]) => bitwrench.html(
         ["button", { type: "button", "data-key": key, "aria-label": label }, text]
     )).join(""));
     terminalKeys.addEventListener("click", event => {
         const key = event.target.dataset.key;
-        if (key) { send(keyBytes.get(key)); focusTerminal(); }
+        if (!key) return;
+        if (key === "Older" || key === "Newer") scrollRows(key === "Older" ? screenRows : -screenRows);
+        else send(keyBytes.get(key));
+        focusTerminal();
     });
     reset.addEventListener("click", () => { resetConsole(); focusTerminal(); });
     toggleKey.addEventListener("click", () => { send("\x1bl"); focusTerminal(); });

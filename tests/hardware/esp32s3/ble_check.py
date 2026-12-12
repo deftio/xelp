@@ -21,7 +21,9 @@ from pathlib import Path
 from bleak import BleakClient, BleakScanner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hwterm import Report, Serial, find_port, help_aligned  # noqa: E402
+from hwterm import Report, Serial, find_port, help_aligned, xelp_version  # noqa: E402
+
+INFO = b"xelp " + xelp_version()
 
 NUS = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"     # we write here
@@ -140,7 +142,7 @@ async def run(usb, r):
     await link.write(burst, chunk=180, response=False)
     got = await link.read(quiet=1.5, limit=15.0)
     diag = usb.read(quiet=0.5)
-    ran_info = got.count(b"xelp 0.4.3\n")
+    ran_info = got.count(INFO + b"\n")
     r.check(b"\nyyy" not in got and ran_info == 1,
             "TIO-06/19 long burst: the overlong line never runs, the next command runs once", got[-120:])
     r.note("ring overflowed, loss reported on USB" if b"ble: input lost" in diag

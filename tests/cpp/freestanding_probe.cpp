@@ -13,12 +13,18 @@ static void hv(XelpCLI& c, int, const char**) { c.printNum(-1, XELP_NUM_HEX | XE
 static XELPRESULT kk(XelpCLI& c, XELPKEYCODE) { c.r1() = 1; return XELP_S_OK; }
 static XELPRESULT unk(XelpCLI& c, const char* l, int n) { c.print(l, n); return XELP_S_OK; }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&h>,  "h",  "" },
-    { &XelpCLI::cmd<&hv>, "hv", "" },
-    XELP_FUNC_ENTRY_LAST
-};
-static const XelpCLI::Key kKeys[] = { { &XelpCLI::key<&kk>, 'k', "" }, XELP_FUNC_ENTRY_LAST };
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(h, "h", ""),
+    { &XelpCLI::cmd<&hv>, "hv", "" }
+);
+XELP_KEY_TABLE(kKeys,
+    XELP_KEY(kk, 'k', ""),
+    { &XelpCLI::key<&kk>, 'K', "" }
+);
+static_assert(sizeof kCmds / sizeof kCmds[0] == 3 && kCmds[2].mFunPtr == nullptr,
+              "XELP_CMD_TABLE appends one terminator");
+static_assert(sizeof kKeys / sizeof kKeys[0] == 3 && kKeys[2].mFunPtr == nullptr,
+              "XELP_KEY_TABLE appends one terminator");
 
 XelpCLI gConsoles[2];      /* globals: constant-free construction, no guard */
 

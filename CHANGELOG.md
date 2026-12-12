@@ -8,6 +8,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.4] - unreleased
+
+This patch adds optional shorthand for C++ and Arduino command and key tables.
+Existing C and C++ users can upgrade without editing their tables.
+
+### Added
+
+- `XELP_CMD_TABLE(table, entry, ...)` and `XELP_KEY_TABLE(table, entry, ...)`
+  declare named `static constexpr` arrays and append `XELP_FUNC_ENTRY_LAST`.
+  Pass the arrays to `commands()` and `keys()` on either C++ wrapper.
+- `XELP_CMD(handler, name, help)` builds a constant command-table entry for
+  `XelpCLI`, `XelpArduino` and raw C handlers in C++11. It reports the expected
+  signatures when a named handler has the wrong type. ([#34](https://github.com/deftio/xelp/issues/34))
+- `XELP_KEY(handler, keycode, help)` does the same for KEY tables: `XELPRESULT`
+  or `void` handlers taking `XelpCLI&` (or `XelpArduino&`) and an `XELPKEYCODE`,
+  and raw `XELPRESULT fn(XELP*, XELPKEYCODE)` handlers.
+
+### Fixed
+
+- **`CMakeLists.txt` reported version 0.4.0** for 0.4.1 through 0.4.3. It now
+  carries the release version, and `tools/release.sh` syncs it and
+  `tools/release_verify.sh` checks it with the other manifests.
+
+### Tests
+
+- Must-fail compile checks for `XELP_CMD` and `XELP_KEY` with wrong signatures
+  on `XelpCLI` and `XelpArduino`, and for an argv handler in a build without
+  argv; `XelpArduino` tables built with both macros are `constexpr` in gnu++11.
+- `XELP_KEY` entries run on the console that received the key, for portable,
+  `XelpArduino&` and raw C handlers and for a multi-byte keycode.
+- The ESP32-S3 hardware checks read the expected version from `src/xelp.h`
+  instead of a literal.
+
+### Documentation
+
+- The website tutorial highlights C, C++ and shell snippets. The browser demo
+  uses a 24-row serial-style screen with wrapped columns and local scrollback.
+- The Arduino quick start documents the existing `XELP_CMDBUFSZ` build flag,
+  the overlong-line status, and how `begin()` relates to `init()`.
+
 ## [0.4.3] - 2026-12-10
 
 ### Behavior changes

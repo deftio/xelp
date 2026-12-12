@@ -7,10 +7,22 @@ exits nonzero if any failed.
 
 import glob
 import os
+import re
 import select
 import sys
 import termios
 import time
+from pathlib import Path
+
+
+def xelp_version():
+    """The version in src/xelp.h as b"X.Y.Z", the text the example's info prints."""
+    h = Path(__file__).resolve().parents[3] / "src" / "xelp.h"
+    m = re.search(r"#define XELP_VERSION\s+\(0x([0-9A-Fa-f]{8})UL\)", h.read_text())
+    if not m:
+        sys.exit(f"hwterm: no XELP_VERSION in {h}")
+    v = int(m.group(1), 16)
+    return f"{(v >> 16) & 0xFF}.{(v >> 8) & 0xFF}.{v & 0xFF}".encode()
 
 
 def find_port(port=None):

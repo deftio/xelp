@@ -21,10 +21,9 @@
  *       led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
  *       return XELP_S_OK;
  *   }
- *   static const XelpCLI::Cmd kCmds[] = {
- *       { &XelpCLI::cmd<&led>, "led", "led <n> on|off" },
- *       XELP_FUNC_ENTRY_LAST
- *   };
+ *   XELP_CMD_TABLE(kCmds,
+ *       XELP_CMD(led, "led", "led <n> on|off")
+ *   );
  *
  *   XelpCLI cli;
  *   cli.init("My Device", &out);
@@ -33,8 +32,9 @@
  *   ... cli.parseKey(byte) for every received byte ...
  *
  * Contracts
- *   - Tables are the core's XELPCLIFuncMapEntry / XELPKeyFuncMapEntry, ended
- *     by XELP_FUNC_ENTRY_LAST.  C entries and cmd<&fn> entries mix freely.
+ *   - XELP_CMD_TABLE and XELP_KEY_TABLE declare named arrays with the
+ *     XELP_FUNC_ENTRY_LAST terminator. XELP_CMD and XELP_KEY accept named
+ *     wrapper and raw C handlers.
  *     The wrapper stores the table pointer only: no copies, no size limit.
  *   - A command's result lands in r0().  run() returns the parser's own
  *     status, which does not depend on any command's result.
@@ -96,7 +96,8 @@ public:
     /**
      * Initialize, or fully reset, the console: core state, application
      * pointer, output and error functions, hooks and tables.  Named after
-     * XelpInit().  Attach setAppPtr() after this call.
+     * XelpInit().  On Arduino, begin() resets the console and binds a Stream.
+     * Attach setAppPtr() after this call.
      *
      * @param about  about text shown by help (stored by pointer)
      * @param out    emits one character:   void out(XELP*, char)
@@ -360,5 +361,84 @@ private:
     }
 #endif
 };
+
+#ifdef XELP_ENABLE_CLI
+namespace xelp_detail {
+    typedef decltype(XELPCLIFuncMapEntry::mFunPtr) CommandFn;
+
+    template <class Handler, Handler Fn> struct CommandBinding {
+#ifdef XELP_ENABLE_ARGV
+        static_assert(!same<Handler, Handler>::value,
+                      "XELP_CMD handler must be XELPRESULT fn(XELP*, const char*, int) or "
+                      "XELPRESULT/void fn(XelpCLI&, int, const char**) "
+                      "(use XelpArduino& with XelpArduino.h)");
+#else
+        static_assert(!same<Handler, Handler>::value,
+                      "XELP_CMD requires XELPRESULT fn(XELP*, const char*, int) when argv is disabled");
+#endif
+        static constexpr CommandFn get() { return nullptr; }
+    };
+
+    template <CommandFn Fn> struct CommandBinding<CommandFn, Fn> {
+        static constexpr CommandFn get() { return Fn; }
+    };
+
+#ifdef XELP_ENABLE_ARGV
+    template <XELPRESULT (*Fn)(XelpCLI&, int, const char**)>
+    struct CommandBinding<XELPRESULT (*)(XelpCLI&, int, const char**), Fn> {
+        static constexpr CommandFn get() { return &XelpCLI::cmd<Fn>; }
+    };
+
+    template <void (*Fn)(XelpCLI&, int, const char**)>
+    struct CommandBinding<void (*)(XelpCLI&, int, const char**), Fn> {
+        static constexpr CommandFn get() { return &XelpCLI::cmd<Fn>; }
+    };
+#endif
+}
+
+/** Since 0.4.4. Table entry for a named, non-overloaded handler, eligible for constant initialization. */
+#define XELP_CMD(handler, name, help) \
+    { ::xelp_detail::CommandBinding<decltype(&handler), &handler>::get(), (name), (help) }
+
+/** Since 0.4.4. Declare a static constexpr CLI table from one or more entries. */
+#define XELP_CMD_TABLE(table, ...) \
+    static constexpr ::XelpCLI::Cmd table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
+#endif
+
+#ifdef XELP_ENABLE_KEY
+namespace xelp_detail {
+    typedef decltype(XELPKeyFuncMapEntry::mFunPtr) KeyFn;
+
+    template <class Handler, Handler Fn> struct KeyBinding {
+        static_assert(!same<Handler, Handler>::value,
+                      "XELP_KEY handler must be XELPRESULT fn(XELP*, XELPKEYCODE) or "
+                      "XELPRESULT/void fn(XelpCLI&, XELPKEYCODE) "
+                      "(use XelpArduino& with XelpArduino.h)");
+        static constexpr KeyFn get() { return nullptr; }
+    };
+
+    template <KeyFn Fn> struct KeyBinding<KeyFn, Fn> {
+        static constexpr KeyFn get() { return Fn; }
+    };
+
+    template <XELPRESULT (*Fn)(XelpCLI&, XELPKEYCODE)>
+    struct KeyBinding<XELPRESULT (*)(XelpCLI&, XELPKEYCODE), Fn> {
+        static constexpr KeyFn get() { return &XelpCLI::key<Fn>; }
+    };
+
+    template <void (*Fn)(XelpCLI&, XELPKEYCODE)>
+    struct KeyBinding<void (*)(XelpCLI&, XELPKEYCODE), Fn> {
+        static constexpr KeyFn get() { return &XelpCLI::key<Fn>; }
+    };
+}
+
+/** Since 0.4.4. KEY table entry for a named, non-overloaded handler, eligible for constant initialization. */
+#define XELP_KEY(handler, keycode, help) \
+    { ::xelp_detail::KeyBinding<decltype(&handler), &handler>::get(), (XELPKEYCODE)(keycode), (help) }
+
+/** Since 0.4.4. Declare a static constexpr KEY table from one or more entries. */
+#define XELP_KEY_TABLE(table, ...) \
+    static constexpr ::XelpCLI::Key table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
+#endif
 
 #endif /* XELP_CLI_H */

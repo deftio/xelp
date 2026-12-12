@@ -24,10 +24,9 @@ static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_led, "led", "led <n> on|off")
+);
 
 XelpCLI cli;
 
@@ -38,27 +37,68 @@ void start() {
 void on_byte(char c) { cli.parseKey(c); }   /* from your input loop */
 ```
 
+`XelpCLI::init(about, out)` resets the console and installs its output
+callback. On Arduino, `XelpArduino::begin(about, stream)` resets the console
+and binds its input and output stream.
+
 ## Commands
 
-A table entry holds a function pointer, a name and a help string. The type is the core's `XELPCLIFuncMapEntry`, aliased as `XelpCLI::Cmd`. The table ends with `XELP_FUNC_ENTRY_LAST`, and the wrapper stores only a pointer to it, so tables have no size limit.
+`XELP_CMD_TABLE(table, entry, ...)` declares a `static constexpr` array of
+`XelpCLI::Cmd` entries and appends `XELP_FUNC_ENTRY_LAST`. The first argument
+is an array name you choose, such as `kCmds`. Give it one or more entries
+separated by commas and end the declaration with `);`. After initializing a
+console, pass the array to `cli.commands(kCmds)`. Several consoles can share
+the array because each stores a pointer to it.
 
-These handler forms work:
+`XELP_CMD_TABLE` and `XELP_KEY_TABLE` were introduced in 0.4.4 and work with
+both wrappers. To export a table to another source file, define the array
+explicitly with `XELP_FUNC_ENTRY_LAST` and declare it `extern` in the header.
 
-| Handler | Entry |
+Introduced in 0.4.4, `XELP_CMD(handler, name, help)` creates a table entry for
+any of these named, non-overloaded functions. The macro reports the accepted
+signatures at compile time if the handler type does not match.
+With `XelpArduino.h`, the same macro also accepts `XelpArduino&` in the argv forms.
+
+| Handler | Result |
 |---|---|
-| `XELPRESULT f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (its result lands in `r0()`) |
-| `void f(XelpCLI&, int argc, const char** argv)` | `&XelpCLI::cmd<&f>` (reports `XELP_S_OK`) |
-| `XELPRESULT f(XELP* x, const char* line, int len)` | `&f` (C signature, the raw line; `XelpCLI::from(x)` gives the console) |
+| `XELPRESULT f(XelpCLI&, int argc, const char** argv)` | Returns a result in `r0()` |
+| `void f(XelpCLI&, int argc, const char** argv)` | Reports `XELP_S_OK` |
+| `XELPRESULT f(XELP* x, const char* line, int len)` | Receives the raw line and returns a result in `r0()` |
 
-`cmd<&fn>` generates one small adapter per function at compile time and stores nothing per entry, so the table stays `const` and can live in flash. The argv form splits the line with quotes and escapes handled, up to `XELP_MAX_EASY_ARGV` arguments. A longer line gives `XELP_E_ERR`, and the raw C form always gets the whole line.
+`XELP_CMD` uses the same compile-time adapter as `&XelpCLI::cmd<&f>` or
+`&XelpArduino::cmd<&f>` for argv handlers. Tables can stay `const` and live in
+flash. The argv form handles quotes and escapes and reports `XELP_E_ERR` if the
+line exceeds `XELP_MAX_EASY_ARGV` arguments. It requires `XELP_ENABLE_ARGV`.
+Raw handlers get the whole line, and `XelpCLI::from(x)` gives them the console.
 
 Argument helpers: `XelpCLI::argNum(argv, argc, n, &v)` (a signed `XELPNUM`), `argStr(argv, argc, n, &s, &len)` and `argIs(argv, argc, n, "word")`. For a raw span, `cli.split(line, len, &argc, argv, max)` builds argv.
 
-Key tables work the same way: `XelpCLI::Key`, `XelpCLI::key<&f>` with `f(XelpCLI&, XELPKEYCODE)`, and `cli.keys(table)`.
+## Single-key bindings
+
+`XELP_KEY_TABLE(table, entry, ...)` declares a `static constexpr` array of
+`XelpCLI::Key` entries and appends the terminator. Use `XELP_KEY(handler,
+keycode, help)` for each entry. The handler can return `XELPRESULT` or `void`
+and takes `(XelpCLI&, XELPKEYCODE)`, or `(XelpArduino&, XELPKEYCODE)` when
+using `XelpArduino.h`. A raw C handler has the signature `XELPRESULT
+f(XELP*, XELPKEYCODE)`. Use a character or a multi-byte constant such as
+`XELP_KEYCODE_UP` as the keycode.
+
+```cpp
+static void key_star(XelpCLI& c, XELPKEYCODE) { c.print('*'); }
+XELP_KEY_TABLE(kKeys,
+    XELP_KEY(key_star, '*',             "print a star"),
+    XELP_KEY(key_star, XELP_KEYCODE_UP, "also on Up")
+);
+```
+
+After `init()` or `begin()`, call `cli.keys(kKeys)`. The handlers run when
+the console is in [KEY mode](terminal.md#modes-cli-key-and-thr).
+
+## Unknown commands
 
 Unknown commands go to one hook per console: `cli.onUnknown(&f)` with `XELPRESULT f(XelpCLI&, const char* line, int len)`. It gets the raw line, and its result lands in `r0()`. `nullptr` clears it. With no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`.
 
-### Lambdas
+## Lambdas
 
 Plain functions are the recommended form at every language level. Lambdas work in some places, with one trap:
 
@@ -124,17 +164,16 @@ XelpArduino usb;
 static void cmd_temp(XelpArduino& c, int, const char**) {
     c.println(readTemp(), 2);         /* Arduino Print: floats, String, Printable */
 }
-static const XelpArduino::Cmd kCmds[] = {
-    { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_temp, "temp", "read sensor")
+);
 
 void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
 void loop()  { usb.poll(); }
 ```
 
 * **`begin(about, stream)`** - resets the console and binds a `Stream`. `poll()` reads the stream, and `errOutput(stream)` sends diagnostics elsewhere.
-* **Handlers** - they can take `XelpArduino&` (Arduino printing) or `XelpCLI&` (portable). Both bind with `XelpArduino::cmd<&fn>`, and one table can mix them. A C handler reaches the adapter with `XelpArduino::from(x)`.
+* **Handlers** can take `XelpArduino&` for Arduino printing or `XelpCLI&` for portable code. One table can mix both `XELP_CMD` forms and raw C handlers. A raw handler reaches the adapter with `XelpArduino::from(x)`.
 * **`write(uint8_t)`** - every `Print` call ends here, so output goes through the console (mute applies) to that console's stream.
 * **Arduino-only handlers** - a table that uses `XelpArduino&` handlers belongs on an `XelpArduino`. On a plain `XelpCLI`, those entries return `XELP_E_ERR` instead of running.
 

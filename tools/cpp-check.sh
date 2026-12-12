@@ -14,8 +14,10 @@
 #     (issue #21);
 #   - a compact profile (ARGV off, raw and key handlers only), built and run;
 #   - a build with XELP_ENABLE_NUMOUT off, and XELPNUM = int;
-#   - negative checks: floats, a number with NUMOUT off, and a type wider than
-#     XELPNUM must not compile.
+#   - XELP_CMD and XELP_KEY tables on XelpArduino are constexpr in gnu++11;
+#   - negative checks: invalid XELP_CMD and XELP_KEY signatures (XelpCLI and
+#     XelpArduino, and argv handlers with argv off), floats, a number with
+#     NUMOUT off, and a type wider than XELPNUM must not compile.
 
 set -uo pipefail
 
@@ -118,6 +120,25 @@ for cxx in "$GXX" "$CLANGXX"; do
     must_build "XelpArduino.h gnu++11 ($n, #21)" \
         "$cxx" -std=gnu++11 "${STRICT[@]}" -Itests/cpp/arduino_stub -Isrc -c "$OUT/arduino11.cpp" -o "$OUT/arduino11-$n.o"
 
+    printf '#include "XelpArduino.h"\nvoid f(XelpArduino&, int, char**) {}\nextern const XelpArduino::Cmd cmds[] = { XELP_CMD(f, "f", ""), XELP_FUNC_ENTRY_LAST };\n' > "$OUT/neg_cmd.cpp"
+    must_fail "XELP_CMD rejects mutable argv ($n)" "XELP_CMD handler must be" \
+        "$cxx" -std=c++11 "${STRICT[@]}" "${INC[@]}" -c "$OUT/neg_cmd.cpp" -o /dev/null
+    printf '#include "XelpCLI.h"\nbool f(XelpCLI&, int, const char**) { return 0; }\nextern const XelpCLI::Cmd cmds[] = { XELP_CMD(f, "f", ""), XELP_FUNC_ENTRY_LAST };\n' > "$OUT/neg_cmd_int.cpp"
+    must_fail "XELP_CMD rejects a bool result ($n)" "XELP_CMD handler must be" \
+        "$cxx" -std=c++11 "${STRICT[@]}" -Isrc -c "$OUT/neg_cmd_int.cpp" -o /dev/null
+    printf '#include "XelpCLI.h"\nclass XelpArduino;\nvoid f(XelpArduino&, int, const char**) {}\nextern const XelpCLI::Cmd cmds[] = { XELP_CMD(f, "f", ""), XELP_FUNC_ENTRY_LAST };\n' > "$OUT/neg_cmd_ard.cpp"
+    must_fail "XELP_CMD rejects XelpArduino& without XelpArduino.h ($n)" "XELP_CMD handler must be" \
+        "$cxx" -std=c++11 "${STRICT[@]}" -Isrc -c "$OUT/neg_cmd_ard.cpp" -o /dev/null
+    printf '#include "XelpCLI.h"\nvoid f(XelpCLI&, char) {}\nextern const XelpCLI::Key keys[] = { XELP_KEY(f, 0x6b, ""), XELP_FUNC_ENTRY_LAST };\n' > "$OUT/neg_key.cpp"
+    must_fail "XELP_KEY rejects a char keycode ($n)" "XELP_KEY handler must be" \
+        "$cxx" -std=c++11 "${STRICT[@]}" -Isrc -c "$OUT/neg_key.cpp" -o /dev/null
+    printf '#include "XelpArduino.h"\nbool f(XelpArduino&, XELPKEYCODE) { return 0; }\nextern const XelpArduino::Key keys[] = { XELP_KEY(f, 0x6b, ""), XELP_FUNC_ENTRY_LAST };\n' > "$OUT/neg_key_ard.cpp"
+    must_fail "XELP_KEY rejects a bool result on XelpArduino ($n)" "XELP_KEY handler must be" \
+        "$cxx" -std=c++11 "${STRICT[@]}" "${INC[@]}" -c "$OUT/neg_key_ard.cpp" -o /dev/null
+    printf '#include <Arduino.h>\n#include "XelpArduino.h"\nvoid c(XelpArduino&, int, const char**) {}\nvoid k(XelpArduino&, XELPKEYCODE) {}\nXELP_CMD_TABLE(cmds, XELP_CMD(c, "c", ""));\nXELP_KEY_TABLE(keys, XELP_KEY(k, 0x6b, ""));\nstatic_assert(cmds[1].mFunPtr == nullptr, "CLI terminator");\nstatic_assert(keys[1].mFunPtr == nullptr, "KEY terminator");\nconst void* xelp_cmds_probe() { return cmds; }\nconst void* xelp_keys_probe() { return keys; }\n' > "$OUT/arduino_constexpr.cpp"
+    must_build "XelpArduino table macros are constexpr in gnu++11 ($n)" \
+        "$cxx" -std=gnu++11 "${STRICT[@]}" -Itests/cpp/arduino_stub -Isrc -c "$OUT/arduino_constexpr.cpp" -o /dev/null
+
     # negative: floating point and over-wide types are rejected by name
     printf '#include "XelpCLI.h"\nvoid f(XelpCLI& c) { c.print(1.5); }\n' > "$OUT/neg_float_print.cpp"
     must_fail "print(double) rejected ($n)" "deleted" "$cxx" -std=c++11 "${STRICT[@]}" -Isrc -c "$OUT/neg_float_print.cpp" -o /dev/null
@@ -150,13 +171,18 @@ static char g[64]; static int gn;
 static void out(XELP*, char c) { if (gn < 63) g[gn++] = c; }
 static XELPRESULT raw(XELP* x, const char* l, int n) { XelpCLI::from(x).print(l, n); return XELP_S_OK; }
 static XELPRESULT k(XelpCLI& c, XELPKEYCODE) { c.r1() = 5; return XELP_S_OK; }
-static const XelpCLI::Cmd cmds[] = { { &raw, "raw", "" }, XELP_FUNC_ENTRY_LAST };
-static const XelpCLI::Key keys[] = { { &XelpCLI::key<&k>, (XELPKEYCODE)0x6b, "" }, XELP_FUNC_ENTRY_LAST };
+XELP_CMD_TABLE(cmds, XELP_CMD(raw, "raw", ""));
+XELP_KEY_TABLE(keys, XELP_KEY(k, 0x6b, ""));
 int main() {
     XelpCLI c; c.init("c", &out); c.commands(cmds); c.keys(keys);
     c.run("raw 1 2"); c.parseKey(XELPKEY_KEY); c.parseKey((char)0x6b);
     return (c.r0() == XELP_S_OK && c.r1() == 5 && gn > 0) ? 0 : 1;
 }'
+
+d="$OUT/prof-compact-no-argv"
+printf '#include "XelpCLI.h"\nvoid f(XelpCLI&, int, const char**) {}\nextern const XelpCLI::Cmd cmds[] = { XELP_CMD(f, "f", ""), XELP_FUNC_ENTRY_LAST };\n' > "$d/neg_cmd.cpp"
+must_fail "argv off: XELP_CMD rejects an argv handler" "when argv is disabled" \
+    "$GXX" -std=c++11 "${STRICT[@]}" -DXELP_CONFIG_OVERRIDE -I"$d" -Isrc -c "$d/neg_cmd.cpp" -o /dev/null
 
 NONUM_OVR='#undef XELP_ENABLE_NUMOUT'
 profile numout-off "$NONUM_OVR" '#include "XelpCLI.h"

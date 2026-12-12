@@ -158,8 +158,9 @@ strings.</p>
 
 <h2 id="buffer-and-register-sizes">Buffer and Register Sizes</h2>
 
-<p>These set the per-instance RAM cost. All of them can also be set on the
-compiler command line, e.g. <code>-DXELP_CMDBUFSZ=128</code>.</p>
+<p>These set the per-instance RAM cost. Pass a compiler flag such as
+<code>-DXELP_CMDBUFSZ=128</code> to the xelp C source and all application sources that
+include xelp headers so they agree on the <code>XELP</code> layout.</p>
 <table>
 <thead><tr><th>Define</th><th>Default</th><th>Purpose</th></tr></thead>
 <tbody>

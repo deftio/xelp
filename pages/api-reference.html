@@ -31,7 +31,7 @@
 <h1 id="api-reference">API Reference</h1>
 
 <p>All public types, functions, and macros defined in <code>xelp.h</code>, plus the C++
-wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.3.
+wrapper in <code>XelpCLI.h</code> and the Arduino layer in <code>XelpArduino.h</code>. Version 0.4.4.
 For changes from 0.3.x, see <a href="https://github.com/deftio/xelp/blob/master/docs/migration-0.4.md">migration-0.4.md</a>.</p>
 
 <h2 id="types">Types</h2>
@@ -454,7 +454,7 @@ out of range.</p>
 <thead><tr><th>Situation</th><th>Recommended</th></tr></thead>
 <tbody>
 <tr><td>C handler, multiple args</td><td><code>XELP_PARSE_ARGV</code> + <code>XelpArgvNum</code>/<code>XelpArgvStr</code></td></tr>
-<tr><td>C++ handler</td><td><code>XelpCLI::cmd&lt;&amp;fn&gt;</code> + <code>XelpCLI::argNum</code>/<code>argStr</code>/<code>argIs</code></td></tr>
+<tr><td>C++ handler</td><td><code>XELP_CMD(fn, name, help)</code> with <code>XelpCLI::argNum</code>/<code>argStr</code>/<code>argIs</code></td></tr>
 <tr><td>Minimal code size, left-to-right</td><td><code>XelpArgs</code> iterator</td></tr>
 <tr><td>Quick single-arg access</td><td><code>XelpArgNum</code>/<code>XelpArgStr</code></td></tr>
 </tbody>
@@ -634,13 +634,13 @@ natural value (e.g. <code>'a'</code> == 0x61). Multi-byte keys are &gt;= 0x100.<
 
 <h2 id="constants">Constants</h2>
 
-<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.3 is
-<code>0x00000403</code>. Settings in this table are described in
+<p><code>XELP_VERSION</code> packs the version as <code>0x00MMmmpp</code>, so 0.4.4 is
+<code>0x00000404</code>. Settings in this table are described in
 <a href="configuration.html">configuration.md</a>.</p>
 <table>
 <thead><tr><th>Constant</th><th>Value</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>XELP_VERSION</code></td><td>0x00000403</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
+<tr><td><code>XELP_VERSION</code></td><td>0x00000404</td><td>Library version (32-bit hex: <code>0x00MMmmpp</code>)</td></tr>
 <tr><td><code>XELP_VER_MAJOR(v)</code></td><td></td><td>Extract major version byte</td></tr>
 <tr><td><code>XELP_VER_MINOR(v)</code></td><td></td><td>Extract minor version byte</td></tr>
 <tr><td><code>XELP_VER_PATCH(v)</code></td><td></td><td>Extract patch version byte</td></tr>
@@ -756,7 +756,7 @@ member. See also the <a href="https://github.com/deftio/xelp/blob/master/docs/cp
 <thead><tr><th>Member</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>XelpCLI()</code></td><td>Constructs an initialized console with no about text and no output</td></tr>
-<tr><td><code>void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)</code></td><td>Initialize or fully reset: core state, app pointer, output and error functions, hooks and tables</td></tr>
+<tr><td><code>void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)</code></td><td>Initialize or fully reset the console and set its output callbacks. On Arduino, <code>begin()</code> resets the console and binds a stream.</td></tr>
 <tr><td>copy constructor, <code>operator=</code></td><td>Copy with <code>XelpCopy</code>; output, hooks, tables and app pointer are copied as pointer values</td></tr>
 <tr><td><code>static XelpCLI&amp; from(XELP* x)</code></td><td>The console behind the <code>XELP*</code> a callback receives (a cast; <code>x</code> must belong to a live <code>XelpCLI</code>)</td></tr>
 <tr><td><code>XELP* raw()</code></td><td>The underlying C instance</td></tr>
@@ -771,16 +771,24 @@ member. See also the <a href="https://github.com/deftio/xelp/blob/master/docs/cp
 <tbody>
 <tr><td><code>void commands(const Cmd* table)</code></td><td>Set the CLI table (pointer stored, no copy, no limit)</td></tr>
 <tr><td><code>void keys(const Key* table)</code></td><td>Set the KEY table</td></tr>
+<tr><td><code>XELP_CMD_TABLE(table, entry, ...)</code></td><td>Since 0.4.4. Declare a named <code>static constexpr Cmd</code> array and append its terminator. Requires <code>XELP_ENABLE_CLI</code>.</td></tr>
+<tr><td><code>XELP_CMD(handler, name, help)</code></td><td>Since 0.4.4. Constant-initializable CLI table entry for a named, non-overloaded handler. Accepts the argv forms below and raw <code>XELPRESULT fn(XELP*, const char*, int)</code> handlers.</td></tr>
 <tr><td><code>template &lt;fn&gt; static XELPRESULT cmd(XELP*, const char*, int)</code></td><td>Table entry for <code>XELPRESULT fn(XelpCLI&amp;, int argc, const char** argv)</code> or <code>void fn(...)</code> (reports <code>XELP_S_OK</code>). Needs <code>XELP_ENABLE_ARGV</code>.</td></tr>
+<tr><td><code>XELP_KEY_TABLE(table, entry, ...)</code></td><td>Since 0.4.4. Declare a named <code>static constexpr Key</code> array and append its terminator. Requires <code>XELP_ENABLE_KEY</code>.</td></tr>
+<tr><td><code>XELP_KEY(handler, keycode, help)</code></td><td>Since 0.4.4. Constant-initializable KEY table entry for a named, non-overloaded handler. Accepts <code>XELPRESULT</code> or <code>void fn(XelpCLI&amp;, XELPKEYCODE)</code> and raw <code>XELPRESULT fn(XELP*, XELPKEYCODE)</code> handlers.</td></tr>
 <tr><td><code>template &lt;fn&gt; static XELPRESULT key(XELP*, XELPKEYCODE)</code></td><td>Table entry for <code>fn(XelpCLI&amp;, XELPKEYCODE)</code></td></tr>
 <tr><td><code>void onUnknown(UnknownFn fn)</code></td><td>Hook for unmatched commands; gets the raw line (not null-terminated); <code>nullptr</code> clears</td></tr>
 <tr><td><code>void setDefaultCommandHandler(fn)</code></td><td>C-signature default handler. The last registration wins against <code>onUnknown</code>.</td></tr>
 <tr><td><code>void setDefaultKeyHandler(fn)</code></td><td>C-signature default KEY handler</td></tr>
 </tbody>
 </table>
-<p><code>cmd&lt;&amp;fn&gt;</code> splits the line with <code>XelpBuf2Argv</code> into at most
-<code>XELP_MAX_EASY_ARGV</code> arguments; a longer line gives <code>XELP_E_ERR</code>. C entries
-and <code>cmd&lt;&amp;fn&gt;</code> entries mix in one table.</p>
+<p>For argv handlers, <code>XELP_CMD</code> uses <code>cmd&lt;&amp;fn&gt;</code> to split the line with
+<code>XelpBuf2Argv</code>. Exceeding <code>XELP_MAX_EASY_ARGV</code> arguments gives <code>XELP_E_ERR</code>.
+Raw C and argv handlers can share a table.</p>
+<p>In both table macros, <code>table</code> is the array name you choose. Supply at least
+one entry and put commas between entries. The macro appends
+<code>XELP_FUNC_ENTRY_LAST</code>. After initialization, pass the array to
+<code>cli.commands(table)</code> or <code>cli.keys(table)</code> on either wrapper.</p>
 <pre><code>static XELPRESULT cmd_led(XelpCLI&amp; c, int argc, const char** argv) {
     XELPNUM n;
     if (argc != 3 || XelpCLI::argNum(argv, argc, 1, &amp;n) != XELP_S_OK) {
@@ -790,10 +798,9 @@ and <code>cmd&lt;&amp;fn&gt;</code> entries mix in one table.</p>
     led_set((int)n, XelpCLI::argIs(argv, argc, 2, &quot;on&quot;));
     return XELP_S_OK;                       /* lands in c.r0() */
 }
-static const XelpCLI::Cmd kCmds[] = {
-    { &amp;XelpCLI::cmd&lt;&amp;cmd_led&gt;, &quot;led&quot;, &quot;led &lt;n&gt; on|off&quot; },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_led, &quot;led&quot;, &quot;led &lt;n&gt; on|off&quot;)
+);
 </code></pre>
 
 <h3 id="callbacks">Callbacks</h3>
@@ -878,7 +885,7 @@ consoles.</p>
 <table>
 <thead><tr><th>Member</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>void begin(const char* about, Stream&amp; s)</code></td><td>Initialize or fully reset, and bind a stream for input and output. Attach <code>setAppPtr()</code> after it.</td></tr>
+<tr><td><code>void begin(const char* about, Stream&amp; s)</code></td><td>Reset the console like <code>XelpCLI::init()</code> and bind a stream for input and output. Attach <code>setAppPtr()</code> after it.</td></tr>
 <tr><td><code>void poll()</code></td><td>Read everything the stream has and feed it to the console</td></tr>
 <tr><td><code>void errOutput(Stream&amp; s)</code></td><td>Send <code>err()</code> / <code>XelpErr</code> text to a separate stream</td></tr>
 <tr><td><code>crlf(bool)</code>, <code>crlfEnabled()</code></td><td>Set or read normal-output CRLF conversion. <code>begin()</code> resets it to off.</td></tr>
@@ -887,11 +894,12 @@ consoles.</p>
 <tr><td><code>commands</code>, <code>keys</code>, <code>onUnknown</code>, <code>setAppPtr</code>, <code>appPtr</code>, <code>parseKey</code>, <code>run</code>, <code>discardInput</code>, <code>help</code>, <code>echo</code>, <code>outputEnable</code>, <code>err</code>, <code>printNum</code>, <code>printUNum</code>, <code>argNum</code>, <code>argStr</code>, <code>argIs</code>, <code>r0()</code>..<code>r3()</code></td><td>Forward to the portable console</td></tr>
 </tbody>
 </table>
-<p><code>XelpArduino::cmd&lt;&amp;fn&gt;</code> accepts handlers taking <code>XelpArduino&amp;</code> (Arduino
-printing: floats, <code>String</code>, <code>Printable</code>) or <code>XelpCLI&amp;</code> (portable), and one
-table can mix them. A table that uses <code>XelpArduino&amp;</code> handlers belongs on an
-<code>XelpArduino</code>; on a plain <code>XelpCLI</code> those entries return <code>XELP_E_ERR</code>.
-<code>onUnknown</code> accepts either handler form.</p>
+<p><code>XELP_CMD</code> accepts <code>XELPRESULT</code> or <code>void</code> argv handlers with parameters
+<code>(XelpArduino&amp;, int argc, const char** argv)</code> or the portable <code>XelpCLI&amp;</code>
+form. <code>XELP_KEY</code> accepts key handlers taking <code>XelpArduino&amp;</code> or <code>XelpCLI&amp;</code>
+and an <code>XELPKEYCODE</code>. A table that uses <code>XelpArduino&amp;</code> handlers belongs on an <code>XelpArduino</code>.
+On a plain <code>XelpCLI</code>, those entries return <code>XELP_E_ERR</code>. <code>onUnknown</code> accepts
+raw-line handlers taking either wrapper reference.</p>
 <pre><code>#include &lt;XelpArduino.h&gt;
 
 XelpArduino usb;
@@ -899,10 +907,9 @@ XelpArduino usb;
 static void cmd_temp(XelpArduino&amp; c, int, const char**) {
     c.println(readTemp(), 2);
 }
-static const XelpArduino::Cmd kCmds[] = {
-    { &amp;XelpArduino::cmd&lt;&amp;cmd_temp&gt;, &quot;temp&quot;, &quot;read sensor&quot; },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_temp, &quot;temp&quot;, &quot;read sensor&quot;)
+);
 
 void setup() { Serial.begin(115200); usb.begin(&quot;My Device&quot;, Serial); usb.commands(kCmds); }
 void loop()  { usb.poll(); }

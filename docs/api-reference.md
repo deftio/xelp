@@ -1,7 +1,7 @@
 # API Reference
 
 All public types, functions, and macros defined in `xelp.h`, plus the C++
-wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.3.
+wrapper in `XelpCLI.h` and the Arduino layer in `XelpArduino.h`. Version 0.4.4.
 For changes from 0.3.x, see [migration-0.4.md](migration-0.4.md).
 
 ## Types
@@ -480,7 +480,7 @@ Each API trades code size against convenience.
 | Situation | Recommended |
 |-----------|-------------|
 | C handler, multiple args | `XELP_PARSE_ARGV` + `XelpArgvNum`/`XelpArgvStr` |
-| C++ handler | `XelpCLI::cmd<&fn>` + `XelpCLI::argNum`/`argStr`/`argIs` |
+| C++ handler | `XELP_CMD(fn, name, help)` with `XelpCLI::argNum`/`argStr`/`argIs` |
 | Minimal code size, left-to-right | `XelpArgs` iterator |
 | Quick single-arg access | `XelpArgNum`/`XelpArgStr` |
 
@@ -661,13 +661,13 @@ natural value (e.g. `'a'` == 0x61). Multi-byte keys are >= 0x100.
 
 ## Constants
 
-`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.3 is
-`0x00000403`. Settings in this table are described in
+`XELP_VERSION` packs the version as `0x00MMmmpp`, so 0.4.4 is
+`0x00000404`. Settings in this table are described in
 [configuration.md](configuration.md).
 
 | Constant | Value | Description |
 |----------|-------|-------------|
-| `XELP_VERSION` | 0x00000403 | Library version (32-bit hex: `0x00MMmmpp`) |
+| `XELP_VERSION` | 0x00000404 | Library version (32-bit hex: `0x00MMmmpp`) |
 | `XELP_VER_MAJOR(v)` | | Extract major version byte |
 | `XELP_VER_MINOR(v)` | | Extract minor version byte |
 | `XELP_VER_PATCH(v)` | | Extract patch version byte |
@@ -774,7 +774,7 @@ member. See also the [C++ guide](cpp-guide.md).
 | Member | Description |
 |--------|-------------|
 | `XelpCLI()` | Constructs an initialized console with no about text and no output |
-| `void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)` | Initialize or fully reset: core state, app pointer, output and error functions, hooks and tables |
+| `void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)` | Initialize or fully reset the console and set its output callbacks. On Arduino, `begin()` resets the console and binds a stream. |
 | copy constructor, `operator=` | Copy with `XelpCopy`; output, hooks, tables and app pointer are copied as pointer values |
 | `static XelpCLI& from(XELP* x)` | The console behind the `XELP*` a callback receives (a cast; `x` must belong to a live `XelpCLI`) |
 | `XELP* raw()` | The underlying C instance |
@@ -786,15 +786,24 @@ member. See also the [C++ guide](cpp-guide.md).
 |--------|-------------|
 | `void commands(const Cmd* table)` | Set the CLI table (pointer stored, no copy, no limit) |
 | `void keys(const Key* table)` | Set the KEY table |
+| `XELP_CMD_TABLE(table, entry, ...)` | Since 0.4.4. Declare a named `static constexpr Cmd` array and append its terminator. Requires `XELP_ENABLE_CLI`. |
+| `XELP_CMD(handler, name, help)` | Since 0.4.4. Constant-initializable CLI table entry for a named, non-overloaded handler. Accepts the argv forms below and raw `XELPRESULT fn(XELP*, const char*, int)` handlers. |
 | `template <fn> static XELPRESULT cmd(XELP*, const char*, int)` | Table entry for `XELPRESULT fn(XelpCLI&, int argc, const char** argv)` or `void fn(...)` (reports `XELP_S_OK`). Needs `XELP_ENABLE_ARGV`. |
+| `XELP_KEY_TABLE(table, entry, ...)` | Since 0.4.4. Declare a named `static constexpr Key` array and append its terminator. Requires `XELP_ENABLE_KEY`. |
+| `XELP_KEY(handler, keycode, help)` | Since 0.4.4. Constant-initializable KEY table entry for a named, non-overloaded handler. Accepts `XELPRESULT` or `void fn(XelpCLI&, XELPKEYCODE)` and raw `XELPRESULT fn(XELP*, XELPKEYCODE)` handlers. |
 | `template <fn> static XELPRESULT key(XELP*, XELPKEYCODE)` | Table entry for `fn(XelpCLI&, XELPKEYCODE)` |
 | `void onUnknown(UnknownFn fn)` | Hook for unmatched commands; gets the raw line (not null-terminated); `nullptr` clears |
 | `void setDefaultCommandHandler(fn)` | C-signature default handler. The last registration wins against `onUnknown`. |
 | `void setDefaultKeyHandler(fn)` | C-signature default KEY handler |
 
-`cmd<&fn>` splits the line with `XelpBuf2Argv` into at most
-`XELP_MAX_EASY_ARGV` arguments; a longer line gives `XELP_E_ERR`. C entries
-and `cmd<&fn>` entries mix in one table.
+For argv handlers, `XELP_CMD` uses `cmd<&fn>` to split the line with
+`XelpBuf2Argv`. Exceeding `XELP_MAX_EASY_ARGV` arguments gives `XELP_E_ERR`.
+Raw C and argv handlers can share a table.
+
+In both table macros, `table` is the array name you choose. Supply at least
+one entry and put commas between entries. The macro appends
+`XELP_FUNC_ENTRY_LAST`. After initialization, pass the array to
+`cli.commands(table)` or `cli.keys(table)` on either wrapper.
 
 ```cpp
 static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
@@ -806,10 +815,9 @@ static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
     led_set((int)n, XelpCLI::argIs(argv, argc, 2, "on"));
     return XELP_S_OK;                       /* lands in c.r0() */
 }
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_led, "led", "led <n> on|off")
+);
 ```
 
 ### Callbacks
@@ -882,18 +890,19 @@ consoles.
 
 | Member | Description |
 |--------|-------------|
-| `void begin(const char* about, Stream& s)` | Initialize or fully reset, and bind a stream for input and output. Attach `setAppPtr()` after it. |
+| `void begin(const char* about, Stream& s)` | Reset the console like `XelpCLI::init()` and bind a stream for input and output. Attach `setAppPtr()` after it. |
 | `void poll()` | Read everything the stream has and feed it to the console |
 | `void errOutput(Stream& s)` | Send `err()` / `XelpErr` text to a separate stream |
 | `size_t write(uint8_t)` | Every `Print` overload ends here, through the console's output path (mute applies) |
 | `static XelpArduino* from(XELP* x)` | The adapter behind `x`, or `nullptr` for a plain `XelpCLI` |
 | `commands`, `keys`, `onUnknown`, `setAppPtr`, `appPtr`, `parseKey`, `run`, `discardInput`, `help`, `echo`, `outputEnable`, `err`, `printNum`, `printUNum`, `argNum`, `argStr`, `argIs`, `r0()`..`r3()` | Forward to the portable console |
 
-`XelpArduino::cmd<&fn>` accepts handlers taking `XelpArduino&` (Arduino
-printing: floats, `String`, `Printable`) or `XelpCLI&` (portable), and one
-table can mix them. A table that uses `XelpArduino&` handlers belongs on an
-`XelpArduino`; on a plain `XelpCLI` those entries return `XELP_E_ERR`.
-`onUnknown` accepts either handler form.
+`XELP_CMD` accepts `XELPRESULT` or `void` argv handlers with parameters
+`(XelpArduino&, int argc, const char** argv)` or the portable `XelpCLI&`
+form. `XELP_KEY` accepts key handlers taking `XelpArduino&` or `XelpCLI&`
+and an `XELPKEYCODE`. A table that uses `XelpArduino&` handlers belongs on an `XelpArduino`.
+On a plain `XelpCLI`, those entries return `XELP_E_ERR`. `onUnknown` accepts
+raw-line handlers taking either wrapper reference.
 
 ```cpp
 #include <XelpArduino.h>
@@ -903,10 +912,9 @@ XelpArduino usb;
 static void cmd_temp(XelpArduino& c, int, const char**) {
     c.println(readTemp(), 2);
 }
-static const XelpArduino::Cmd kCmds[] = {
-    { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_temp, "temp", "read sensor")
+);
 
 void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
 void loop()  { usb.poll(); }

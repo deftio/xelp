@@ -107,7 +107,8 @@ change marked <code>PORT:</code>.</p>
 </tbody>
 </table>
 
-<p>A command is a plain function bound with <code>XelpCLI::cmd&lt;&amp;fn&gt;</code>:</p>
+<p>In 0.4.4 and later, use <code>XELP_CMD_TABLE</code> to declare a command table and
+<code>XELP_CMD</code> to bind a handler to each command name.</p>
 
 <pre><code>XELPRESULT cmd_num(XelpCLI&amp; c, int argc, const char** argv)
 {
@@ -123,10 +124,9 @@ change marked <code>PORT:</code>.</p>
     return XELP_S_OK;
 }
 
-const XelpCLI::Cmd kCommands[] = {
-    { &amp;XelpCLI::cmd&lt;&amp;cmd_num&gt;, "num", "num &lt;n&gt; -- decimal and hex" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCommands,
+    XELP_CMD(cmd_num, "num", "num &lt;n&gt; -- decimal and hex")
+);
 </code></pre>
 
 <p>The platform file binds the console to its port:</p>

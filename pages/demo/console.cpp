@@ -73,17 +73,15 @@ static void mode_changed(XELP*, int mode)
     board_mode(mode);
 }
 
-static const XelpCLI::Cmd commands[] = {
-    { &XelpCLI::cmd<&rgb>, "rgb", "<r> <g> <b>  Set color (0-255, decimal or 0x hex)" },
-    { &XelpCLI::cmd<&blink>, "blink", "<ms>  Blink every 250-5000 ms, or 0 for steady" },
-    { &XelpCLI::cmd<&adc>, "adc", "Read the analog input slider" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(commands,
+    XELP_CMD(rgb, "rgb", "<r> <g> <b>  Set color (0-255, decimal or 0x hex)"),
+    XELP_CMD(blink, "blink", "<ms>  Blink every 250-5000 ms, or 0 for steady"),
+    XELP_CMD(adc, "adc", "Read the analog input slider")
+);
 
-static const XelpCLI::Key keys[] = {
-    { &toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_KEY_TABLE(keys,
+    XELP_KEY(toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)")
+);
 
 void demo_reset(void)
 {
