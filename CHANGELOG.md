@@ -27,6 +27,11 @@ Existing C and C++ users can upgrade without editing their tables.
 
 ### Fixed
 
+- The macOS CI job passes ShellCheck 0.12 by avoiding `grep -q` in pipelines
+  that use `pipefail`.
+- CodeQL traces a single full-profile build of the C core and C++ wrappers.
+  This avoids a duplicate numeric-parser definition in the scan database
+  that caused [CodeQL alert #2](https://github.com/deftio/xelp/security/code-scanning/2).
 - **`CMakeLists.txt` reported version 0.4.0** for 0.4.1 through 0.4.3. It now
   carries the release version, and `tools/release.sh` syncs it and
   `tools/release_verify.sh` checks it with the other manifests.

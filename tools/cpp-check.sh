@@ -28,10 +28,11 @@ rm -f "$OUT"/*-test-log.yaml        # each run below writes its own; none left f
 cd "$REPO" || exit 1
 
 find_gxx() {
-    local c
+    local c version
     for c in ${CPPCHECK_GXX:-} g++-15 g++-14 g++-13 g++-12 g++; do
         command -v "$c" >/dev/null 2>&1 || continue
-        "$c" --version 2>/dev/null | head -1 | grep -qi clang && continue
+        version=$("$c" --version 2>/dev/null) || continue
+        grep -qi clang <<< "${version%%$'\n'*}" && continue
         echo "$c"; return 0
     done
     return 1

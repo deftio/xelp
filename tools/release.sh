@@ -171,7 +171,7 @@ poll_sleep() {
 # -----------------------------------------------------------------------
 
 is_semver() {
-    echo "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
+    grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$1"
 }
 
 # ver_cmp A B -> prints -1, 0 or 1
@@ -284,7 +284,7 @@ check_claude_files() {
 # "Generated with" line.  Release commits carry the maintainer alone.
 has_ai_attribution() {
     git log -1 --format=%B "$1" 2>/dev/null \
-        | grep -qiE '^[[:space:]]*co-authored-by:|^[^[:alnum:]]*generated with'
+        | grep -iE '^[[:space:]]*co-authored-by:|^[^[:alnum:]]*generated with' >/dev/null
 }
 
 # -----------------------------------------------------------------------
@@ -378,7 +378,7 @@ registry_state() {
         echo unknown
         return 0
     fi
-    if printf '%s\n' "$vs" | grep -qxF "$2"; then
+    if grep -qxF -- "$2" <<< "$vs"; then
         echo published
     else
         echo absent

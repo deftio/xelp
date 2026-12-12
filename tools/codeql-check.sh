@@ -2,7 +2,7 @@
 # codeql-check.sh -- run CodeQL locally with the same config and queries as
 # CI, and fail on any result.  Run via `make codeql`.
 #
-#   c-cpp    database traced from a clean build of the C and C++ test suites
+#   c-cpp    database traced from a clean default build of the C and C++ sources
 #   actions  the workflow files under .github/
 #   python   the scripts under tools/ (no build)
 #
@@ -16,7 +16,7 @@ OUT="$REPO/build/codeql"
 CONFIG="$REPO/.github/codeql/codeql-config.yml"
 WANT="$(tr -d '[:space:]' < "$REPO/tools/codeql-version.txt")"
 # The C/C++ database is traced from these make targets.
-CPP_BUILD="${CODEQL_CPP_BUILD:-tests tests-cpp}"
+CPP_BUILD="${CODEQL_CPP_BUILD:-codeql-build}"
 
 command -v codeql >/dev/null 2>&1 || {
     echo "codeql: CodeQL CLI not found." >&2

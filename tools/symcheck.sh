@@ -33,10 +33,11 @@ for a in "$@"; do
 done
 
 find_gcc() {
-    local c
+    local c version
     for c in ${SYMCHECK_GCC:-} gcc-15 gcc-14 gcc-13 gcc-12 gcc; do
         command -v "$c" >/dev/null 2>&1 || continue
-        if "$c" --version 2>/dev/null | head -1 | grep -qi clang; then continue; fi
+        version=$("$c" --version 2>/dev/null) || continue
+        if grep -qi clang <<< "${version%%$'\n'*}"; then continue; fi
         echo "$c"; return 0
     done
     return 1
