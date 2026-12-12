@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
-## [0.4.4] - unreleased
+## [0.4.4] - 2026-12-12
 
 This patch adds optional shorthand for C++ and Arduino command and key tables.
 Existing C and C++ users can upgrade without editing their tables.
