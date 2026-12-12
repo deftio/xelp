@@ -201,8 +201,9 @@ void main(void) {
 lines marked <code>PORT:</code>, and add commands to
 <code>commands.cpp</code>.</p>
 
-<p>xelp 0.4.4 introduced <code>XELP_CMD_TABLE</code> and <code>XELP_KEY_TABLE</code> to declare named
-tables. Use <code>XELP_CMD</code> for command entries and <code>XELP_KEY</code> for single-key bindings.</p>
+<p><code>XELP_CMD</code> binds a named handler in a command table, and <code>XELP_KEY</code> does the
+same in a key table (both since 0.4.4). On 0.4.3 and earlier, write the entry
+as <code>{ &amp;XelpCLI::cmd&lt;&amp;cmd_led&gt;, "led", "led &lt;n&gt; on|off" }</code>, which still works.</p>
 
 <pre><code>#include "XelpCLI.h"
 
@@ -218,9 +219,10 @@ static XELPRESULT cmd_led(XelpCLI&amp; c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-XELP_CMD_TABLE(kCmds,
-    XELP_CMD(cmd_led, "led", "led &lt;n&gt; on|off")
-);
+static constexpr XelpCLI::Cmd kCmds[] = {
+    XELP_CMD(cmd_led, "led", "led &lt;n&gt; on|off"),
+    XELP_FUNC_ENTRY_LAST
+};
 
 XelpCLI cli;
 

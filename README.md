@@ -134,8 +134,9 @@ library. Start from the example for your platform in
 [examples/cpp/](examples/cpp/), change the lines marked `PORT:`, and add
 commands to `commands.cpp`.
 
-xelp 0.4.4 introduced `XELP_CMD_TABLE` and `XELP_KEY_TABLE` to declare named
-tables. Use `XELP_CMD` for command entries and `XELP_KEY` for single-key bindings.
+`XELP_CMD` binds a named handler in a command table, and `XELP_KEY` does the
+same in a key table (both since 0.4.4). On 0.4.3 and earlier, write the entry
+as `{ &XelpCLI::cmd<&cmd_led>, "led", "led <n> on|off" }`, which still works.
 
 ```cpp
 #include "XelpCLI.h"
@@ -152,9 +153,10 @@ static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-XELP_CMD_TABLE(kCmds,
-    XELP_CMD(cmd_led, "led", "led <n> on|off")
-);
+static constexpr XelpCLI::Cmd kCmds[] = {
+    XELP_CMD(cmd_led, "led", "led <n> on|off"),
+    XELP_FUNC_ENTRY_LAST
+};
 
 XelpCLI cli;
 
