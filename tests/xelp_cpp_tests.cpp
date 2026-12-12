@@ -107,19 +107,21 @@ XELPRESULT h_led(XelpCLI& c, int argc, const char** argv)
 XELPRESULT h_argc(XelpCLI& c, int argc, const char**) { c.r2() = argc; return XELP_S_OK; }
 void k_star(XelpCLI& c, XELPKEYCODE) { c.print('*'); }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &c_raw,                    "raw",   "echo the raw line"  },
-    { &c_fail,                   "fail",  "always fails"       },
-    { &XelpCLI::cmd<&h_add>,     "add",   "add <a> <b>"        },
-    { &XelpCLI::cmd<&h_hello>,   "hello", "void handler"       },
-    { &XelpCLI::cmd<&h_led>,     "led",   "led <n> on|off"     },
-    { &XelpCLI::cmd<&h_argc>,    "argc",  "count args"         },
-    XELP_FUNC_ENTRY_LAST
-};
-static const XelpCLI::Key kKeys[] = {
-    { &XelpCLI::key<&k_star>, '*', "print a star" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(c_raw,   "raw",   "echo the raw line"),
+    { &c_fail,       "fail",  "always fails" },
+    XELP_CMD(h_add,   "add",   "add <a> <b>"),
+    XELP_CMD(h_hello, "hello", "void handler"),
+    XELP_CMD(h_led,   "led",   "led <n> on|off"),
+    XELP_CMD(h_argc,  "argc",  "count args")
+);
+XELPRESULT k_raw(XELP* x, XELPKEYCODE k) { XelpCLI::from(x).r1() = (XELPREG)(k == XELP_KEYCODE_UP ? 7 : 0); return XELP_W_WARN; }
+XELPRESULT k_bang(XelpCLI& c, XELPKEYCODE) { c.r2() = 9; return XELP_S_OK; }
+XELP_KEY_TABLE(kKeys,
+    XELP_KEY(k_star, '*',             "print a star"),
+    XELP_KEY(k_bang, '!',             "XELPRESULT handler"),
+    XELP_KEY(k_raw,  XELP_KEYCODE_UP, "C key handler")
+);
 
 static int gHookHits;
 XELPRESULT h_unknown(XelpCLI& c, const char* line, int len)
@@ -227,6 +229,11 @@ int t_two_consoles_one_table()
     a.parseKey(XELPKEY_KEY);
     a.parseKey('*');
     CHECK(pa.has("*") && pb.empty(), "key<&fn> runs on the pressing console");
+    a.r1() = 0; a.r2() = 0;
+    a.parseKey('!');
+    CHECK(a.r2() == 9 && a.r0() == XELP_S_OK, "XELP_KEY binds an XELPRESULT handler");
+    a.parseKey(0x1B); a.parseKey('['); a.parseKey('A');
+    CHECK(a.r1() == 7 && a.r0() == XELP_W_WARN, "XELP_KEY binds a C key handler and a multi-byte keycode");
     return JB_PASS;
 }
 
@@ -472,13 +479,12 @@ XELPRESULT a_rawc(XELP* x, const char*, int)
 static int gAUnknown;
 XELPRESULT a_unknown(XelpArduino& c, const char* line, int len) { gAUnknown++; c.write(line, (size_t)len); return XELP_W_WARN; }
 
-const XelpArduino::Cmd kArduinoCmds[] = {
-    { &XelpArduino::cmd<&a_temp>, "temp", "float via Print" },
-    { &XelpArduino::cmd<&a_who>,  "who",  "who am i"        },
-    { &XelpArduino::cmd<&h_add>,  "add",  "portable handler" },
-    { &a_rawc,                    "rawc", "C handler"       },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kArduinoCmds,
+    XELP_CMD(a_temp, "temp", "float via Print"),
+    XELP_CMD(a_who,  "who",  "who am i"),
+    XELP_CMD(h_add,  "add",  "portable handler"),
+    XELP_CMD(a_rawc, "rawc", "C handler")
+);
 
 int t_arduino_two_consoles()
 {
@@ -520,6 +526,31 @@ int t_arduino_two_consoles()
     ble.outputEnable(false);
     ble.err("oops");
     CHECK(e.out.has("oops") && !s2.out.has("oops"), "errOutput gets diagnostics while muted");
+    return JB_PASS;
+}
+
+void ak_print(XelpArduino& c, XELPKEYCODE) { c.print(36.5, 1); }
+XELPRESULT ak_who(XelpArduino& c, XELPKEYCODE) { c.print((const char*)c.appPtr()); return XELP_W_WARN; }
+XELP_KEY_TABLE(kArduinoKeys,
+    XELP_KEY(ak_print, 't', "float via Print"),
+    XELP_KEY(ak_who,   'w', "who am i"),
+    XELP_KEY(k_bang,   '!', "portable handler")
+);
+
+int t_arduino_keys()
+{
+    StubStream s1, s2;
+    XelpArduino usb, ble;
+    char nUsb[] = "usb", nBle[] = "ble";
+    usb.begin("k", s1); usb.keys(kArduinoKeys); usb.setAppPtr(nUsb);
+    ble.begin("k", s2); ble.keys(kArduinoKeys); ble.setAppPtr(nBle);
+    usb.parseKey(XELPKEY_KEY); ble.parseKey(XELPKEY_KEY);
+    usb.parseKey('t'); ble.parseKey('w');
+    CHECK(s1.out.has("36.5") && usb.r0() == XELP_S_OK && !s2.out.has("36.5"), "XELP_KEY binds a void XelpArduino& handler");
+    CHECK(s2.out.has("ble") && ble.r0() == XELP_W_WARN && !s1.out.has("ble"), "XELP_KEY binds an XELPRESULT XelpArduino& handler");
+    usb.r2() = 0;
+    usb.parseKey('!');
+    CHECK(usb.r2() == 9, "XELP_KEY binds a portable XelpCLI& handler on XelpArduino");
     return JB_PASS;
 }
 
@@ -583,6 +614,7 @@ int main()
     JumpBug_RunUnit(t_copy_and_reinit,                 "copy and reinit");
     JumpBug_RunUnit(t_arduino_two_consoles,            "Arduino: two consoles");
     JumpBug_RunUnit(t_arduino_crlf,                    "TIO Arduino output");
+    JumpBug_RunUnit(t_arduino_keys, "Arduino: XELP_KEY");
     JumpBug_RunUnit(t_arduino_common_table_and_copies, "Arduino: common table, copies");
     JumpBug_PrintResults();
     int r = JumpBug_BuildPass();

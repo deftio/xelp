@@ -271,9 +271,9 @@ See `tools/release.md` for detailed documentation and troubleshooting.
 
 ## Site Pages
 
-**`build_pages.py`** -- Build `pages/terminal.html`, `pages/quickstart.html`
-and `pages/porting.html` from `docs/terminal.md`, `docs/quickstart.md` and
-`docs/porting.md`, so each guide has one source. Links to other guides that
+**`build_pages.py`** -- Build the tutorial, terminal, quick-start and porting
+pages from their Markdown sources in `docs/`. The tutorial uses the vendored
+Highlight.js bundle to highlight labeled code fences. Links to other guides that
 have a page point at the page; other repository files point at GitHub. The
 terminal page also gets an "At a glance" walkthrough of keys and screens.
 `make pages` writes them; `make pages-check` (part of `make check`) fails if

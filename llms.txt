@@ -4,7 +4,7 @@
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
 > standard library dependencies. Under 1 KB (key dispatch only) to ~4.6 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
-> through 64-bit (ARM64, x86-64) targets. Version 0.4.3.
+> through 64-bit (ARM64, x86-64) targets. Version 0.4.4.
 
 xelp gives bare-metal firmware a real interactive CLI with scriptable
 commands, single-key menus, and pass-through mode. Three source files
@@ -153,10 +153,9 @@ static XELPRESULT cmd_add(XelpCLI& c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_add>, "add", "add <a> <b>" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_add, "add", "add <a> <b>")
+);
 
 static XelpCLI cli;
 
@@ -328,10 +327,11 @@ or another task hands input to the owner through a queue.
 
 ## C++
 
-- `XelpCLI` (XelpCLI.h): `init(about, out, err)`, `commands(table)`, `keys(table)`, `XelpCLI::cmd<&fn>` table entries for `fn(XelpCLI&, int argc, const char** argv)`, `onUnknown(fn(XelpCLI&, const char* line, int len))`, `from(XELP*)`, `setAppPtr`/`appPtr`, `print`/`println`/`printNum`, `echo`, `outputEnable`, `err`, `argNum`/`argStr`/`argIs`, `r0()`..`r3()`
+- `XELP_CMD_TABLE(table, entry, ...)` and `XELP_KEY_TABLE(table, entry, ...)` (since 0.4.4) declare named `static constexpr` arrays with a terminator. Choose the array name and pass it to `commands()` or `keys()` after initialization.
+- `XelpCLI` (XelpCLI.h): `init(about, out, err)`, `commands(table)`, `keys(table)`, `XELP_CMD(fn, name, help)` (since 0.4.4) for `fn(XelpCLI&, int argc, const char** argv)` or raw C handlers, `XELP_KEY(fn, keycode, help)` (since 0.4.4) for `fn(XelpCLI&, XELPKEYCODE)` or raw C key handlers, `onUnknown(fn(XelpCLI&, const char* line, int len))`, `from(XELP*)`, `setAppPtr`/`appPtr`, `print`/`println`/`printNum`, `echo`, `outputEnable`, `err`, `argNum`/`argStr`/`argIs`, `r0()`..`r3()`
 - C++ callbacks: `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler` take the typed callback (wrong argument list does not compile); `nullptr` unbinds; `init()` clears all
 - Lambdas: use plain functions. C++20 allows `cmd<+[](XelpCLI&, int, const char**){...}>` inline. Before C++17 a lambda in a table compiles but moves the table to RAM behind a static constructor, so do not use one there.
-- `XelpArduino` (XelpArduino.h): Arduino `Print`; `begin(about, Stream&)`, `poll()`, `errOutput(Stream&)`, `XelpArduino::cmd<&fn>` for `XelpArduino&` or `XelpCLI&` handlers
+- `XelpArduino` (XelpArduino.h): Arduino `Print`, `begin(about, Stream&)`, `poll()`, `errOutput(Stream&)`, and `XELP_CMD` / `XELP_KEY` for `XelpArduino&` or `XelpCLI&` handlers
 - Static allocation only: no std library, heap, exceptions, RTTI or run-time-initialized function-local statics
 
 ## Compile-time feature flags

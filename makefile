@@ -287,6 +287,14 @@ arduino:
 codeql:
 	@bash tools/codeql-check.sh
 
+# Trace the full profile once. Tracing the compiler and feature test matrix
+# together can create duplicate functions in one CodeQL database (#2).
+.PHONY: codeql-build
+codeql-build: $(OBJ_TESTS)
+	$(CXX) $(CPP_FLAGS) -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti \
+		$(INCLUDES) -I$(TEST_DIR) -I$(TEST_DIR)/cpp/arduino_stub \
+		-c $(TEST_DIR)/xelp_cpp_tests.cpp -o $(BUILD_DIR)/xelp_cpp_tests.o
+
 #=======================================================================
 # examples/cpp: shared commands identical everywhere, PORT: markers, host
 # transcript with 100% coverage of commands.cpp, the posix example end to

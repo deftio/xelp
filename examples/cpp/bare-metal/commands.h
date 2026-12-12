@@ -22,13 +22,13 @@ XELPRESULT cmd_num (XelpCLI& c, int argc, const char** argv);
 void       cmd_echo(XelpCLI& c, int argc, const char** argv);
 
 /* The shared table entries.  A platform that adds its own commands writes
-     static const XelpCLI::Cmd kMine[] = { XELP_EXAMPLE_COMMANDS, {...}, XELP_FUNC_ENTRY_LAST };
+     XELP_CMD_TABLE(kMine, XELP_EXAMPLE_COMMANDS, XELP_CMD(cmd_extra, "extra", "platform command"));
    and still gets every shared command from this one definition. */
 #define XELP_EXAMPLE_COMMANDS \
-    { &XelpCLI::cmd<&cmd_info>, "info", "library version"            }, \
-    { &XelpCLI::cmd<&cmd_led>,  "led",  "led <n> on|off"             }, \
-    { &XelpCLI::cmd<&cmd_num>,  "num",  "num <n> -- decimal and hex" }, \
-    { &XelpCLI::cmd<&cmd_echo>, "echo", "echo <args...>"             }
+    XELP_CMD(cmd_info, "info", "library version"), \
+    XELP_CMD(cmd_led,  "led",  "led <n> on|off"), \
+    XELP_CMD(cmd_num,  "num",  "num <n> -- decimal and hex"), \
+    XELP_CMD(cmd_echo, "echo", "echo <args...>")
 
 /* The command table: help is built in, then the shared commands.
    One const table serves any number of consoles. */

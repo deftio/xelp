@@ -59,7 +59,8 @@ The platform part is one file, with every line you may need to change marked
 | Raspberry Pi Pico SDK | `examples/cpp/pico-sdk` | USB or UART stdio |
 | Any MCU, no OS | `examples/cpp/bare-metal` | your UART |
 
-A command is a plain function bound with `XelpCLI::cmd<&fn>`:
+In 0.4.4 and later, use `XELP_CMD_TABLE` to declare a command table and
+`XELP_CMD` to bind a handler to each command name.
 
 ```cpp
 XELPRESULT cmd_num(XelpCLI& c, int argc, const char** argv)
@@ -76,10 +77,9 @@ XELPRESULT cmd_num(XelpCLI& c, int argc, const char** argv)
     return XELP_S_OK;
 }
 
-const XelpCLI::Cmd kCommands[] = {
-    { &XelpCLI::cmd<&cmd_num>, "num", "num <n> -- decimal and hex" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCommands,
+    XELP_CMD(cmd_num, "num", "num <n> -- decimal and hex")
+);
 ```
 
 The platform file binds the console to its port:

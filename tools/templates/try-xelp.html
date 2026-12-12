@@ -12,7 +12,8 @@ keys and Backspace, or press Up to recall your last command.</p>
     </div>
     <div class="demo-screen">
       <div class="demo-viewport" id="terminal-screen">
-        <pre aria-label="Terminal output"><span id="screen-transcript"></span><span id="screen-before"></span><span id="screen-cursor"></span><span id="screen-after"></span></pre>
+        <span class="demo-cell" aria-hidden="true"></span>
+        <pre aria-label="Terminal output"><span id="screen-before"></span><span id="screen-cursor" hidden></span><span id="screen-after"></span></pre>
       </div>
       <textarea id="terminal-input" aria-label="Type bytes into xelp" aria-describedby="terminal-status" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
     </div>
@@ -50,8 +51,9 @@ for the same editing and key behavior on serial, USB and BLE.</p>
 
 <h2 id="source">Source code</h2>
 <p>The C source is compiled into the WebAssembly console. The C++ version uses
-the portable <code>XelpCLI</code> wrapper. Both share the same
-<a href="demo/board.h" download>board interface</a>. xelp is available under
+the portable <code>XelpCLI</code> wrapper and the command and key table macros
+introduced in 0.4.4. Both examples share the same <a href="demo/board.h" download>board interface</a>.
+xelp is available under
 the <a href="../LICENSE.txt">BSD 2-Clause license</a>.</p>
 <div class="demo-source-controls" hidden>
   <div class="bw-tab-item-list" role="tablist" aria-label="Source language">

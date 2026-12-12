@@ -4,6 +4,7 @@
 Edit the source files and regenerate their site pages:
 
   docs/terminal.md    -> pages/terminal.html    (with a walkthrough of examples)
+  docs/tutorial.md    -> pages/tutorial.html
   docs/quickstart.md  -> pages/quickstart.html
   docs/porting.md     -> pages/porting.html
   tools/templates/try-xelp.html and pages/demo/console.* -> pages/try.html
@@ -57,6 +58,7 @@ NAV = [
 ]
 
 DESCRIPTIONS = {
+    "tutorial.md": "Build an embedded console with xelp, register C commands, and add argument parsing, history and multiple instances.",
     "terminal.md": "xelp terminal behavior for embedded consoles, including line editing, Backspace, history, mode switching and reconnects over serial, USB and BLE.",
     "quickstart.md": "Set up xelp on your embedded target, register C or C++ commands, and connect a serial, USB or BLE terminal.",
     "porting.md": "Port the xelp embedded C command interpreter to a new board, RTOS or serial transport using byte input and output callbacks.",
@@ -95,9 +97,15 @@ def rewrite_link(href, src):
     return f"https://github.com/deftio/xelp/{kind}/master/{rel_s}{frag}"
 
 
+def tutorial_slugify(value, separator):
+    # Preserve the anchors from the hand-written tutorial page.
+    return slugify(value.replace(" -- ", " "), separator)
+
+
 def render(src):
+    heading_slug = tutorial_slugify if src.name == "tutorial.md" else slugify
     md = markdown.Markdown(extensions=["tables", "fenced_code", "toc"],
-                           extension_configs={"toc": {"slugify": slugify}})
+                           extension_configs={"toc": {"slugify": heading_slug}})
     body = md.convert(src.read_text(encoding="utf-8"))
     body = re.sub(r'href="([^"]+)"', lambda m: f'href="{rewrite_link(html.unescape(m.group(1)), src)}"', body)
     title = re.search(r"<h1[^>]*>(.*?)</h1>", body).group(1)
@@ -204,7 +212,7 @@ DEMOS = [
     demo("A line that is too long",
          typed("echo xxxx…") + " (70 characters) " + keys("Enter") + " " + typed("info") + " " + keys("Enter"),
          screen(f'{P}<span class="cmd">echo {"x" * 58}</span>\n'
-                f'{P}<span class="cmd">info</span>\n<span class="output">xelp 0.4.3</span>\n{P}'),
+                f'{P}<span class="cmd">info</span>\n<span class="output">xelp 0.4.4</span>\n{P}'),
          "Echo stops when the line buffer is full. Enter then discards the line instead of running "
          "a cut-off command, and reports it in <code>r0</code>. The next line works normally.",
          '<a href="#full-line">TIO-19</a>'),
@@ -220,11 +228,17 @@ this page is the full reference: every key, byte and rule, with the tests that c
 def build(name):
     src = ROOT / "docs" / name
     title, body = render(src)
+    assets = ""
+    if name == "tutorial.md":
+        title = "Build an embedded command-line console"
+        assets = ('  <link rel="stylesheet" href="assets/tutorial-highlight.css">\n'
+                  '  <script defer src="libs/highlight.min.js"></script>\n'
+                  '  <script defer src="assets/tutorial-highlight.js"></script>')
     if name == "terminal.md":
         # the walkthrough goes after the opening paragraphs, before the first section
         i = body.index("<h2")
         body = body[:i] + WALKTHROUGH + "\n" + body[i:]
-    return page(title, body, f"docs/{name}", PAGES[name], DESCRIPTIONS[name])
+    return page(title, body, f"docs/{name}", PAGES[name], DESCRIPTIONS[name], assets)
 
 
 def build_demo():
@@ -242,7 +256,7 @@ def build_demo():
                 assets)
 
 
-BUILT = ["terminal.md", "quickstart.md", "porting.md"]
+BUILT = ["tutorial.md", "terminal.md", "quickstart.md", "porting.md"]
 
 
 def main():

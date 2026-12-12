@@ -146,7 +146,7 @@ jobs:
           fi
           files=$(git diff --name-only "$BASE...HEAD")
           printf '%s\n' "$files"
-          if printf '%s\n' "$files" | grep -Eq '^(src/|examples/cpp/|tools/sdk-examples\.sh|tools/Dockerfile|tools/crossbuild\.sh|\.github/workflows/ci\.yml)'; then
+          if grep -Eq '^(src/|examples/cpp/|tools/sdk-examples\.sh|tools/Dockerfile|tools/crossbuild\.sh|\.github/workflows/ci\.yml)' <<< "$files"; then
             echo "sdk=true" >> "$GITHUB_OUTPUT"
           else
             echo "sdk=false" >> "$GITHUB_OUTPUT"

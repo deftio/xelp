@@ -161,13 +161,12 @@ static XELPRESULT cmd_stream(XelpCLI& c, int argc, const char** argv)
     return XELP_E_ERR;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
+XELP_CMD_TABLE(kCmds,
     XELP_EXAMPLE_COMMANDS,
-    { &XelpCLI::cmd<&cmd_whoami>, "whoami", "which console am I"         },
-    { &XelpCLI::cmd<&cmd_admin>,  "admin",  "USB only (application policy)" },
-    { &XelpCLI::cmd<&cmd_stream>, "stream", "stream on|off: JSON lines"  },
-    XELP_FUNC_ENTRY_LAST
-};
+    XELP_CMD(cmd_whoami, "whoami", "which console am I"),
+    XELP_CMD(cmd_admin,  "admin",  "USB only (application policy)"),
+    XELP_CMD(cmd_stream, "stream", "stream on|off: JSON lines")
+);
 
 /* ------------------------------------------------------------------ */
 /* Setup and the owner loop                                            */

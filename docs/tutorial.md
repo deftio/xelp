@@ -404,9 +404,9 @@ prompt. See `examples/multi-instance/` for a complete example.
 
 ## 9. The same in C++
 
-The C++ wrapper `XelpCLI.h` does the same with C++ syntax. Commands are
-plain functions bound into a const table with `XelpCLI::cmd<&fn>`, and
-`appPtr()` returns the console's context.
+The C++ wrapper `XelpCLI.h` does the same with C++ syntax. In 0.4.4 and later,
+`XELP_CMD_TABLE` declares a const table and `XELP_CMD` binds a named handler
+in it. `appPtr()` returns the console's context.
 
 ```cpp
 #include "XelpCLI.h"
@@ -436,11 +436,10 @@ static XELPRESULT cmd_reboot(XelpCLI& c, int, const char**) {
     return XELP_S_OK;
 }
 
-static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_whoami>, "whoami", "this console"      },
-    { &XelpCLI::cmd<&cmd_reboot>, "reboot", "restart (level 2)" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_whoami, "whoami", "this console"),
+    XELP_CMD(cmd_reboot, "reboot", "restart (level 2)")
+);
 
 static XelpCLI gCli[2];
 
@@ -454,7 +453,7 @@ void consoles_init() {
 /* the owner loop: gCli[i].parseKey(byte) for each received byte */
 ```
 
-`cmd<&fn>` splits the line into `argc`/`argv` for you; use
+For argv handlers, `XELP_CMD` splits the line into `argc` and `argv`. Use
 `XelpCLI::argNum`, `argStr` and `argIs` to read arguments. On Arduino,
 `XelpArduino` adds `begin(about, Stream&)` and `poll()`. To start on a real
 board, copy the matching example from `examples/cpp/` and change only the

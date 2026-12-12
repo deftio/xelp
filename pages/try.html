@@ -47,7 +47,8 @@ keys and Backspace, or press Up to recall your last command.</p>
     </div>
     <div class="demo-screen">
       <div class="demo-viewport" id="terminal-screen">
-        <pre aria-label="Terminal output"><span id="screen-transcript"></span><span id="screen-before"></span><span id="screen-cursor"></span><span id="screen-after"></span></pre>
+        <span class="demo-cell" aria-hidden="true"></span>
+        <pre aria-label="Terminal output"><span id="screen-before"></span><span id="screen-cursor" hidden></span><span id="screen-after"></span></pre>
       </div>
       <textarea id="terminal-input" aria-label="Type bytes into xelp" aria-describedby="terminal-status" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
     </div>
@@ -85,8 +86,9 @@ for the same editing and key behavior on serial, USB and BLE.</p>
 
 <h2 id="source">Source code</h2>
 <p>The C source is compiled into the WebAssembly console. The C++ version uses
-the portable <code>XelpCLI</code> wrapper. Both share the same
-<a href="demo/board.h" download>board interface</a>. xelp is available under
+the portable <code>XelpCLI</code> wrapper and the command and key table macros
+introduced in 0.4.4. Both examples share the same <a href="demo/board.h" download>board interface</a>.
+xelp is available under
 the <a href="../LICENSE.txt">BSD 2-Clause license</a>.</p>
 <div class="demo-source-controls" hidden>
   <div class="bw-tab-item-list" role="tablist" aria-label="Source language">
@@ -297,17 +299,15 @@ static void mode_changed(XELP*, int mode)
     board_mode(mode);
 }
 
-static const XelpCLI::Cmd commands[] = {
-    { &amp;XelpCLI::cmd&lt;&amp;rgb&gt;, "rgb", "&lt;r&gt; &lt;g&gt; &lt;b&gt;  Set color (0-255, decimal or 0x hex)" },
-    { &amp;XelpCLI::cmd&lt;&amp;blink&gt;, "blink", "&lt;ms&gt;  Blink every 250-5000 ms, or 0 for steady" },
-    { &amp;XelpCLI::cmd&lt;&amp;adc&gt;, "adc", "Read the analog input slider" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(commands,
+    XELP_CMD(rgb, "rgb", "&lt;r&gt; &lt;g&gt; &lt;b&gt;  Set color (0-255, decimal or 0x hex)"),
+    XELP_CMD(blink, "blink", "&lt;ms&gt;  Blink every 250-5000 ms, or 0 for steady"),
+    XELP_CMD(adc, "adc", "Read the analog input slider")
+);
 
-static const XelpCLI::Key keys[] = {
-    { &amp;toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)" },
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_KEY_TABLE(keys,
+    XELP_KEY(toggle, 'l', "Toggle LED (Esc then l, Ctrl+P to return to CLI)")
+);
 
 void demo_reset(void)
 {

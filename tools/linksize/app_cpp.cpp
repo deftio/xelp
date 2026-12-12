@@ -1,4 +1,4 @@
-// Linked-size app, C++ (0.4.0): two consoles, one const table, cmd<&fn>.
+// Linked-size app, C++ (0.4.4): two consoles, one const table, XELP_CMD.
 #include "XelpCLI.h"
 
 static volatile char* const UART_TX[2] = { (volatile char*)0x40004000, (volatile char*)0x40004400 };
@@ -13,9 +13,9 @@ static XELPRESULT cmd_set(XelpCLI& c, int argc, const char** argv) {
 static void cmd_num(XelpCLI& c, int, const char**) { c.printNum(gSink, XELP_NUM_HEX | XELP_NUM_PFX); c.println(); }
 static void cmd_who(XelpCLI& c, int, const char**) { c.println((int)(long)c.appPtr()); }
 static const XelpCLI::Cmd kCmds[] = {
-    { &XelpCLI::cmd<&cmd_set>, "set", "set <n>" },
-    { &XelpCLI::cmd<&cmd_num>, "num", "show" },
-    { &XelpCLI::cmd<&cmd_who>, "who", "which console" },
+    XELP_CMD(cmd_set, "set", "set <n>"),
+    XELP_CMD(cmd_num, "num", "show"),
+    XELP_CMD(cmd_who, "who", "which console"),
     XELP_FUNC_ENTRY_LAST
 };
 

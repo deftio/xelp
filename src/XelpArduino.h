@@ -15,10 +15,9 @@
  *   static void cmd_temp(XelpArduino& c, int, const char**) {
  *       c.println(readTemp(), 2);                // to the console that asked
  *   }
- *   static const XelpArduino::Cmd kCmds[] = {
- *       { &XelpArduino::cmd<&cmd_temp>, "temp", "read sensor" },
- *       XELP_FUNC_ENTRY_LAST
- *   };
+ *   XELP_CMD_TABLE(kCmds,
+ *       XELP_CMD(cmd_temp, "temp", "read sensor")
+ *   );
  *
  *   void setup() {
  *       Serial.begin(115200);
@@ -27,12 +26,11 @@
  *   }
  *   void loop() { usb.poll(); ble.poll(); }
  *
- * Handlers may take XelpArduino& (Arduino printing) or XelpCLI& (portable:
- * the same code builds on every platform); both go through
- * XelpArduino::cmd<&fn>.  Plain C handlers work too, and reach the adapter
- * with XelpArduino::from(x).  A table that uses XelpArduino& handlers
- * belongs on an XelpArduino; on a plain XelpCLI those entries return
- * XELP_E_ERR instead of running.
+ * XELP_CMD accepts argv handlers taking XelpArduino& (Arduino printing) or
+ * XelpCLI& (portable), and XELP_KEY the same for key handlers.  Plain C
+ * handlers work too, and reach the adapter with XelpArduino::from(x).  A
+ * table that uses XelpArduino& handlers belongs on an XelpArduino; on a
+ * plain XelpCLI those entries return XELP_E_ERR instead of running.
  *
  * The XelpCLI& a portable handler receives is a view of the console for
  * that call, like raw() pointers: don't keep it beyond the adapter's life.
@@ -61,7 +59,7 @@ public:
         m_cli._bindAdapter(this);
     }
 
-    /** Initialize (or fully reset) the console and bind it to a Stream for
+    /** Reset the console like XelpCLI::init() and bind it to a Stream for
         input (poll) and output.  Attach setAppPtr() after this call. */
     void begin(const char* about, Stream& s)
     {
@@ -280,5 +278,33 @@ private:
     }
 #endif
 };
+
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_ARGV)
+namespace xelp_detail {
+    template <XELPRESULT (*Fn)(XelpArduino&, int, const char**)>
+    struct CommandBinding<XELPRESULT (*)(XelpArduino&, int, const char**), Fn> {
+        static constexpr CommandFn get() { return &XelpArduino::cmd<Fn>; }
+    };
+
+    template <void (*Fn)(XelpArduino&, int, const char**)>
+    struct CommandBinding<void (*)(XelpArduino&, int, const char**), Fn> {
+        static constexpr CommandFn get() { return &XelpArduino::cmd<Fn>; }
+    };
+}
+#endif
+
+#ifdef XELP_ENABLE_KEY
+namespace xelp_detail {
+    template <XELPRESULT (*Fn)(XelpArduino&, XELPKEYCODE)>
+    struct KeyBinding<XELPRESULT (*)(XelpArduino&, XELPKEYCODE), Fn> {
+        static constexpr KeyFn get() { return &XelpArduino::key<Fn>; }
+    };
+
+    template <void (*Fn)(XelpArduino&, XELPKEYCODE)>
+    struct KeyBinding<void (*)(XelpArduino&, XELPKEYCODE), Fn> {
+        static constexpr KeyFn get() { return &XelpArduino::key<Fn>; }
+    };
+}
+#endif
 
 #endif /* XELP_ARDUINO_H */
