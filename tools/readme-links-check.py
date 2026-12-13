@@ -16,7 +16,8 @@ import re
 import sys
 
 path = sys.argv[1] if len(sys.argv) > 1 else "README.md"
-text = open(path).read()
+with open(path) as f:
+    text = f.read()
 
 with open("src/xelp.h") as f:
     h = re.search(r'#define\s+XELP_VERSION\s+\(0x00(\w\w)(\w\w)(\w\w)UL\)', f.read())
