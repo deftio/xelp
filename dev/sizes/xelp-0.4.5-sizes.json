@@ -1,0 +1,411 @@
+{
+  "version": "0.4.5",
+  "baseline": "0.4.4",
+  "units": "bytes",
+  "code": ".text of xelp.o (GCC targets -Os); includes read-only tables",
+  "ram": "sizeof(XELP): RAM for one console instance",
+  "configs": {
+    "key": "KEY only",
+    "cli": "KEY + CLI + LINE_EDIT + HELP",
+    "full": "every feature: CLI, LINE_EDIT, HISTORY, HELP, KEY, THR, ARGV, NUMOUT"
+  },
+  "settings": {
+    "cmdbufsz": 64,
+    "hist_depth": 4,
+    "argvbufsz": 64,
+    "regs": 4,
+    "xelp_version": 1029
+  },
+  "reference": {
+    "width": 32,
+    "config": "full",
+    "code_bytes": 5120,
+    "enforced": false,
+    "over": [
+      "Xtensa LX106 (ESP8266) (xtensa-lx106-elf-gcc)",
+      "RISC-V (rv32) (riscv64-unknown-elf-gcc)",
+      "m68k (m68k-linux-gnu-gcc)",
+      "ARM32 (arm-none-eabi-gcc)",
+      "x86-32 (GCC)",
+      "MIPS32 (mipsel-linux-gnu-gcc)",
+      "PowerPC (powerpc-linux-gnu-gcc)"
+    ]
+  },
+  "missing": [],
+  "targets": [
+    {
+      "cpu": "AVR (ATtiny85)",
+      "width": 8,
+      "compiler": "avr-gcc",
+      "code": {
+        "key": 1294,
+        "cli": 5937,
+        "full": 7786
+      },
+      "ram": {
+        "key": 35,
+        "cli": 115,
+        "full": 509
+      },
+      "static_ram": 0,
+      "full_change": 514
+    },
+    {
+      "cpu": "AVR (ATmega328P)",
+      "width": 8,
+      "compiler": "avr-gcc",
+      "code": {
+        "key": 1304,
+        "cli": 6045,
+        "full": 7956
+      },
+      "ram": {
+        "key": 35,
+        "cli": 115,
+        "full": 509
+      },
+      "static_ram": 0,
+      "full_change": 534
+    },
+    {
+      "cpu": "Z80",
+      "width": 8,
+      "compiler": "SDCC",
+      "code": {
+        "key": 2198,
+        "cli": 10617,
+        "full": 13659
+      },
+      "ram": {
+        "key": 35,
+        "cli": 115,
+        "full": 509
+      },
+      "static_ram": null,
+      "full_change": 804
+    },
+    {
+      "cpu": "6502",
+      "width": 8,
+      "compiler": "cc65",
+      "code": {
+        "key": 2390,
+        "cli": 9880,
+        "full": 13000
+      },
+      "ram": {
+        "key": 35,
+        "cli": 115,
+        "full": 509
+      },
+      "static_ram": null,
+      "full_change": 758
+    },
+    {
+      "cpu": "6800 (HC08)",
+      "width": 8,
+      "compiler": "SDCC",
+      "code": {
+        "key": 2668,
+        "cli": 11830,
+        "full": 15291
+      },
+      "ram": {
+        "key": 35,
+        "cli": 115,
+        "full": 509
+      },
+      "static_ram": null,
+      "full_change": 718
+    },
+    {
+      "cpu": "MCS-51 (8051)",
+      "width": 8,
+      "compiler": "SDCC",
+      "code": {
+        "key": 2857,
+        "cli": 13593,
+        "full": 17756
+      },
+      "ram": {
+        "key": 39,
+        "cli": 124,
+        "full": 518
+      },
+      "static_ram": null,
+      "full_change": 862
+    },
+    {
+      "cpu": "MSP430",
+      "width": 16,
+      "compiler": "msp430-gcc",
+      "code": {
+        "key": 1016,
+        "cli": 5157,
+        "full": 6832
+      },
+      "ram": {
+        "key": 36,
+        "cli": 116,
+        "full": 510
+      },
+      "static_ram": 0,
+      "full_change": 382
+    },
+    {
+      "cpu": "68HC11",
+      "width": 16,
+      "compiler": "m68hc11-gcc",
+      "code": {
+        "key": 2592,
+        "cli": 10316,
+        "full": 13826
+      },
+      "ram": {
+        "key": 47,
+        "cli": 127,
+        "full": 529
+      },
+      "static_ram": 0,
+      "full_change": 974
+    },
+    {
+      "cpu": "ARM Thumb",
+      "width": 32,
+      "compiler": "arm-none-eabi-gcc",
+      "code": {
+        "key": 812,
+        "cli": 3829,
+        "full": 5054
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 476
+    },
+    {
+      "cpu": "Xtensa LX7 (ESP32-S3)",
+      "width": 32,
+      "compiler": "xtensa-esp-elf-gcc",
+      "code": {
+        "key": 850,
+        "cli": 3745,
+        "full": 5074
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 472
+    },
+    {
+      "cpu": "Xtensa LX106 (ESP8266)",
+      "width": 32,
+      "compiler": "xtensa-lx106-elf-gcc",
+      "code": {
+        "key": 993,
+        "cli": 4298,
+        "full": 5731
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 488
+    },
+    {
+      "cpu": "RISC-V (rv32)",
+      "width": 32,
+      "compiler": "riscv64-unknown-elf-gcc",
+      "code": {
+        "key": 1012,
+        "cli": 4511,
+        "full": 5962
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 506
+    },
+    {
+      "cpu": "m68k",
+      "width": 32,
+      "compiler": "m68k-linux-gnu-gcc",
+      "code": {
+        "key": 1026,
+        "cli": 4929,
+        "full": 6452
+      },
+      "ram": {
+        "key": 64,
+        "cli": 158,
+        "full": 562
+      },
+      "static_ram": 0,
+      "full_change": 488
+    },
+    {
+      "cpu": "ARM32",
+      "width": 32,
+      "compiler": "arm-none-eabi-gcc",
+      "code": {
+        "key": 1356,
+        "cli": 5901,
+        "full": 7718
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 672
+    },
+    {
+      "cpu": "x86-32",
+      "width": 32,
+      "compiler": "GCC",
+      "code": {
+        "key": 1537,
+        "cli": 7005,
+        "full": 8976
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 678
+    },
+    {
+      "cpu": "MIPS32",
+      "width": 32,
+      "compiler": "mipsel-linux-gnu-gcc",
+      "code": {
+        "key": 1632,
+        "cli": 7344,
+        "full": 9416
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 704
+    },
+    {
+      "cpu": "PowerPC",
+      "width": 32,
+      "compiler": "powerpc-linux-gnu-gcc",
+      "code": {
+        "key": 2028,
+        "cli": 8840,
+        "full": 11205
+      },
+      "ram": {
+        "key": 64,
+        "cli": 160,
+        "full": 564
+      },
+      "static_ram": 0,
+      "full_change": 888
+    },
+    {
+      "cpu": "RISC-V (rv64)",
+      "width": 64,
+      "compiler": "riscv64-linux-gnu-gcc",
+      "code": {
+        "key": 998,
+        "cli": 5019,
+        "full": 6686
+      },
+      "ram": {
+        "key": 104,
+        "cli": 224,
+        "full": 632
+      },
+      "static_ram": 0,
+      "full_change": 494
+    },
+    {
+      "cpu": "x86-64",
+      "width": 64,
+      "compiler": "GCC",
+      "code": {
+        "key": 1437,
+        "cli": 7069,
+        "full": 9134
+      },
+      "ram": {
+        "key": 104,
+        "cli": 224,
+        "full": 632
+      },
+      "static_ram": 0,
+      "full_change": 591
+    },
+    {
+      "cpu": "x86-64",
+      "width": 64,
+      "compiler": "Clang",
+      "code": {
+        "key": 1496,
+        "cli": 7294,
+        "full": 9634
+      },
+      "ram": {
+        "key": 104,
+        "cli": 224,
+        "full": 632
+      },
+      "static_ram": 0,
+      "full_change": 698
+    },
+    {
+      "cpu": "MIPS64",
+      "width": 64,
+      "compiler": "mips64el-linux-gnuabi64-gcc",
+      "code": {
+        "key": 1744,
+        "cli": 8304,
+        "full": 10760
+      },
+      "ram": {
+        "key": 104,
+        "cli": 224,
+        "full": 632
+      },
+      "static_ram": 0,
+      "full_change": 704
+    },
+    {
+      "cpu": "AArch64 (ARM64)",
+      "width": 64,
+      "compiler": "aarch64-linux-gnu-gcc",
+      "code": {
+        "key": 1768,
+        "cli": 7929,
+        "full": 10106
+      },
+      "ram": {
+        "key": 104,
+        "cli": 224,
+        "full": 632
+      },
+      "static_ram": 0,
+      "full_change": 860
+    }
+  ]
+}

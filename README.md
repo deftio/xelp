@@ -1,6 +1,6 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
-![Version](https://img.shields.io/badge/version-0.4.4-blue.svg)
+![Version](https://img.shields.io/badge/version-0.4.5-blue.svg)
 [<img class="quikdown-img" src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" alt="License" data-qd-alt="License" data-qd-src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" data-qd="!">](https://opensource.org/licenses/BSD-2-Clause)
 [<img class="quikdown-img" src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" alt="CI" data-qd-alt="CI" data-qd-src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" data-qd="!">](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
@@ -222,30 +222,30 @@ builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
-| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.3 | KEY RAM | CLI RAM | FULL RAM |
+| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.4 | KEY RAM | CLI RAM | FULL RAM |
 |-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 950 | 5499 | 7272 | +0 | 33 | 113 | 507 |
-| AVR (ATmega328P) | 8 | avr-gcc | 956 | 5603 | 7422 | +0 | 33 | 113 | 507 |
-| 6502 | 8 | cc65 | 1775 | 9208 | 12242 | +0 | 33 | 113 | 507 |
-| Z80 | 8 | SDCC | 1783 | 9923 | 12855 | +0 | 33 | 113 | 507 |
-| 6800 (HC08) | 8 | SDCC | 2061 | 11217 | 14573 | +0 | 33 | 113 | 507 |
-| MCS-51 (8051) | 8 | SDCC | 2202 | 12889 | 16894 | +0 | 37 | 122 | 516 |
-| MSP430 | 16 | msp430-gcc | 756 | 4823 | 6450 | +0 | 34 | 114 | 508 |
-| 68HC11 | 16 | m68hc11-gcc | 1811 | 9441 | 12852 | +0 | 43 | 123 | 525 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 508 | 3413 | 4578 | +0 | 60 | 156 | 560 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3369 | 4602 | +0 | 60 | 156 | 560 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 653 | 3866 | 5243 | +0 | 60 | 156 | 560 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4059 | 5456 | +0 | 60 | 156 | 560 |
-| m68k | 32 | m68k-linux-gnu-gcc | 708 | 4507 | 5964 | +0 | 60 | 154 | 558 |
-| ARM32 | 32 | arm-none-eabi-gcc | 900 | 5301 | 7046 | +0 | 60 | 156 | 560 |
-| x86-32 | 32 | GCC | 1040 | 6366 | 8298 | +0 | 60 | 156 | 560 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1136 | 6704 | 8712 | +0 | 60 | 156 | 560 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1400 | 8028 | 10317 | +0 | 60 | 156 | 560 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4581 | 6192 | +0 | 96 | 224 | 632 |
-| x86-64 | 64 | Clang | 1021 | 6657 | 8936 | +0 | 96 | 224 | 632 |
-| x86-64 | 64 | GCC | 1025 | 6546 | 8543 | +0 | 96 | 224 | 632 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1244 | 7133 | 9246 | +0 | 96 | 224 | 632 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7632 | 10056 | +0 | 96 | 224 | 632 |
+| AVR (ATtiny85) | 8 | avr-gcc | 1294 | 5937 | 7786 | +514 | 35 | 115 | 509 |
+| AVR (ATmega328P) | 8 | avr-gcc | 1304 | 6045 | 7956 | +534 | 35 | 115 | 509 |
+| Z80 | 8 | SDCC | 2198 | 10617 | 13659 | +804 | 35 | 115 | 509 |
+| 6502 | 8 | cc65 | 2390 | 9880 | 13000 | +758 | 35 | 115 | 509 |
+| 6800 (HC08) | 8 | SDCC | 2668 | 11830 | 15291 | +718 | 35 | 115 | 509 |
+| MCS-51 (8051) | 8 | SDCC | 2857 | 13593 | 17756 | +862 | 39 | 124 | 518 |
+| MSP430 | 16 | msp430-gcc | 1016 | 5157 | 6832 | +382 | 36 | 116 | 510 |
+| 68HC11 | 16 | m68hc11-gcc | 2592 | 10316 | 13826 | +974 | 47 | 127 | 529 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 812 | 3829 | 5054 | +476 | 64 | 160 | 564 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 850 | 3745 | 5074 | +472 | 64 | 160 | 564 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 993 | 4298 | 5731 | +488 | 64 | 160 | 564 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 1012 | 4511 | 5962 | +506 | 64 | 160 | 564 |
+| m68k | 32 | m68k-linux-gnu-gcc | 1026 | 4929 | 6452 | +488 | 64 | 158 | 562 |
+| ARM32 | 32 | arm-none-eabi-gcc | 1356 | 5901 | 7718 | +672 | 64 | 160 | 564 |
+| x86-32 | 32 | GCC | 1537 | 7005 | 8976 | +678 | 64 | 160 | 564 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1632 | 7344 | 9416 | +704 | 64 | 160 | 564 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 2028 | 8840 | 11205 | +888 | 64 | 160 | 564 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 998 | 5019 | 6686 | +494 | 104 | 224 | 632 |
+| x86-64 | 64 | GCC | 1437 | 7069 | 9134 | +591 | 104 | 224 | 632 |
+| x86-64 | 64 | Clang | 1496 | 7294 | 9634 | +698 | 104 | 224 | 632 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1744 | 8304 | 10760 | +704 | 104 | 224 | 632 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1768 | 7929 | 10106 | +860 | 104 | 224 | 632 |
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);

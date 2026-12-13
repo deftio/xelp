@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
-## [0.4.5] - unreleased
+## [0.4.5] - 2026-12-13
 
 Fixes from the 0.4.4 review ([#36](https://github.com/deftio/xelp/issues/36)).
 The main fix stops a settings mismatch between the application and `xelp.c`
