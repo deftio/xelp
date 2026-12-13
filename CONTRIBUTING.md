@@ -118,6 +118,7 @@ make tests-profiles     # unit tests rebuilt in each tests/profiles/ feature pro
 make tests-sanitize     # C and C++ suites (and every profile) under ASan + UBSan
 make m0-check           # Cortex-M0 symcheck plus -nostdlib C and C++ links (Docker)
 make tests-compile      # must-compile and must-fail-to-compile files in tests/compile/
+make tests-config       # every spelling of every switch; apps built with other settings than xelp.c
 make tests-cpp          # C++ wrapper: g++ and clang++, C++11/17, freestanding, Arduino stub
 make symcheck           # no undefined symbols in a standalone xelp.o
 make cpp-examples       # examples/cpp: identical shared commands, transcript, coverage
@@ -134,9 +135,9 @@ make clean-all          # remove all build artifacts including examples
 ```
 
 `make validate` is the everyday check. It runs lint (cppcheck, plus
-ShellCheck on every script and actionlint on the workflows), the C unit
+ShellCheck on every script, actionlint on the workflows and the README link check), the C unit
 tests with `-Werror` and the coverage gate, `tests-unsigned-char`,
-`tests-profiles`, `tests-sanitize`, `tests-compile`, `tests-cpp`,
+`tests-profiles`, `tests-sanitize`, `tests-compile`, `tests-config`, `tests-cpp`,
 `symcheck`, the example builds, `cpp-examples` and `tests-release`,
 confirming zero warnings everywhere. `CC` from the environment or the
 command line is honored (`CC=clang make validate`).

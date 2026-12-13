@@ -1,6 +1,6 @@
 <a href="https://deftio.github.io/xelp/pages/"><img src="https://deftio.github.io/xelp/img/xelp-prompt-med.png" width="30%"></img></a>
 
-![Version](https://img.shields.io/badge/version-0.4.4-blue.svg)
+![Version](https://img.shields.io/badge/version-0.4.5-blue.svg)
 [<img class="quikdown-img" src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" alt="License" data-qd-alt="License" data-qd-src="https://img.shields.io/badge/License-BSD%202--Clause-blue.svg" data-qd="!">](https://opensource.org/licenses/BSD-2-Clause)
 [<img class="quikdown-img" src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" alt="CI" data-qd-alt="CI" data-qd-src="https://github.com/deftio/xelp/actions/workflows/ci.yml/badge.svg" data-qd="!">](https://github.com/deftio/xelp/actions/workflows/ci.yml)
 ![Coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)  
@@ -13,7 +13,7 @@
 
 A tiny extensible command interpreter with scripting support for embedded systems which can run on any OS or on bare metal. 
 Xelp provides interactive serial CLI, single-key menus, or scripted command sequences to any microcontroller --
-from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C (with a C++ wrapper). Xelp does not use mallocand is 4.6 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
+from an 8-bit ATtiny85 to a 64-bit ARM Cortex-A. Pure C (with a C++ wrapper). Xelp does not use malloc and is about 5 KB fully featured on ARM Thumb and ESP32 (larger on other ISAs and on 8/16-bit).
 
 Xelp is instance based so it's possible to run several distinct copies on different ports (such as serial, BLE, and WiFi at the same time). Each instance has one owner (a loop or task); input from an interrupt or another task is handed to the owner through a queue.
 
@@ -27,12 +27,12 @@ Many embedded projects end up with an ad-hoc `if (char == 'x')` debug
 console. xelp replaces that with a proper CLI that:
 
 - Compiles on 8-bit to 64-bit targets with any C89 or later compiler
-- Fits in ~1 KB (key dispatch only) to ~4.6 KB (full CLI with line editing and history)
+- Fits in ~1 KB (key dispatch only) to ~5 KB (full CLI with line editing and history)
 - Uses zero dynamic memory -- no malloc, no heap, and no library calls (`xelp.o` has no undefined symbols)
 - Supports multiple independent instances -- one per UART, no globals. Every callback receives its instance, and each instance can carry a pointer to your own data (`XELP_SET_APP_PTR`), so one output function serves every port
 - Runs scripts: command sequences saved as const strings (ROM-able; the parser never modifies its input) and run from C or from the CLI
 - Function dispatch tables make any C/C++ function callable from the CLI. Tables can be `const` and live in flash, and have no size limit
-- A real line editor: cursor keys, insert and delete, history, Ctrl+U, and masked input for secrets, with every terminal behaviour specified and tested ([terminal guide](docs/terminal.md))
+- A real line editor: cursor keys, insert and delete, history, Ctrl+U, and masked input for secrets, with every terminal behaviour specified and tested ([terminal guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md))
 - Built-in `help` command and live help listing (optional, compile-time removable)
 - Number parsing and printing without `printf` (`XelpStrToNum`, `XelpOutNum`, decimal and hex, `long` by default)
 - A portable C++11 wrapper (`XelpCLI.h`) and an Arduino layer (`XelpArduino.h`), with copy-ready examples for POSIX, Arduino, ESP32, ESP-IDF, the Pico SDK and bare metal (still no memory allocation)
@@ -47,8 +47,8 @@ console. xelp replaces that with a proper CLI that:
 ## Quick Start (Pure C)
 
 The core of a console in C. For Arduino, PlatformIO, ESP-IDF, the Pico SDK and
-Linux, see [Quick start by platform](docs/quickstart.md). Once it runs, the
-[terminal guide](docs/terminal.md) shows what each key does.
+Linux, see [Quick start by platform](https://github.com/deftio/xelp/blob/v0.4.5/docs/quickstart.md). Once it runs, the
+[terminal guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md) shows what each key does.
 
 Add these three files to your project: `xelp.c`, `xelp.h`, `xelpcfg.h`.
 For C++, see [Quick Start (C++)](#quick-start-c) below.
@@ -122,16 +122,16 @@ XELP_SET_VAL_CLI_PROMPT(cli, "mydev>");   /* C++: cli.setPrompt("mydev>") */
 The prompt is stored by pointer, not copied. It must be a null-terminated
 string that stays valid while it is the prompt (string literal, static, or
 global -- not a stack buffer that goes out of scope). See
-[TIO-21](docs/terminal.md#the-prompt).
+[TIO-21](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md#the-prompt).
 
 Coming from 0.3.x? The callbacks, number functions and C++ wrapper changed in
-0.4.0. See [Migrating to 0.4.0](docs/migration-0.4.md).
+0.4.0. See [Migrating to 0.4.0](https://github.com/deftio/xelp/blob/v0.4.5/docs/migration-0.4.md).
 
 ## Quick Start (C++)
 
 The C++ wrapper `XelpCLI.h` is plain C++11 with no heap and no standard
 library. Start from the example for your platform in
-[examples/cpp/](examples/cpp/), change the lines marked `PORT:`, and add
+[examples/cpp/](https://github.com/deftio/xelp/tree/v0.4.5/examples/cpp/), change the lines marked `PORT:`, and add
 commands to `commands.cpp`.
 
 `XELP_CMD` binds a named handler in a command table, and `XELP_KEY` does the
@@ -153,14 +153,13 @@ static XELPRESULT cmd_led(XelpCLI& c, int argc, const char** argv) {
     return XELP_S_OK;
 }
 
-static constexpr XelpCLI::Cmd kCmds[] = {
-    XELP_CMD(cmd_led, "led", "led <n> on|off"),
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE(kCmds,
+    XELP_CMD(cmd_led, "led", "led <n> on|off")
+);
 
 XelpCLI cli;
 
-void start()         { cli.init("My Device", &out); cli.commands(kCmds); }
+void start()         { cli.init("My Device", &out); cli.commands(kCmds); cli.prompt(); }
 void on_byte(char c) { cli.parseKey(c); }
 ```
 
@@ -170,11 +169,11 @@ On Arduino, `XelpArduino.h` binds a console to a `Stream`:
 #include <XelpArduino.h>
 
 XelpArduino cli;
-void setup() { Serial.begin(115200); cli.begin("My Device", Serial); cli.commands(kCmds); }
+void setup() { Serial.begin(115200); cli.begin("My Device", Serial); cli.commands(kCmds); cli.prompt(); }
 void loop()  { cli.poll(); }
 ```
 
-See the [C++ guide](docs/cpp-guide.md).
+See the [C++ guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/cpp-guide.md).
 
 ## Three Modes
 
@@ -191,9 +190,9 @@ Each switch key goes straight to its mode, from any mode.
 
 - **CLI**: Line-buffered input with prompt. Type commands, press ENTER.
 - **KEY**: Each keypress triggers a command immediately. For menus.
-- **THR**: Typed keys are forwarded one byte at a time to another peripheral. For debugging modems, serial devices. Multi-byte keys such as arrows are decoded and not forwarded, so use your own transport route for binary data ([TIO-18](docs/terminal.md#modes-cli-key-and-thr)).
+- **THR**: Typed keys are forwarded one byte at a time to another peripheral. For debugging modems, serial devices. Multi-byte keys such as arrows are decoded and not forwarded, so use your own transport route for binary data ([TIO-18](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md#modes-cli-key-and-thr)).
 
-Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI when it is compiled in. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set. When the target mode is unavailable or already active, the key is handled by the current mode like any other key: for example, Ctrl+T in THR is passed through ([TIO-04](docs/terminal.md#modes-cli-key-and-thr)).
+Mode switch keys are configurable in `xelpcfg.h`. CTRL-P always reaches CLI when it is compiled in. ESC enters KEY mode when a key table or a default key handler is set, and CTRL-T enters THR when a pass-through function is set. When the target mode is unavailable or already active, the key is handled by the current mode like any other key: for example, Ctrl+T in THR is passed through ([TIO-04](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md#modes-cli-key-and-thr)).
 
 ## Scripting
 
@@ -218,35 +217,35 @@ use and your own buffers are not included. xelp's source has no mutable
 globals, and its static RAM (`.data` + `.bss`) measures 0 on every target
 whose toolchain reports it (18 of 22), so RAM grows with the instances you
 create. On SDCC's 8051 small model, parameters and locals also live in
-fixed memory ([Porting: 8051](docs/porting.md#8051-sdcc)). The largest
+fixed memory ([Porting: 8051](https://github.com/deftio/xelp/blob/v0.4.5/docs/porting.md#8051-sdcc)). The largest
 builds are on 8-bit compilers without stack-relative addressing (8051).
 `make size-report` regenerates this table and `build/sizes.json`.
 
 <!-- Build Size Table -->
-| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.3 | KEY RAM | CLI RAM | FULL RAM |
+| CPU | Width | Compiler | KEY code | CLI code | FULL code | FULL vs 0.4.4 | KEY RAM | CLI RAM | FULL RAM |
 |-----|------:|----------|---------:|---------:|----------:|---------:|--------:|--------:|---------:|
-| AVR (ATtiny85) | 8 | avr-gcc | 950 | 5499 | 7272 | +0 | 33 | 113 | 507 |
-| AVR (ATmega328P) | 8 | avr-gcc | 956 | 5603 | 7422 | +0 | 33 | 113 | 507 |
-| 6502 | 8 | cc65 | 1775 | 9208 | 12242 | +0 | 33 | 113 | 507 |
-| Z80 | 8 | SDCC | 1783 | 9923 | 12855 | +0 | 33 | 113 | 507 |
-| 6800 (HC08) | 8 | SDCC | 2061 | 11217 | 14573 | +0 | 33 | 113 | 507 |
-| MCS-51 (8051) | 8 | SDCC | 2202 | 12889 | 16894 | +0 | 37 | 122 | 516 |
-| MSP430 | 16 | msp430-gcc | 756 | 4823 | 6450 | +0 | 34 | 114 | 508 |
-| 68HC11 | 16 | m68hc11-gcc | 1811 | 9441 | 12852 | +0 | 43 | 123 | 525 |
-| ARM Thumb | 32 | arm-none-eabi-gcc | 508 | 3413 | 4578 | +0 | 60 | 156 | 560 |
-| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 541 | 3369 | 4602 | +0 | 60 | 156 | 560 |
-| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 653 | 3866 | 5243 | +0 | 60 | 156 | 560 |
-| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 668 | 4059 | 5456 | +0 | 60 | 156 | 560 |
-| m68k | 32 | m68k-linux-gnu-gcc | 708 | 4507 | 5964 | +0 | 60 | 154 | 558 |
-| ARM32 | 32 | arm-none-eabi-gcc | 900 | 5301 | 7046 | +0 | 60 | 156 | 560 |
-| x86-32 | 32 | GCC | 1040 | 6366 | 8298 | +0 | 60 | 156 | 560 |
-| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1136 | 6704 | 8712 | +0 | 60 | 156 | 560 |
-| PowerPC | 32 | powerpc-linux-gnu-gcc | 1400 | 8028 | 10317 | +0 | 60 | 156 | 560 |
-| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 660 | 4581 | 6192 | +0 | 96 | 224 | 632 |
-| x86-64 | 64 | Clang | 1021 | 6657 | 8936 | +0 | 96 | 224 | 632 |
-| x86-64 | 64 | GCC | 1025 | 6546 | 8543 | +0 | 96 | 224 | 632 |
-| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1244 | 7133 | 9246 | +0 | 96 | 224 | 632 |
-| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1248 | 7632 | 10056 | +0 | 96 | 224 | 632 |
+| AVR (ATtiny85) | 8 | avr-gcc | 1294 | 5937 | 7786 | +514 | 35 | 115 | 509 |
+| AVR (ATmega328P) | 8 | avr-gcc | 1304 | 6045 | 7956 | +534 | 35 | 115 | 509 |
+| Z80 | 8 | SDCC | 2198 | 10617 | 13659 | +804 | 35 | 115 | 509 |
+| 6502 | 8 | cc65 | 2390 | 9880 | 13000 | +758 | 35 | 115 | 509 |
+| 6800 (HC08) | 8 | SDCC | 2668 | 11830 | 15291 | +718 | 35 | 115 | 509 |
+| MCS-51 (8051) | 8 | SDCC | 2857 | 13593 | 17756 | +862 | 39 | 124 | 518 |
+| MSP430 | 16 | msp430-gcc | 1016 | 5157 | 6832 | +382 | 36 | 116 | 510 |
+| 68HC11 | 16 | m68hc11-gcc | 2592 | 10316 | 13826 | +974 | 47 | 127 | 529 |
+| ARM Thumb | 32 | arm-none-eabi-gcc | 812 | 3829 | 5054 | +476 | 64 | 160 | 564 |
+| Xtensa LX7 (ESP32-S3) | 32 | xtensa-esp-elf-gcc | 850 | 3745 | 5074 | +472 | 64 | 160 | 564 |
+| Xtensa LX106 (ESP8266) | 32 | xtensa-lx106-elf-gcc | 993 | 4298 | 5731 | +488 | 64 | 160 | 564 |
+| RISC-V (rv32) | 32 | riscv64-unknown-elf-gcc | 1012 | 4511 | 5962 | +506 | 64 | 160 | 564 |
+| m68k | 32 | m68k-linux-gnu-gcc | 1026 | 4929 | 6452 | +488 | 64 | 158 | 562 |
+| ARM32 | 32 | arm-none-eabi-gcc | 1356 | 5901 | 7718 | +672 | 64 | 160 | 564 |
+| x86-32 | 32 | GCC | 1537 | 7005 | 8976 | +678 | 64 | 160 | 564 |
+| MIPS32 | 32 | mipsel-linux-gnu-gcc | 1632 | 7344 | 9416 | +704 | 64 | 160 | 564 |
+| PowerPC | 32 | powerpc-linux-gnu-gcc | 2028 | 8840 | 11205 | +888 | 64 | 160 | 564 |
+| RISC-V (rv64) | 64 | riscv64-linux-gnu-gcc | 998 | 5019 | 6686 | +494 | 104 | 224 | 632 |
+| x86-64 | 64 | GCC | 1437 | 7069 | 9134 | +591 | 104 | 224 | 632 |
+| x86-64 | 64 | Clang | 1496 | 7294 | 9634 | +698 | 104 | 224 | 632 |
+| MIPS64 | 64 | mips64el-linux-gnuabi64-gcc | 1744 | 8304 | 10760 | +704 | 104 | 224 | 632 |
+| AArch64 (ARM64) | 64 | aarch64-linux-gnu-gcc | 1768 | 7929 | 10106 | +860 | 104 | 224 | 632 |
 <!-- Build Size Table -->
 
 Every row comes from the same Docker cross-build (`tools/Dockerfile.crossbuild`);
@@ -258,13 +257,13 @@ predecessors have run on several of these platforms, but not all of them.
 All compile-time options (buffer size, key mappings, prompt, escape
 characters, register count) are controlled via `#define` flags in
 `src/xelpcfg.h`. See the
-[Build Profiles &amp; Configuration Guide](docs/build-profiles.md).
+[Build Profiles &amp; Configuration Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/build-profiles.md).
 
 ### Build profiles
 
-xelp is modular -- enable only what you need. `xelpcfg.h` turns every feature on, so a profile is an `xelp_ovr.h` that `#undef`s what you leave out (see [Configuration](docs/configuration.md#config-override)). The KEY, CLI and Full profiles below are the KEY, CLI and FULL columns of the size table.
+xelp is modular -- enable only what you need. `xelpcfg.h` turns every feature on, so a profile is an `xelp_ovr.h` that `#undef`s what you leave out (see [Configuration](https://github.com/deftio/xelp/blob/v0.4.5/docs/configuration.md#config-override)). The KEY, CLI and Full profiles below are the KEY, CLI and FULL columns of the size table.
 
-With no override you get Full, every feature on: about 4.6 KB on ARM Thumb and 560 bytes of RAM per console on a 32-bit target. When size matters, CLI is the usual trimmed build (about 3.4 KB on ARM Thumb). On 8-bit parts RAM is usually the tighter limit: a Full console on AVR needs 507 bytes, mostly history and the argv scratch buffer, and CLI needs 113.
+With no override you get Full, every feature on: about 4.9 KB on ARM Thumb and 564 bytes of RAM per console on a 32-bit target. When size matters, CLI is the usual trimmed build (about 3.7 KB on ARM Thumb). On 8-bit parts RAM is usually the tighter limit: a Full console on AVR needs 509 bytes, mostly history and the argv scratch buffer, and CLI needs 115.
 
 #### KEY only (~1 KB)
 
@@ -318,13 +317,13 @@ Everything: the default `xelpcfg.h` with no override. It adds history, argv
 parsing, number output and THR pass-through mode, which forwards typed keys
 to another peripheral such as a modem or radio module, so you can send it
 raw commands (such as AT commands). THR forwards decoded keys, not a raw
-byte stream: see [THR mode](docs/terminal.md#modes-cli-key-and-thr) (TIO-18).
+byte stream: see [THR mode](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md#modes-cli-key-and-thr) (TIO-18).
 
 `XELP_ENABLE_FULL` is a narrower shorthand: it forces CLI, KEY, THR and help
 on whatever the override says, and leaves the other options as they are.
 
 Every flag is independent -- mix and match. For the full reference see
-[Build Profiles &amp; Configuration Guide](docs/build-profiles.md).
+[Build Profiles &amp; Configuration Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/build-profiles.md).
 
 ## Porting
 
@@ -335,7 +334,7 @@ xelp compiles on anything with a C89 compiler. To port:
 3. Call `XELP_SET_FN_OUT()` and `XelpParseKey()` -- that's it
 
 No assembly. No platform `#ifdefs` (except optional SDCC `__reentrant`).
-See [Porting Guide](docs/porting.md).
+See [Porting Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/porting.md).
 
 ## Architecture Support
 
@@ -361,28 +360,28 @@ Docker cross-compilation (`tools/Dockerfile.crossbuild`):
 
 ## Documentation
 
-- [Quick start by platform](docs/quickstart.md) -- install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal and Linux
-- [Terminal guide](docs/terminal.md) -- what each key does: editing, history, masked input, mode switches, line endings, and transport behavior
-- [Tutorial](docs/tutorial.md) -- step-by-step introduction to xelp
-- [Examples](docs/examples.md) -- annotated code for various platforms
-- [API Reference](docs/api-reference.md) -- all public functions, macros, types
-- [Build Profiles &amp; Configuration Guide](docs/build-profiles.md) -- feature system and compile-time options
-- [Configuration Quick Reference](docs/configuration.md) -- all `#define` flags at a glance
-- [Porting Guide](docs/porting.md) -- bringing up xelp on a new platform
-- [C++ Guide](docs/cpp-guide.md) -- the `XelpCLI` wrapper and `XelpArduino`
-- [Migrating to 0.4.0](docs/migration-0.4.md) -- every API change from 0.3.x
-- [Testing Guide](docs/testing.md) -- test targets and the JumpBug framework
-- [Release Management](release_management.md) -- versioning, CI, release workflow
-- [Tools](tools/README_TOOLS.md) -- build utilities and code generators
-- [Contributing](CONTRIBUTING.md) -- how to contribute
+- [Quick start by platform](https://github.com/deftio/xelp/blob/v0.4.5/docs/quickstart.md) -- install and a first console on Arduino, PlatformIO, ESP-IDF, the Pico SDK, bare metal and Linux
+- [Terminal guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/terminal.md) -- what each key does: editing, history, masked input, mode switches, line endings, and transport behavior
+- [Tutorial](https://github.com/deftio/xelp/blob/v0.4.5/docs/tutorial.md) -- step-by-step introduction to xelp
+- [Examples](https://github.com/deftio/xelp/blob/v0.4.5/docs/examples.md) -- annotated code for various platforms
+- [API Reference](https://github.com/deftio/xelp/blob/v0.4.5/docs/api-reference.md) -- all public functions, macros, types
+- [Build Profiles &amp; Configuration Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/build-profiles.md) -- feature system and compile-time options
+- [Configuration Quick Reference](https://github.com/deftio/xelp/blob/v0.4.5/docs/configuration.md) -- all `#define` flags at a glance
+- [Porting Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/porting.md) -- bringing up xelp on a new platform
+- [C++ Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/cpp-guide.md) -- the `XelpCLI` wrapper and `XelpArduino`
+- [Migrating to 0.4.0](https://github.com/deftio/xelp/blob/v0.4.5/docs/migration-0.4.md) -- every API change from 0.3.x
+- [Testing Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/testing.md) -- test targets and the JumpBug framework
+- [Release Management](https://github.com/deftio/xelp/blob/v0.4.5/release_management.md) -- versioning, CI, release workflow
+- [Tools](https://github.com/deftio/xelp/blob/v0.4.5/tools/README_TOOLS.md) -- build utilities and code generators
+- [Contributing](https://github.com/deftio/xelp/blob/v0.4.5/CONTRIBUTING.md) -- how to contribute
 
 ## AI / LLM Integration
 
 If you use AI coding agents (Claude Code, Cursor, Copilot, etc.), xelp
 provides machine-readable context files for accurate code generation:
 
-- [AGENTS.md](AGENTS.md) -- comprehensive coding reference: architecture, function signatures, parser internals, setup patterns, testing, common mistakes
-- [llms.txt](llms.txt) -- project overview and full documentation index ([llmstxt.org](https://llmstxt.org) format)
+- [AGENTS.md](https://github.com/deftio/xelp/blob/v0.4.5/AGENTS.md) -- comprehensive coding reference: architecture, function signatures, parser internals, setup patterns, testing, common mistakes
+- [llms.txt](https://github.com/deftio/xelp/blob/v0.4.5/llms.txt) -- project overview and full documentation index ([llmstxt.org](https://llmstxt.org) format)
 
 ## Contributing
 
@@ -397,7 +396,7 @@ make validate    # must pass, zero warnings
 make check       # before pushing: also GitHub settings, Arduino, SDK examples, Cortex-M0 links and CodeQL
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines: coding standards,
+See [CONTRIBUTING.md](https://github.com/deftio/xelp/blob/v0.4.5/CONTRIBUTING.md) for full guidelines: coding standards,
 what we welcome, branch model, and the release process.
 
 ## Building and Testing (contributors)
@@ -423,11 +422,11 @@ make clean-all      # clean tests + all examples
 ```
 
 75 test units, 2495 test cases in the default build, 100% line coverage of `xelp.c`. See the
-[Testing Guide](docs/testing.md) for every test target.
+[Testing Guide](https://github.com/deftio/xelp/blob/v0.4.5/docs/testing.md) for every test target.
 
 Feature profile sizes: `dev/size_profiles.sh` (uses Docker for ARM Cortex-M0, falls back to host GCC).
 
-Releases: see [Release Management](release_management.md).
+Releases: see [Release Management](https://github.com/deftio/xelp/blob/v0.4.5/release_management.md).
 
 ## Repository Structure
 
@@ -446,8 +445,8 @@ xelp/
 
 ## Security, conduct and privacy
 
-- **Security** - report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
-- **Code of conduct** - [Contributor Covenant 2.1](CODE_OF_CONDUCT.md).
+- **Security** - report vulnerabilities privately; see [SECURITY.md](https://github.com/deftio/xelp/blob/v0.4.5/SECURITY.md).
+- **Code of conduct** - [Contributor Covenant 2.1](https://github.com/deftio/xelp/blob/v0.4.5/CODE_OF_CONDUCT.md).
 - **Privacy** - xelp collects no data and makes no network connections. It keeps only what your application gives it, in each console instance.
 
 ## History
@@ -456,6 +455,6 @@ Xelp was first built for some embedded projects in the late 90s (though under di
 
 ## License
 
-BSD 2-Clause. See [LICENSE.txt](LICENSE.txt).
+BSD 2-Clause. See [LICENSE.txt](https://github.com/deftio/xelp/blob/v0.4.5/LICENSE.txt).
 
 Copyright (c) 2005-2026, M. A. Chatterjee

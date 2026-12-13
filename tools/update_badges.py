@@ -3,7 +3,11 @@
 update_badges.py -- Update shields.io version badges in project files.
 
 Reads the version from build/xelp_version.yaml and replaces all
-badge/version-{ANY}-blue.svg patterns in the target files.
+badge/version-{ANY}-blue.svg patterns in the target files.  It also
+re-pins README links of the form github.com/deftio/xelp/blob/vX.Y.Z/...
+(and tree/) to the release tag: the README ships inside the PlatformIO,
+Arduino and ESP-IDF packages without docs/, so its links must be absolute,
+and pinned so they describe the release that was installed.
 
 Usage:
     python3 tools/update_badges.py
@@ -20,6 +24,7 @@ DEFAULT_VERSION_FILE = "build/xelp_version.yaml"
 DEFAULT_FILES = ["README.md", "pages/index.html"]
 
 BADGE_PATTERN = re.compile(r'badge/version-[^-]+-blue\.svg')
+LINK_PATTERN = re.compile(r'(github\.com/deftio/xelp/(?:blob|tree)/)v\d+\.\d+\.\d+/')
 
 
 def read_version(path):
@@ -52,6 +57,7 @@ def update_file(path, version, dry_run=False):
 
     replacement = f'badge/version-{version}-blue.svg'
     updated = BADGE_PATTERN.sub(replacement, original)
+    updated = LINK_PATTERN.sub(lambda m: f'{m.group(1)}v{version}/', updated)
 
     if updated == original:
         sys.stderr.write(f"  {path}: already up to date\n")

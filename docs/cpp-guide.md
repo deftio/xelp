@@ -33,13 +33,31 @@ XelpCLI cli;
 void start() {
     cli.init("My Device", &out);
     cli.commands(kCmds);          /* help is built in */
+    cli.prompt();                 /* the first prompt */
 }
 void on_byte(char c) { cli.parseKey(c); }   /* from your input loop */
 ```
 
 `XelpCLI::init(about, out)` resets the console and installs its output
 callback. On Arduino, `XelpArduino::begin(about, stream)` resets the console
-and binds its input and output stream.
+and binds its input and output stream. `prompt()` prints the prompt the way
+Enter does, for the first one.
+
+## Sessions and settings
+
+* **`restart()`** - starts a new session on a configured console, for
+  example when a new peer connects over BLE. It clears the line, history,
+  key decoder, registers and an echo mask, and returns to the starting mode.
+  Tables, callbacks, prompt, hooks, `appPtr()`, mute and echo off are kept
+  (and on Arduino the stream and CR LF setting). Use it instead of replaying
+  `init()` and the whole setup. [Terminal contract](terminal.md#lost-bytes-reconnects-and-several-consoles)
+* **`discardInput()`** - drops a damaged partial line and keeps history, for
+  lost bytes on a connection that continues.
+* **Settings must match** - `XELP_CMDBUFSZ`, the feature switches and the
+  other settings change the console's layout, so build `xelp.c` and the code
+  that declares consoles with the same ones. If they differ, `init()` and
+  `begin()` return `XELP_E_LAYOUT` (`begin()` also prints why on its stream),
+  and the console does nothing.
 
 ## Commands
 
@@ -51,8 +69,21 @@ console, pass the array to `cli.commands(kCmds)`. Several consoles can share
 the array because each stores a pointer to it.
 
 `XELP_CMD_TABLE` and `XELP_KEY_TABLE` were introduced in 0.4.4 and work with
-both wrappers. To export a table to another source file, define the array
-explicitly with `XELP_FUNC_ENTRY_LAST` and declare it `extern` in the header.
+both wrappers. For a table used from other source files, define it once with
+`XELP_CMD_TABLE_EXTERN` (or `XELP_KEY_TABLE_EXTERN`, since 0.4.5) and declare
+it in a header:
+
+```cpp
+/* commands.h */
+extern const XelpCLI::Cmd kCommands[];
+
+/* commands.cpp */
+XELP_CMD_TABLE_EXTERN(kCommands,
+    XELP_CMD(cmd_led, "led", "led <n> on|off")
+);
+```
+
+The extern form is still `constexpr`, so the table is built at compile time.
 
 Introduced in 0.4.4, `XELP_CMD(handler, name, help)` creates a table entry for
 any of these named, non-overloaded functions. The macro reports the accepted
@@ -96,7 +127,7 @@ the console is in [KEY mode](terminal.md#modes-cli-key-and-thr).
 
 ## Unknown commands
 
-Unknown commands go to one hook per console: `cli.onUnknown(&f)` with `XELPRESULT f(XelpCLI&, const char* line, int len)`. It gets the raw line, and its result lands in `r0()`. `nullptr` clears it. With no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`.
+Unknown commands go to one hook per console: `cli.onUnknown(&f)` with `XELPRESULT f(XelpCLI&, const char* line, int len)`, or a C-signature `XELPRESULT f(XELP*, const char* line, int len)`. It gets the raw line, and its result lands in `r0()`. `nullptr` clears it, and the last registration wins. With no hook, an unknown command leaves `XELP_E_CMDNOTFOUND` in `r0()`. `setDefaultCommandHandler(f)` is the same hook under the C name (`XELP_SET_FN_DEF_CLI`).
 
 ## Lambdas
 
@@ -151,10 +182,11 @@ Copies (copy constructor, assignment) copy the configuration and the current lin
 
 ## Arduino
 
-For a character terminal that needs CR LF, call `cli.crlf(true)` after
-`begin()`. The adapter converts bare LF on its normal stream and preserves
-existing CR LF across writes. A separately bound error stream keeps its own
-line endings. [Terminal contract](terminal.md#line-endings)
+Lines end in CR LF on an `XelpArduino`: xelp's own output (Enter, help) is
+converted to match `Print::println()`. The adapter converts bare LF on its
+normal stream and preserves existing CR LF across writes. `begin()` turns this
+on; call `crlf(false)` after it for a peer that needs bare LF. A separately
+bound error stream keeps its own line endings. [Terminal contract](terminal.md#line-endings)
 
 ```cpp
 #include <XelpArduino.h>
@@ -168,14 +200,14 @@ XELP_CMD_TABLE(kCmds,
     XELP_CMD(cmd_temp, "temp", "read sensor")
 );
 
-void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
+void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); usb.prompt(); }
 void loop()  { usb.poll(); }
 ```
 
-* **`begin(about, stream)`** - resets the console and binds a `Stream`. `poll()` reads the stream, and `errOutput(stream)` sends diagnostics elsewhere.
+* **`begin(about, stream)`** - resets the console and binds a `Stream`. `poll()` reads the stream, and `errOutput(stream)` sends diagnostics elsewhere. Set xelp options as build flags, not with `#define` in the sketch ([quick start](quickstart.md#changing-a-setting)); a mismatch makes `begin()` print why and return `XELP_E_LAYOUT`.
 * **Handlers** can take `XelpArduino&` for Arduino printing or `XelpCLI&` for portable code. One table can mix both `XELP_CMD` forms and raw C handlers. A raw handler reaches the adapter with `XelpArduino::from(x)`.
 * **`write(uint8_t)`** - every `Print` call ends here, so output goes through the console (mute applies) to that console's stream.
-* **Arduino-only handlers** - a table that uses `XelpArduino&` handlers belongs on an `XelpArduino`. On a plain `XelpCLI`, those entries return `XELP_E_ERR` instead of running.
+* **Arduino-only handlers** - a table that uses `XelpArduino&` handlers belongs on an `XelpArduino`. On a plain `XelpCLI`, those entries return `XELP_E_ERR` instead of running and write `xelp: this command needs an XelpArduino console` to the error channel. The table is a plain array of `XelpCLI::Cmd`, which is what lets it be shared, declared `extern` and walked by C, so the wrapper type is not part of it and this cannot be caught at compile time.
 
 ## Rules that keep it safe
 

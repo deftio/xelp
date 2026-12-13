@@ -37,7 +37,7 @@ BUILD_DIR=build
 INCLUDES=\
     -I$(LIB_DIR)\
 
-.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes size-report lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release hw-esp32s3 pages pages-check
+.PHONY: help tests tests-unsigned-char tests-sanitize m0-check clean clean-all coverage version fuzz fuzz-parsekey fuzz-parse fuzz-buf2argv examples example validate prerelease funcsizes sizes size-report lint check-symlinks arduino codeql tests-cpp symcheck tests-profiles tests-compile tests-config clean-cache cpp-examples sdk-examples check tests-release fuzz-release gh-settings release hw-esp32s3 pages pages-check
 
 #=======================================================================
 # Default target: print available targets
@@ -52,6 +52,7 @@ help:
 	@echo "  make tests-profiles  Unit tests rebuilt in other feature profiles (tests/profiles/)"
 	@echo "  make tests-sanitize  C and C++ unit suites (and every profile) under ASan + UBSan"
 	@echo "  make tests-compile   Positive and negative compile tests (tests/compile/)"
+	@echo "  make tests-config    Switch spellings (=0 is off) and app/library settings mismatch (tests/config/)"
 	@echo "  make symcheck     Fail on any undefined symbol in standalone xelp.o (SYMCHECK_ARGS=\"--strict --m0\")"
 	@echo "  make m0-check     Cortex-M0: symcheck --m0 plus freestanding C and C++ links (Docker)"
 	@echo "  make examples     Build all examples (no interactive launch)"
@@ -192,6 +193,12 @@ tests-sanitize:
 tests-compile:
 	@bash tools/compile-tests.sh
 
+# Settings tests that need their own flags: every spelling of every on/off
+# switch, and applications built with other settings than xelp.o, which
+# XelpInit must refuse without writing (issue #36).
+tests-config:
+	@bash tools/config-tests.sh
+
 #-----------------------------------------------------------------------
 # C++ wrapper tests.  Needs a real GCC (brew install gcc on macOS, where
 # g++ is Apple clang) and clang++.  See tools/cpp-check.sh.
@@ -262,6 +269,7 @@ lint:
 	fi
 	@bash tools/script-lint.sh
 	@python3 tools/xelp_parser_sm_gen.py --check $(LIB_DIR)/xelp.c
+	@python3 tools/readme-links-check.py
 
 #=======================================================================
 # Repository hygiene.  The Arduino Library Manager rejects any release that
@@ -374,7 +382,7 @@ release:
 io-contract: tests tests-profiles tests-cpp
 	@python3 tools/check_terminal_rules.py --build-dir $(BUILD_DIR)
 
-validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-cpp symcheck examples cpp-examples tests-release io-contract
+validate: check-symlinks lint tests tests-unsigned-char tests-profiles tests-sanitize tests-compile tests-config tests-cpp symcheck examples cpp-examples tests-release io-contract
 	@echo ""
 	@echo "--- Coverage gate ---"
 	@echo "  ($(CC), $(GCOV))"

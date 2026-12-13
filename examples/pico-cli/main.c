@@ -250,7 +250,7 @@ int main(void)
 
     XelpOut(&cli, XELP_BANNER_STR, 0);
     XelpHelp(&cli);
-    XelpParseKey(&cli, '\n');  /* show initial prompt */
+    XelpPrompt(&cli);          /* show initial prompt */
 
     for (;;) {
         int c = getchar_timeout_us(0);

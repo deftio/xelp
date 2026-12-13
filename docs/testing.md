@@ -17,6 +17,7 @@ last group, and also enforces 100% line coverage of `xelp.c`.
 | `make io-contract` | Every rule in [the terminal contract](terminal.md) is indexed, and an assertion labelled with its ID ran and passed in each build that must test it (read from the test logs, so it runs last) |
 | `make tests-sanitize` | The C suite (default, unsigned char, every profile) and the C++ suite under AddressSanitizer and UndefinedBehaviorSanitizer, every report fatal |
 | `make tests-compile` | Files in `tests/compile/` that must compile, and files that must fail to compile |
+| `make tests-config` | Every spelling of every switch (`-DX`, `=1`, `=0`, `#undef`) in C89 on each compiler, and programs in `tests/config/` built with settings that differ from `xelp.c`, which must get `XELP_E_LAYOUT` and write nothing outside their own object (ASan and UBSan where available) |
 | `make tests-cpp` | The C++ wrapper with g++ and clang++, C++11 and C++17, freestanding, and against an Arduino stub |
 | `make symcheck` | No undefined symbols in a standalone `xelp.o`, across profiles and optimization levels |
 | `make examples` | Builds the POSIX C examples and `examples/cpp/posix` |

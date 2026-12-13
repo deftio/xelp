@@ -18,7 +18,7 @@ for embedded systems. Pure C, zero dynamic memory, no OS, no stdlib.
 Three files: `xelp.c`, `xelp.h`, `xelpcfg.h`. Compiles on 8-bit
 through 64-bit targets with any C89+ compiler. An optional C++ wrapper
 (`XelpCLI.h`) and Arduino layer (`XelpArduino.h`) sit on top.
-Version 0.4.4.
+Version 0.4.5.
 
 This file is meant to be enough to use xelp correctly without reading
 `src/`. The behavior described here and in the linked guides is
@@ -48,6 +48,9 @@ What a console built with xelp does, before any detail:
   table serves typed commands and scripts.
 - **Arguments and numbers** - read the raw line, iterate tokens, or get
   argc/argv; numbers parse as decimal or hex with overflow detection.
+- **Sessions** - `XelpRestart` starts a fresh session for a new user
+  (line, history, mask, mode) and keeps the setup; `XelpPrompt` prints
+  the first prompt.
 - **Prompts** - each console has its own prompt (`xelp>` by default),
   changeable at any time: `ser1>` and `ble>` on two ports, or
   `xelp-admin>` after a login.
@@ -74,8 +77,8 @@ when:
 - **There is no OS or heap** - it allocates nothing, links no libc
   (`xelp.o` has zero undefined symbols), and keeps all state in one
   `XELP` struct you own.
-- **The part is small** - from about 0.5 KB (KEY menus only) to about
-  4.6 KB of code with everything on (ARM Thumb), and 60 to 560 bytes of
+- **The part is small** - from about 0.8 KB (KEY menus only) to about
+  4.9 KB of code with everything on (ARM Thumb), and 64 to 564 bytes of
   RAM per console. Features compile out one by one.
 - **The same commands serve people and scripts** - a command table entry
   is callable interactively, from a const ROM script (`XelpParse`), and
@@ -178,9 +181,10 @@ static const XELPCLIFuncMapEntry cmds[] = {
 static XELP cli;
 
 void console_init(void) {
-    XelpInit(&cli, "my device");
+    XelpInit(&cli, "my device");   /* XELP_E_LAYOUT if built with other settings than xelp.c */
     XELP_SET_FN_OUT(cli, &out);
     XELP_SET_FN_CLI(cli, cmds);
+    XelpPrompt(&cli);              /* first prompt */
 }
 
 void console_byte(char c) { XelpParseKey(&cli, c); }  /* from the owner loop */
@@ -210,21 +214,24 @@ XELP_CMD_TABLE(kCmds,
 
 static XelpCLI cli;
 
-void console_init() { cli.init("my device", &out); cli.commands(kCmds); }
+void console_init() { cli.init("my device", &out); cli.commands(kCmds); cli.prompt(); }
 void console_byte(char c) { cli.parseKey(c); }
 ```
 
 On Arduino, `XelpArduino` binds a `Stream`: `begin("my device", Serial)`
 in `setup()` and `poll()` in `loop()` (see [Arduino layer](#arduino-layer-xelparduinoh)).
+Its output ends lines in CR LF by default.
 For a first console on a specific platform, start from
 [docs/quickstart.md](docs/quickstart.md) or `examples/cpp/<platform>/`.
 
 ### Defaults and size
 
 With no configuration every feature is on (the Full profile). Trim with
-an `xelp_ovr.h` and `-DXELP_CONFIG_OVERRIDE`; see
-[docs/build-profiles.md](docs/build-profiles.md). The usual trimmed
-build drops history, argv, number output and THR (about 3.4 KB on ARM
+build flags (`-DXELP_ENABLE_THR=0`) or an `xelp_ovr.h` and
+`-DXELP_CONFIG_OVERRIDE`; see [docs/build-profiles.md](docs/build-profiles.md).
+Build `xelp.c` and every file that declares a console with the same
+settings: `XelpInit` checks and returns `XELP_E_LAYOUT` otherwise. The usual trimmed
+build drops history, argv, number output and THR (about 3.7 KB on ARM
 Thumb). Link with `-ffunction-sections -fdata-sections` and
 `--gc-sections` so functions the application never calls are dropped.
 On 8-bit parts RAM is usually the tighter limit: history and the argv
@@ -261,6 +268,13 @@ checked by the build.
 - **One owner per instance.** One task or loop makes every call on an
   instance. Input from an interrupt or another task is handed to the
   owner through a queue. xelp has no locks and never blocks.
+- **Same settings on both sides.** The feature switches and sizes change
+  the layout of `XELP`, so `xelp.c` and the code that declares instances
+  must be built with the same ones. `XelpInit` compares a layout
+  signature from each side; on a mismatch it returns `XELP_E_LAYOUT` and
+  every later call on that instance does nothing. On Arduino, never
+  `#define` xelp options in the sketch (the library does not see them);
+  use build flags ([docs/quickstart.md](docs/quickstart.md#changing-a-setting)).
 
 ---
 
@@ -779,6 +793,12 @@ copied by value: rebind the copy's output and application pointer
 before driving another transport. Do not copy an instance while one of
 its handlers is running.
 
+`XelpRestart(ths)` starts a new session on a configured instance, for a
+new connection or user. It clears the line, key decoder, history,
+registers and an echo mask and returns to the starting mode; tables,
+callbacks, prompt, about text, app pointer, mute and echo off are kept.
+It sends nothing; call `XelpPrompt(ths)` to show the prompt.
+
 `XelpDiscardInput(ths)` silently cancels a partial line, key sequence
 and history browse. Use it for a transport that drops bytes or
 reconnects. Call it between input calls, not from inside a handler.
@@ -808,6 +828,7 @@ are positive.
 | `XELP_E_CMDBUFFULL` | -2    | Command buffer full           |
 | `XELP_E_CMDNOTFOUND`| -3    | Command not found in dispatch |
 | `XELP_E_OVERFLOW`   | -4    | Valid numeral outside the destination's range |
+| `XELP_E_LAYOUT`     | -5    | Instance built with other settings than `xelp.c`, or never initialized |
 
 `XELP_T_OK(r)` returns true if `r >= 0`.
 
@@ -870,7 +891,8 @@ for the complete lifecycle.
 
 ## Compile-time configuration
 
-Edit `src/xelpcfg.h`, or better, override settings in `xelp_ovr.h`
+Every switch below accepts `-DX`, `-DX=1` (on), `-DX=0` or `#undef X`
+(off); `=0` was ignored before 0.4.5. Edit `src/xelpcfg.h`, or better, override settings in `xelp_ovr.h`
 (see below). `xelpcfg.h` turns every feature on by default; `#undef` a
 flag to remove it.
 
@@ -1148,6 +1170,7 @@ Key fields (see `xelp.h` for full definition):
 ```c
 typedef struct XELP_tag {
     /* small, often-used fields first, buffers last (see the note below) */
+    unsigned int mLayout;            /* layout signature from XelpInit; always first */
     int       mCurMode;              /* CLI / KEY / THR */
     char      mOutEnable;            /* 0=mute, nonzero=normal */
     char      mEchoChar;             /* '\0'=normal, '\1'=off, else mask */
@@ -1201,10 +1224,10 @@ dozen bytes of a struct.
 ## Version information
 
 The version is one 32-bit hex value in `src/xelp.h`, packed as
-`0x00MMmmpp`. For 0.4.4 it is `0x00000404UL`.
+`0x00MMmmpp`. For 0.4.5 it is `0x00000405UL`.
 
 ```c
-#define XELP_VERSION      (0x00000404UL)  /* 0x00MMmmpp: 0.4.4 */
+#define XELP_VERSION      (0x00000405UL)  /* 0x00MMmmpp: 0.4.5 */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -1247,6 +1270,13 @@ xelp code.
 18. Using removed 0.3.x names: `XelpStr2Int`, `XelpParseNum`,
     `XelpNextInt`, `XelpArgInt`, `XelpArgvInt`. See
     [docs/migration-0.4.md](docs/migration-0.4.md).
+19. Building `xelp.c` and the application with different settings
+    (a `#define` in an Arduino sketch, a `-D` on only one file).
+    `XelpInit` returns `XELP_E_LAYOUT` and the console stays silent.
+20. Feeding `'\n'` to draw the first prompt. Call `XelpPrompt` /
+    `prompt()`; it touches no line, history or registers.
+21. Re-running the whole setup (`XelpInit` and every setter) for a new
+    session. Call `XelpRestart` / `restart()`.
 
 ---
 
@@ -1290,7 +1320,9 @@ void on_byte(char c) { cli.parseKey(c); }
 `XELP_CMD_TABLE(table, entry, ...)` and `XELP_KEY_TABLE(table, entry, ...)`
 (since 0.4.4) declare named `static constexpr` arrays and append the
 terminator. Choose the array names and register them with `commands()` or
-`keys()` after initialization.
+`keys()` after initialization. For a table shared across files, define it
+with `XELP_CMD_TABLE_EXTERN` / `XELP_KEY_TABLE_EXTERN` (since 0.4.5) and
+declare it `extern const XelpCLI::Cmd table[];` in a header.
 
 `XELP_CMD(f, name, help)` and `XELP_KEY(f, keycode, help)` (since 0.4.4)
 create a constant table entry for any of these named, non-overloaded
@@ -1333,10 +1365,11 @@ Main `XelpCLI` members:
 
 | Member | Purpose |
 |--------|---------|
-| `init(about, out, err = nullptr)` | Initialize or fully reset; `out`/`err` are `void(XELP*, char)` |
+| `init(about, out, err = nullptr)` | Initialize or fully reset; `out`/`err` are `void(XELP*, char)`. Returns `XELP_E_LAYOUT` on a settings mismatch |
+| `restart()`, `prompt()` | `XelpRestart`, `XelpPrompt` (since 0.4.5) |
 | `commands(table)`, `keys(table)` | Set CLI / KEY table (pointer stored, no copy, no limit) |
-| `onUnknown(fn)` | `XELPRESULT fn(XelpCLI&, const char* line, int len)`, raw span; `nullptr` clears |
-| `setDefaultCommandHandler(fn)`, `setDefaultKeyHandler(fn)` | C-signature defaults (last registration wins) |
+| `onUnknown(fn)` | `XELPRESULT fn(XelpCLI&, const char* line, int len)` or C `XELPRESULT fn(XELP*, const char*, int)`, raw span; `nullptr` clears; last registration wins |
+| `setDefaultCommandHandler(fn)`, `setDefaultKeyHandler(fn)` | C names: the first is the same hook as `onUnknown` |
 | `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler`, `setPrompt` | Callbacks and this console's prompt. Callbacks are typed (a wrong argument list does not compile); `nullptr` unbinds |
 | `setAppPtr(p)`, `appPtr()` | Application context (same slot as `XELP_SET_APP_PTR`) |
 | `static from(XELP* x)` | The `XelpCLI` behind a callback's `XELP*` |
@@ -1371,12 +1404,15 @@ XELP_CMD_TABLE(kCmds,
     XELP_CMD(cmd_temp, "temp", "read sensor")
 );
 
-void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); }
+void setup() { Serial.begin(115200); usb.begin("My Device", Serial); usb.commands(kCmds); usb.prompt(); }
 void loop()  { usb.poll(); }
 ```
 
 - **`begin(about, stream)`** - resets the console like `XelpCLI::init()` and binds a `Stream`
-  for input and output. Attach `setAppPtr()` after it.
+  for input and output. Attach `setAppPtr()` after it. On a settings
+  mismatch it prints why on the stream and returns `XELP_E_LAYOUT`.
+- **Line endings** - output ends lines in CR LF by default (since 0.4.5),
+  matching `println()`; `crlf(false)` after `begin()` for bare LF.
 - **`poll()`** - reads everything the stream has and feeds it in.
 - **`errOutput(stream)`** - sends `err()` / `XelpErr` text to another
   stream.
@@ -1443,6 +1479,7 @@ make tests-profiles # unit tests in each tests/profiles/*/xelp_ovr.h, plus every
 make io-contract  # every terminal rule (TIO-xx) passed in each build that must test it
 make tests-sanitize # C and C++ suites (and every profile) under ASan + UBSan
 make tests-compile  # must-build and must-fail compile tests (tests/compile/)
+make tests-config   # switch spellings; apps built with other settings than xelp.c
 make symcheck     # zero undefined symbols in standalone xelp.o
 make coverage     # coverage summary
 make fuzz         # libFuzzer fuzz testing (requires clang)
@@ -1513,6 +1550,7 @@ make io-contract    # terminal rules: a passing test per rule per required build
 make tests-sanitize # unit suites under ASan + UBSan
 make m0-check      # symcheck on M0, RV32, LX7, MSP430 + Cortex-M0 -nostdlib C/C++ links (Docker)
 make tests-compile  # positive and negative compile tests
+make tests-config   # switch forms and layout-mismatch programs
 make symcheck       # undefined-symbol check of xelp.o
 make examples       # build the POSIX examples
 make cpp-examples   # examples/cpp: identical commands, transcript, coverage
@@ -1640,20 +1678,28 @@ platform, and the C examples.
 
 ---
 
-## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.3)
+## Compiled sizes (Cortex-M0 Thumb -Os, 0.4.5)
 
-| Configuration | .text (bytes) | 0.4.2 |
+`make sizes`: `.text` of `xelp.o`, before the linker drops unused functions.
+
+| Configuration | .text (bytes) | 0.4.4 |
 |--------------|-------------:|------:|
-| KEY only | 468 | 484 |
-| CLI only | 2036 | 2156 |
-| CLI + line edit | 2471 | 2716 |
-| CLI + line edit + help + key | 3253 | 3529 |
-| + THR | 3289 | 3573 |
-| + argv + number output | 3978 | 4306 |
-| + history (everything on) | 4370 | 4914 |
+| KEY only | 760 | 468 |
+| CLI only | 2384 | 2036 |
+| CLI + line edit | 2831 | 2471 |
+| CLI + line edit + help + key | 3649 | 3253 |
+| + THR | 3681 | 3289 |
+| + argv + number output | 4426 | 3978 |
+| + history (everything on) | 4830 | 4370 |
 
-One console instance (`sizeof(XELP)`) on 32-bit targets is 60 bytes KEY
-only, 156 bytes with CLI, line edit and help, and 560 bytes with everything
+0.4.5 adds the layout check (about 20 bytes per public entry point) and
+`XelpRestart`, `XelpPrompt` and the address-taking `XelpInit` /
+`XelpCopy` functions. Linked with `--gc-sections`, an application that
+does not call `XelpRestart` or take those addresses drops about 170 bytes
+of that again.
+
+One console instance (`sizeof(XELP)`) on 32-bit targets is 64 bytes KEY
+only, 160 bytes with CLI, line edit and help, and 564 bytes with everything
 on (default buffers: 64-byte line, 4 history lines, 64-byte argv scratch).
 xelp itself keeps no static variables. `make size-report` measures every
 architecture.
@@ -1667,6 +1713,8 @@ Full size tables for 20+ architectures in [README.md](README.md).
 | Function | Purpose |
 |----------|---------|
 | `XelpInit(ths, aboutMsg)` | Initialize instance (clears callbacks and app ptr) |
+| `XelpRestart(ths)` | New session: clear line, history, mask, registers; keep the setup |
+| `XelpPrompt(ths)` | Print the prompt (CLI mode), for the first one |
 | `XelpCopy(dst, src)` | Copy a configured instance, rebasing its buffers |
 | `XelpDiscardInput(ths)` | Cancel a partial line or key sequence |
 | `XelpParseKey(ths, char)` | Feed one interactive character |

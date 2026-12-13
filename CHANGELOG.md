@@ -8,6 +8,118 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The version source of truth is `XELP_VERSION` in `src/xelp.h` (hex format).
 Versions always use three-component semver (e.g. `0.3.0`, never `0.3`).
 
+## [0.4.5] - 2026-12-13
+
+Fixes from the 0.4.4 review ([#36](https://github.com/deftio/xelp/issues/36)).
+The main fix stops a settings mismatch between the application and `xelp.c`
+from corrupting memory. The rest make configuration, line endings and session
+handling work the way a programmer would expect.
+
+### Behavior changes
+
+- **`XelpArduino` ends lines in CR LF by default.** xelp's own output (Enter,
+  help, `XelpCLI::println`) now matches Arduino's `Print::println()`, which
+  already wrote CR LF, so a raw terminal no longer shows mixed endings.
+  `begin()` turns conversion on; call `crlf(false)` after it for a peer that
+  needs bare LF.
+- **`=0` turns a feature off.** `-DXELP_ENABLE_THR=0` and
+  `#define XELP_ENABLE_THR 0` used to leave the feature on, because the
+  switches were tested with `#ifdef`. Every `XELP_ENABLE_*` switch,
+  `XELP_ENTER_LF` and `XELP_ENTER_CR` now treat `0` as off and an empty
+  definition or `1` as on, the same in `xelp.c` and in the headers.
+
+### Fixed
+
+- **A settings mismatch corrupted memory.** When the application and `xelp.c`
+  were built with different settings (a `#define` in an Arduino sketch, a
+  `-DXELP_CMDBUFSZ` on one file only), the two disagreed on the size and
+  layout of `XELP`, and `XelpInit` wrote past the application's object.
+  `XelpInit` and `XelpCopy` are now macros that pass a layout signature
+  computed from the caller's settings (`XELP_LAYOUT_SIG`: `sizeof(XELP)`, the
+  feature switches, buffer and register sizes and number types). On a
+  mismatch `XelpInit` writes only the first member, returns the new
+  `XELP_E_LAYOUT` (-5), and every function that takes the instance does
+  nothing and returns `XELP_E_LAYOUT`, so the console stays inert even if the
+  result is ignored. Same-sized layouts with different offsets are caught too.
+  `XelpCLI::init()` returns the result, and `XelpArduino::begin()` also prints
+  why on its stream. Plain functions named `XelpInit` and `XelpCopy` remain
+  for code that takes their address.
+- **Arduino IDE users could not change settings.** The quick start now
+  explains why a `#define` in the sketch never reaches the library and how to
+  set options for both: `build_opt.h` on the ESP32 cores, `--build-property`
+  with arduino-cli, `platform.local.txt`, and PlatformIO `build_flags`, each
+  checked against the pinned cores.
+- **A command that needs `XelpArduino` failed silently on a plain `XelpCLI`.**
+  It still returns `XELP_E_ERR` (the table is a plain array of
+  `XelpCLI::Cmd`, so this cannot be a compile error without breaking shared
+  and `extern` tables), and now also writes
+  `xelp: this command needs an XelpArduino console` to the error channel.
+- **README links broke in installed packages.** The PlatformIO, Arduino and
+  ESP-IDF packages ship `README.md` without `docs/`. Its links are now
+  absolute and pinned to the release tag; `tools/update_badges.py` moves the
+  pin at each release and `make lint` rejects a relative link. Fixed the
+  "mallocand" typo.
+
+### Added
+
+- **`XelpRestart()`** (`restart()` in C++) starts a new session on a
+  configured console, for a new connection or user, instead of replaying the
+  whole setup. What the remote user can change from the keyboard is reset
+  (line, key decoder, history, registers, an echo mask, the mode); what only
+  the application sets is kept (tables, callbacks, prompt, about text, app
+  pointer, mute, echo off; on Arduino also the stream and CR LF setting).
+- **`XelpPrompt()`** (`prompt()` in C++) prints the prompt the way Enter does,
+  for the first prompt. Examples used to feed a fake `'\n'`, which also went
+  through the line, history and `r0`.
+- **`XELP_CMD_TABLE_EXTERN` and `XELP_KEY_TABLE_EXTERN`** define a table with
+  external linkage (`extern constexpr`) for one declared in a header, so a
+  shared table no longer needs the hand-written array and terminator.
+- **`onUnknown()` takes a C-signature handler** as well as the `XelpCLI&`
+  form. `setDefaultCommandHandler()` is now the same hook under the C name.
+
+### Changed
+
+- **Size.** The layout check costs about 20 bytes per public entry point on
+  Cortex-M0: with everything on, `xelp.o` grows from 4370 to 4830 bytes, and
+  KEY only from 468 to 760, counting the new and address-taking functions,
+  about 170 bytes of which `--gc-sections` drops when they are unused.
+  `sizeof(XELP)` grows by one `unsigned int`.
+- **Examples** use `prompt()` / `XelpPrompt()` for the first prompt, and the
+  shared C++ example table uses `XELP_CMD_TABLE_EXTERN`. The ESP32 BLE example
+  calls `restart()` for each new peer instead of setting the console up again.
+- **Browser demo** - `pages/demo/console.wasm` is rebuilt from this source
+  (9684 bytes, was 9388) and starts with the prompt instead of a blank line.
+
+### Tests
+
+- `make tests-config` (part of `make validate`): every spelling of every
+  switch, alone and with its dependents, in C89 `-pedantic -Werror` on each
+  available compiler; and programs built with settings that differ from
+  `xelp.c` (smaller and larger buffers, other history depth, registers,
+  prompt, ENTER settings, and an equal-sized layout with different offsets),
+  in C and C++, under ASan and UBSan where available, checking that nothing
+  outside the application's object is written.
+- Unit tests for the layout check at every entry point (including an
+  uninitialized instance and the address-taking functions), `XelpPrompt`
+  (TIO-21) and `XelpRestart` (TIO-03, -04, -06, -08, -10, -11, -13, -21), and
+  terminal-profile checks of both in CLI-less builds.
+- C++ tests for `init()` results, `prompt()`, `restart()`, both `onUnknown`
+  forms, `extern` tables, the CR LF default and the wrong-wrapper message. The
+  ESP32-S3 BLE checks expect CR LF.
+
+### Documentation
+
+- Quick start, terminal contract, C++ guide, API reference, configuration,
+  build profiles, porting, AGENTS.md and llms.txt describe the layout check,
+  `=0`, the CR LF default, `XelpRestart`, `XelpPrompt` and the `_EXTERN`
+  macros.
+
+### Credits
+
+- The fixes, tests and documentation in this release were done with
+  substantial help from Anthropic's Claude (Claude Code), under the
+  maintainer's direction and review.
+
 ## [0.4.4] - 2026-12-12
 
 This patch adds optional shorthand for C++ and Arduino command and key tables.

@@ -184,13 +184,17 @@ static void setupConsole(XelpArduino& c, Stream& s, Console& ctx)
     ctx.out = &s;
 }
 
-/* A new BLE peer gets a fresh console: no draft, history, echo or stream
-   state from the previous one.  (discardInput() alone would keep history.) */
+/* A new BLE peer gets a fresh session: restart() clears the draft, history,
+   mask and mode and keeps the setup (table, hooks, context, stream).
+   (discardInput() alone would keep history.)  Streaming is this sketch's own
+   session state, so the sketch undoes it: its queue, flag, echo and mute. */
 static void bleSessionReset(void*)
 {
     gBleOut.clear();
     gBleCtx.streaming = false;
-    setupConsole(ble, gBleOut, gBleCtx);
+    ble.outputEnable(true);
+    ble.echo(XELP_ECHO_NORMAL);
+    ble.restart();
 }
 static void bleInputLost(void*)    { ble.err("ble: input lost, partial line discarded\r\n"); }
 
@@ -200,8 +204,7 @@ void setup()
 #ifdef LED_BUILTIN
     pinMode(LED_BUILTIN, OUTPUT);
 #endif
-    setupConsole(usb, Serial, gUsbCtx);
-    usb.crlf(true);                              /* raw USB terminal needs CR LF */
+    setupConsole(usb, Serial, gUsbCtx);          /* lines end in CR LF (the default) */
     setupConsole(ble, gBleOut, gBleCtx);
 
     NimBLEDevice::init("xelp-ble");              /* PORT: advertised name */
@@ -218,7 +221,7 @@ void setup()
     adv->addServiceUUID(NUS_SERVICE_UUID);
     NimBLEDevice::startAdvertising();
 
-    usb.parseKey('\n');                          /* first prompt */
+    usb.prompt();                                /* first prompt */
 }
 
 void loop()

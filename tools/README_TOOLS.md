@@ -301,3 +301,29 @@ docker run --rm --platform linux/amd64 -v "$PWD":/w -w /w xelp-crossbuild:latest
 Different Clang versions produce different bytes for the same source (the
 0.4.2 module was rebuilt this way), so check a rebuilt module by running it,
 not by comparing bytes.
+
+## Configuration Tests
+
+**`config-tests.sh`** (`make tests-config`, part of `make validate`) checks
+the two ways settings can go wrong.
+
+- **Switch spellings** - every `XELP_ENABLE_*`, `XELP_ENTER_LF` and
+  `XELP_ENTER_CR`, written as `-DX`, `-DX=1`, `-DX=0`, `#define X 0` and
+  `#undef X`, alone and with the switches that depend on it, compiled as
+  C89 with `-pedantic -Werror` by each compiler found. `=0` must mean off.
+- **Layout mismatch** - the programs in `tests/config/` are built with
+  settings that differ from `xelp.c`'s (smaller and larger buffers, history
+  depth, registers, no prompt, LF-only Enter, and an equal-sized layout with
+  different offsets) and drive every entry point on an object surrounded by
+  guard bytes. Each must get `XELP_E_LAYOUT` and leave the guards intact.
+  They run under ASan and UBSan when the compiler supports them, in C and
+  C++.
+
+## README Link Check
+
+**`readme-links-check.py`** (part of `make lint`) fails if `README.md` has a
+relative link, or a link pinned to a version other than `src/xelp.h`'s. The
+README ships in the PlatformIO, Arduino and ESP-IDF packages without
+`docs/`, so its links point at `https://github.com/deftio/xelp/blob/vX.Y.Z/`.
+`update_badges.py`, run by the release script, moves the pin to the new
+version along with the badges.

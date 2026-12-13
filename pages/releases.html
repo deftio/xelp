@@ -33,6 +33,37 @@
 <p>See also: <a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">CHANGELOG.md</a>
 on GitHub for the full changelog.</p>
 
+<h2>v0.4.5 (2026-12-13)</h2>
+<p>Fixes from the 0.4.4 review (<a href="https://github.com/deftio/xelp/issues/36">#36</a>).
+The main fix stops a settings mismatch between the application and
+<code>xelp.c</code> from corrupting memory.</p>
+<ul>
+  <li><strong>Layout check</strong> - <code>XelpInit</code> compares a signature of
+  the caller's settings with the library's. On a mismatch it returns
+  <code>XELP_E_LAYOUT</code> and the console stays inert instead of writing past
+  the application's object. <code>begin()</code> on Arduino says why on its stream.</li>
+  <li><strong><code>=0</code> turns a feature off</strong> - <code>-DXELP_ENABLE_THR=0</code>
+  used to leave THR on.</li>
+  <li><strong>Arduino settings</strong> - the <a href="quickstart.html#changing-a-setting">quick start</a>
+  shows how to set options for the sketch and the library together in the IDE,
+  arduino-cli and PlatformIO.</li>
+  <li><strong>CR LF by default</strong> - <code>XelpArduino</code> output now ends
+  lines in CR LF throughout; <code>crlf(false)</code> restores bare LF.</li>
+  <li><strong>Sessions</strong> - <code>XelpRestart()</code> / <code>restart()</code>
+  starts a fresh session and keeps the setup; <code>XelpPrompt()</code> /
+  <code>prompt()</code> prints the first prompt.</li>
+  <li><strong>C++</strong> - <code>XELP_CMD_TABLE_EXTERN</code> and
+  <code>XELP_KEY_TABLE_EXTERN</code> for tables shared across files;
+  <code>onUnknown()</code> takes a C-signature handler too; a command that needs
+  <code>XelpArduino</code> says so on the error channel.</li>
+  <li><strong>Packages</strong> - README links work in installed packages.</li>
+</ul>
+<p>The layout check costs about 20 bytes per entry point (Cortex-M0 everything
+on: 4830 bytes, was 4370). See the
+<a href="https://github.com/deftio/xelp/blob/master/CHANGELOG.md">changelog</a>.
+Done with substantial help from Anthropic's Claude (Claude Code), under the
+maintainer's direction and review.</p>
+
 <h2>v0.4.4 (2026-12-12)</h2>
 <p>This patch adds optional shorthand for C++ and Arduino command and key tables.
 Existing C and C++ users can upgrade without editing their tables.</p>

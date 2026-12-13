@@ -45,7 +45,7 @@ extern "C"
 {
 #endif
 
-#define XELP_VERSION      (0x00000404UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
+#define XELP_VERSION      (0x00000405UL) /* 32-bit version: 0x00MMmmpp (major.minor.patch) */
 #define XELP_VER_MAJOR(v) (((v) >> 16) & 0xFF)
 #define XELP_VER_MINOR(v) (((v) >>  8) & 0xFF)
 #define XELP_VER_PATCH(v) ( (v)        & 0xFF)
@@ -138,6 +138,7 @@ typedef unsigned long XELPKEYCODE;
 #define XELP_E_CMDBUFFULL 	(-2)
 #define XELP_E_CMDNOTFOUND  (-3)
 #define XELP_E_OVERFLOW     (-4)   /* a valid numeral outside the destination's range */
+#define XELP_E_LAYOUT       (-5)   /* the instance was built with other settings than xelp.c (see XELP_LAYOUT_SIG) */
 
 #define XELP_T_OK(r) ((r)>=0) 	/* simple macro for testing OK or warning (e.g. not a failure) */
 
@@ -311,6 +312,7 @@ typedef struct XELP_tag
 	   on Cortex-M0, 330 on AVR).  Code reaches fields by name, never by
 	   position, so the order is free to change; keep new small fields above
 	   the buffers. */
+	unsigned int			mLayout;		 /* layout signature, set by XelpInit; always the first member (see XELP_LAYOUT_SIG) */
 	int						mCurMode;	     /* current mode of Xelp inst - skc/CLI/thru    */
 	char					mOutEnable;		 /* 0 = mute all output, nonzero = normal        */
 	char					mEchoChar;		 /* '\0' = normal, '\1' = suppress, else mask    */
@@ -398,10 +400,117 @@ typedef struct XELP_tag
 
 
 /*****************************************************************************
+ XELP_LAYOUT_SIG -- the layout of XELP as this translation unit sees it.
+
+ XELP's size and field offsets depend on the settings (the feature switches,
+ XELP_CMDBUFSZ, XELP_HIST_DEPTH and the others below).  The application that
+ allocates a console and the xelp.c that drives it must be built with the
+ same settings, or the library writes and reads the wrong bytes.  The usual
+ way to get this wrong is a #define in an Arduino sketch: the sketch sees it
+ and the separately compiled library does not.
+
+ XelpInit and XelpCopy are macros that pass the caller's XELP_LAYOUT_SIG to
+ the library, which compares it with its own:
+
+   - on a mismatch, XelpInit writes 0 to mLayout and nothing else, and
+     returns XELP_E_LAYOUT.  mLayout is always the first member, so that one
+     write is inside the caller's object whatever its layout.
+   - on a match, XelpInit stores the signature in mLayout.
+
+ Every library function that takes an instance checks mLayout first and
+ returns XELP_E_LAYOUT (doing nothing) when it is wrong, so a console that
+ failed to initialize stays inert even when the application ignores the
+ result.  The signature is a constant expression (no code in the caller
+ beyond passing it).  It only has to tell different builds apart, so it is a
+ simple mix of the values, truncated to unsigned int.
+ */
+#ifdef XELP_ENABLE_CLI
+#define _XELP_L_CLI   1UL
+#else
+#define _XELP_L_CLI   0UL
+#endif
+#ifdef XELP_ENABLE_LINE_EDIT
+#define _XELP_L_EDIT  2UL
+#else
+#define _XELP_L_EDIT  0UL
+#endif
+#ifdef XELP_ENABLE_HISTORY
+#define _XELP_L_HIST  4UL
+#else
+#define _XELP_L_HIST  0UL
+#endif
+#ifdef XELP_ENABLE_ARGV
+#define _XELP_L_ARGV  8UL
+#else
+#define _XELP_L_ARGV  0UL
+#endif
+#ifdef XELP_ENABLE_KEY
+#define _XELP_L_KEY   16UL
+#else
+#define _XELP_L_KEY   0UL
+#endif
+#ifdef XELP_ENABLE_THR
+#define _XELP_L_THR   32UL
+#else
+#define _XELP_L_THR   0UL
+#endif
+#ifdef XELP_CLI_PROMPT
+#define _XELP_L_PRMT  64UL
+#else
+#define _XELP_L_PRMT  0UL
+#endif
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+#define _XELP_L_CRLF  128UL
+#else
+#define _XELP_L_CRLF  0UL
+#endif
+#define _XELP_L_FLAGS (_XELP_L_CLI | _XELP_L_EDIT | _XELP_L_HIST | _XELP_L_ARGV | \
+                       _XELP_L_KEY | _XELP_L_THR  | _XELP_L_PRMT | _XELP_L_CRLF)
+
+#define _XELP_MIX(h, v)  ((h) * 31UL + (v))
+#define XELP_LAYOUT_SIG ((unsigned int)(                                      \
+    _XELP_MIX(_XELP_MIX(_XELP_MIX(_XELP_MIX(_XELP_MIX(_XELP_MIX(_XELP_MIX(    \
+    _XELP_MIX(0x584CUL, sizeof(XELP)), _XELP_L_FLAGS), XELP_CMDBUFSZ),        \
+    XELP_ARGVBUFSZ), XELP_HIST_DEPTH), XELP_REGS_SZ), sizeof(XELPREG)),       \
+    sizeof(XELPNUM))))
+
+/*****************************************************************************
  XELP API Functions Here
  */
 
-XELPRESULT XelpInit (XELP *ths, const char *pAboutMsg);			    /* initialize instance             */
+/* XelpInit(ths, about) initializes an instance: every field cleared, then
+   the defaults (prompt, starting mode).  It returns XELP_S_OK, or
+   XELP_E_LAYOUT when this file and xelp.c were built with different
+   settings (see XELP_LAYOUT_SIG above).  A call XelpInit(...) is the
+   macro; the function of the same name (declared first, so the macro does
+   not touch the declaration) is for code that takes its address, and
+   cannot check the caller's layout. */
+XELPRESULT XelpInitLayout (XELP *ths, const char *pAboutMsg, unsigned int layout);
+XELPRESULT XelpInit       (XELP *ths, const char *pAboutMsg);
+#define XelpInit(ths, pAboutMsg)  XelpInitLayout((ths), (pAboutMsg), XELP_LAYOUT_SIG)
+
+/* XelpRestart() starts a new session on a configured instance, for example
+   when a new user connects.  It resets what the remote user can change from
+   the keyboard and keeps what only the application's code sets:
+
+     cleared   the pending line and cursor, the key decoder, CR/LF state,
+               history and the saved draft, the registers, and an echo mask
+               (a mask guards one line in progress)
+     restored  the starting mode (CLI when compiled in, else KEY, else THR);
+               the mode-change callback runs if the mode changes
+     kept      tables, default handlers, callbacks, prompt, about text,
+               mpAppPtr, mute, and echo off
+
+   Call it between input calls, not from inside a handler. */
+XELPRESULT XelpRestart (XELP *ths);
+
+/* XelpPrompt() prints the instance's prompt, as Enter does after a command
+   runs: only in CLI mode, through the normal output (so mute applies), and
+   nothing when the prompt is 0 or "" or the build has no prompt.  The
+   pending line, history and registers are not touched.  Use it for the
+   first prompt, once the output is bound. */
+XELPRESULT XelpPrompt  (XELP *ths);
+
 #define XELP_SET_ABOUT(ths,pAboutMsg)     (ths.mpAboutMsg=pAboutMsg)/* change the about message        */
 
 /*  Macros to set function pointer arrays	  */
@@ -486,8 +595,13 @@ XELPRESULT XelpErr          (XELP *ths, const char* msg, int maxlen);/* print to
    callback and mpAppPtr point at the same objects as the original and need
    the same lifetime guarantees.  XelpCopy(x, x) does nothing.  Do not copy
    an instance while one of its handlers is running.  No library calls:
-   the copy is an explicit byte loop (see xelp.c). */
-XELPRESULT XelpCopy         (XELP *dst, const XELP *src);
+   the copy is an explicit byte loop (see xelp.c).
+   Returns XELP_S_OK; XELP_E_LAYOUT if the caller was built with other
+   settings than xelp.c (dst is then marked refused), or if src was never
+   initialized (dst is not touched). */
+XELPRESULT XelpCopyLayout   (XELP *dst, const XELP *src, unsigned int layout);
+XELPRESULT XelpCopy         (XELP *dst, const XELP *src);   /* the function; calls use the macro below */
+#define XelpCopy(dst, src)  XelpCopyLayout((dst), (src), XELP_LAYOUT_SIG)
 
 #ifdef XELP_ENABLE_CLI
 /* XelpDiscardInput() silently cancels pending interactive input: the

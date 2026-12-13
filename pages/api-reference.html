@@ -68,6 +68,7 @@ For changes from 0.3.x, see <a href="https://github.com/deftio/xelp/blob/master/
 <tr><td><code>XELP_E_CMDBUFFULL</code></td><td>-2</td><td>Command buffer full</td></tr>
 <tr><td><code>XELP_E_CMDNOTFOUND</code></td><td>-3</td><td>Command not found during dispatch</td></tr>
 <tr><td><code>XELP_E_OVERFLOW</code></td><td>-4</td><td>A valid numeral outside the destination's range</td></tr>
+<tr><td><code>XELP_E_LAYOUT</code></td><td>-5</td><td>The instance was built with other settings than <code>xelp.c</code>, or was never initialized (since 0.4.5)</td></tr>
 </tbody>
 </table>
 <p><code>XELP_T_OK(r)</code> -- macro that returns true if <code>r &gt;= 0</code> (OK or warning).</p>
@@ -80,15 +81,54 @@ For changes from 0.3.x, see <a href="https://github.com/deftio/xelp/blob/master/
 
 <pre><code>XELPRESULT XelpInit(XELP *ths, const char *pAboutMsg);
 </code></pre>
+
 <p>Initialize an XELP instance. Must be called before any other function.
 <code>pAboutMsg</code> is displayed at the start of help output. <code>XelpInit</code> clears
 every callback, both tables and the application pointer, so set those
 after it.</p>
 
+<p>Returns <code>XELP_S_OK</code>, or <code>XELP_E_LAYOUT</code> when the file calling it and <code>xelp.c</code>
+were built with different settings (<code>XELP_CMDBUFSZ</code>, <code>XELP_HIST_DEPTH</code>, a
+feature switch, ...), which would give the two different layouts of <code>XELP</code>.
+<code>XelpInit</code> is a macro that passes the caller's <code>XELP_LAYOUT_SIG</code>; on a
+mismatch it writes only the first member (<code>mLayout = 0</code>) and returns. Every
+function that takes an instance then refuses it: it does nothing and returns
+<code>XELP_E_LAYOUT</code> (<code>XelpDiscardInput</code> just returns), so a refused console stays
+inert even if the result is ignored. A function of the same name exists for
+code that takes its address; it cannot see the caller's settings.</p>
+
+<h3 id="xelprestart"><code>XelpRestart</code></h3>
+
+<pre><code>XELPRESULT XelpRestart(XELP *ths);
+</code></pre>
+
+<p>Start a new session on a configured instance, for example when a new user
+connects. What the remote user can change from the keyboard is reset; what
+only the application's code sets is kept. Sends nothing. Since 0.4.5.</p>
+
+<ul>
+<li><strong>Cleared</strong> - the pending line and cursor, the key decoder, CR/LF state, history and its saved draft, the registers, and an echo mask.</li>
+<li><strong>Restored</strong> - the starting mode (CLI when compiled in, else KEY, else THR). The mode-change callback runs if the mode changes.</li>
+<li><strong>Kept</strong> - tables, default handlers, callbacks, prompt, about text, <code>mpAppPtr</code>, mute, and echo off.</li>
+</ul>
+
+<p>Call it between input calls, not from inside a command handler.</p>
+
+<h3 id="xelpprompt"><code>XelpPrompt</code></h3>
+
+<pre><code>XELPRESULT XelpPrompt(XELP *ths);
+</code></pre>
+
+<p>Print the instance's prompt, as Enter does after a command: only in CLI mode,
+through the normal output (mute applies), and nothing for a null or empty
+prompt or a build without one. The pending line, history and registers are
+not touched. Use it for the first prompt, once output is bound. Since 0.4.5.</p>
+
 <h3 id="xelpcopy"><code>XelpCopy</code></h3>
 
 <pre><code>XELPRESULT XelpCopy(XELP *dst, const XELP *src);
 </code></pre>
+
 <p>Copy an instance, mid-line or not, and rebase its internal buffer pointers
 onto <code>dst</code>'s own buffers, so the copy can be driven independently. Use it
 to configure one console once and clone it per transport. Everything else
@@ -96,18 +136,22 @@ is copied by value and stays borrowed: the about text, prompt, both tables,
 every callback and <code>mpAppPtr</code> point at the same objects as the original.
 Rebind the copy's output and application pointer before driving another
 transport. <code>XelpCopy(x, x)</code> does nothing. Do not copy an instance while one
-of its handlers is running.</p>
+of its handlers is running. Like <code>XelpInit</code> it is a macro that checks the
+caller's settings: it returns <code>XELP_E_LAYOUT</code> (and marks <code>dst</code> refused) when
+they differ from <code>xelp.c</code>'s, and <code>XELP_E_LAYOUT</code> without touching <code>dst</code> when
+<code>src</code> was never initialized.</p>
 
 <h3 id="xelpdiscardinput"><code>XelpDiscardInput</code></h3>
 
 <pre><code>void XelpDiscardInput(XELP *ths);
 </code></pre>
+
 <p>Silently cancel pending interactive input: the partial command line,
 cursor, key-sequence accumulator, CR/LF coalescing and any active history
 browse. Saved history, mode, tables, callbacks, output and echo settings,
-<code>mpAppPtr</code> and registers are kept. Use it for a transport that loses bytes
-or changes sessions. Call it between input or dispatch calls, not from
-inside a command handler. Requires <code>XELP_ENABLE_CLI</code>.</p>
+<code>mpAppPtr</code> and registers are kept. Use it for a transport that loses bytes;
+for a new session, use <code>XelpRestart</code>. Call it between input or dispatch
+calls, not from inside a command handler. Requires <code>XELP_ENABLE_CLI</code>.</p>
 
 <h2 id="setup-macros">Setup Macros</h2>
 
@@ -756,7 +800,9 @@ member. See also the <a href="https://github.com/deftio/xelp/blob/master/docs/cp
 <thead><tr><th>Member</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>XelpCLI()</code></td><td>Constructs an initialized console with no about text and no output</td></tr>
-<tr><td><code>void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)</code></td><td>Initialize or fully reset the console and set its output callbacks. On Arduino, <code>begin()</code> resets the console and binds a stream.</td></tr>
+<tr><td><code>XELPRESULT init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)</code></td><td>Initialize or fully reset the console and set its output callbacks. Returns <code>XELP_E_LAYOUT</code> (and binds nothing) if this file and <code>xelp.c</code> were built with different settings. On Arduino, <code>begin()</code> resets the console and binds a stream.</td></tr>
+<tr><td><code>XELPRESULT restart()</code></td><td>Since 0.4.5. <code>XelpRestart</code>: a new session that keeps the setup</td></tr>
+<tr><td><code>XELPRESULT prompt()</code></td><td>Since 0.4.5. <code>XelpPrompt</code>: print the prompt, for the first one</td></tr>
 <tr><td>copy constructor, <code>operator=</code></td><td>Copy with <code>XelpCopy</code>; output, hooks, tables and app pointer are copied as pointer values</td></tr>
 <tr><td><code>static XelpCLI&amp; from(XELP* x)</code></td><td>The console behind the <code>XELP*</code> a callback receives (a cast; <code>x</code> must belong to a live <code>XelpCLI</code>)</td></tr>
 <tr><td><code>XELP* raw()</code></td><td>The underlying C instance</td></tr>
@@ -772,13 +818,15 @@ member. See also the <a href="https://github.com/deftio/xelp/blob/master/docs/cp
 <tr><td><code>void commands(const Cmd* table)</code></td><td>Set the CLI table (pointer stored, no copy, no limit)</td></tr>
 <tr><td><code>void keys(const Key* table)</code></td><td>Set the KEY table</td></tr>
 <tr><td><code>XELP_CMD_TABLE(table, entry, ...)</code></td><td>Since 0.4.4. Declare a named <code>static constexpr Cmd</code> array and append its terminator. Requires <code>XELP_ENABLE_CLI</code>.</td></tr>
+<tr><td><code>XELP_CMD_TABLE_EXTERN(table, entry, ...)</code></td><td>Since 0.4.5. The same, with external linkage (<code>extern constexpr</code>), for a table other files declare as <code>extern const XelpCLI::Cmd table[];</code></td></tr>
 <tr><td><code>XELP_CMD(handler, name, help)</code></td><td>Since 0.4.4. Constant-initializable CLI table entry for a named, non-overloaded handler. Accepts the argv forms below and raw <code>XELPRESULT fn(XELP*, const char*, int)</code> handlers.</td></tr>
 <tr><td><code>template &lt;fn&gt; static XELPRESULT cmd(XELP*, const char*, int)</code></td><td>Table entry for <code>XELPRESULT fn(XelpCLI&amp;, int argc, const char** argv)</code> or <code>void fn(...)</code> (reports <code>XELP_S_OK</code>). Needs <code>XELP_ENABLE_ARGV</code>.</td></tr>
 <tr><td><code>XELP_KEY_TABLE(table, entry, ...)</code></td><td>Since 0.4.4. Declare a named <code>static constexpr Key</code> array and append its terminator. Requires <code>XELP_ENABLE_KEY</code>.</td></tr>
+<tr><td><code>XELP_KEY_TABLE_EXTERN(table, entry, ...)</code></td><td>Since 0.4.5. The same, with external linkage</td></tr>
 <tr><td><code>XELP_KEY(handler, keycode, help)</code></td><td>Since 0.4.4. Constant-initializable KEY table entry for a named, non-overloaded handler. Accepts <code>XELPRESULT</code> or <code>void fn(XelpCLI&amp;, XELPKEYCODE)</code> and raw <code>XELPRESULT fn(XELP*, XELPKEYCODE)</code> handlers.</td></tr>
 <tr><td><code>template &lt;fn&gt; static XELPRESULT key(XELP*, XELPKEYCODE)</code></td><td>Table entry for <code>fn(XelpCLI&amp;, XELPKEYCODE)</code></td></tr>
-<tr><td><code>void onUnknown(UnknownFn fn)</code></td><td>Hook for unmatched commands; gets the raw line (not null-terminated); <code>nullptr</code> clears</td></tr>
-<tr><td><code>void setDefaultCommandHandler(fn)</code></td><td>C-signature default handler. The last registration wins against <code>onUnknown</code>.</td></tr>
+<tr><td><code>void onUnknown(fn)</code></td><td>Hook for unmatched commands: <code>UnknownFn</code>, or since 0.4.5 a C-signature <code>XELPRESULT fn(XELP*, const char*, int)</code>. Gets the raw line (not null-terminated); <code>nullptr</code> clears; the last registration wins</td></tr>
+<tr><td><code>void setDefaultCommandHandler(fn)</code></td><td>The same hook as <code>onUnknown</code>, under the C name (<code>XELP_SET_FN_DEF_CLI</code>)</td></tr>
 <tr><td><code>void setDefaultKeyHandler(fn)</code></td><td>C-signature default KEY handler</td></tr>
 </tbody>
 </table>
@@ -885,13 +933,14 @@ consoles.</p>
 <table>
 <thead><tr><th>Member</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>void begin(const char* about, Stream&amp; s)</code></td><td>Reset the console like <code>XelpCLI::init()</code> and bind a stream for input and output. Attach <code>setAppPtr()</code> after it.</td></tr>
+<tr><td><code>XELPRESULT begin(const char* about, Stream&amp; s)</code></td><td>Reset the console like <code>XelpCLI::init()</code> and bind a stream for input and output, with CR LF output on. Attach <code>setAppPtr()</code> after it. On <code>XELP_E_LAYOUT</code> (the sketch and the library built with different settings) it prints why on the stream.</td></tr>
 <tr><td><code>void poll()</code></td><td>Read everything the stream has and feed it to the console</td></tr>
 <tr><td><code>void errOutput(Stream&amp; s)</code></td><td>Send <code>err()</code> / <code>XelpErr</code> text to a separate stream</td></tr>
-<tr><td><code>crlf(bool)</code>, <code>crlfEnabled()</code></td><td>Set or read normal-output CRLF conversion. <code>begin()</code> resets it to off.</td></tr>
 <tr><td><code>size_t write(uint8_t)</code></td><td>Every <code>Print</code> overload ends here, through the console's output path (mute applies)</td></tr>
 <tr><td><code>static XelpArduino* from(XELP* x)</code></td><td>The adapter behind <code>x</code>, or <code>nullptr</code> for a plain <code>XelpCLI</code></td></tr>
-<tr><td><code>commands</code>, <code>keys</code>, <code>onUnknown</code>, <code>setAppPtr</code>, <code>appPtr</code>, <code>parseKey</code>, <code>run</code>, <code>discardInput</code>, <code>help</code>, <code>echo</code>, <code>outputEnable</code>, <code>err</code>, <code>printNum</code>, <code>printUNum</code>, <code>argNum</code>, <code>argStr</code>, <code>argIs</code>, <code>r0()</code>..<code>r3()</code></td><td>Forward to the portable console</td></tr>
+<tr><td><code>void crlf(bool)</code>, <code>bool crlfEnabled()</code></td><td>Set or read normal-output CR LF conversion. On by default since 0.4.5; <code>begin()</code> turns it on.</td></tr>
+<tr><td><code>restart()</code></td><td><code>XelpCLI::restart()</code>, and resets the CR LF last-byte state; keeps the stream and the CR LF setting</td></tr>
+<tr><td><code>commands</code>, <code>keys</code>, <code>onUnknown</code>, <code>setAppPtr</code>, <code>appPtr</code>, <code>parseKey</code>, <code>run</code>, <code>prompt</code>, <code>discardInput</code>, <code>help</code>, <code>echo</code>, <code>outputEnable</code>, <code>err</code>, <code>printNum</code>, <code>printUNum</code>, <code>argNum</code>, <code>argStr</code>, <code>argIs</code>, <code>r0()</code>..<code>r3()</code></td><td>Forward to the portable console</td></tr>
 </tbody>
 </table>
 <p><code>XELP_CMD</code> accepts <code>XELPRESULT</code> or <code>void</code> argv handlers with parameters

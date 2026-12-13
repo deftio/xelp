@@ -3,6 +3,25 @@
 Future work for xelp, organized by area. Items marked with a design doc
 link have detailed specifications in `dev/`.
 
+## 0.4.5 (issue #36)
+
+These came out of the 0.4.4 review.
+
+- [x] **Layout check** - `XELP_LAYOUT_SIG` passed by the `XelpInit` /
+      `XelpCopy` macros; `XELP_E_LAYOUT` and an inert console on mismatch.
+      `make tests-config` builds mismatched apps under ASan/UBSan.
+- [x] **`=0` switches**, Arduino settings guide, CR LF default on
+      `XelpArduino`, `XelpRestart`, `XelpPrompt`, `_EXTERN` table macros,
+      `onUnknown` C overload, wrong-wrapper message, pinned README links.
+- [x] **Web demo rebuilt** for 0.4.5 (by hand, in the crossbuild image with
+      Ubuntu's `lld-14`; see "Keep the web demo current").
+- [ ] **Caller-supplied buffers (0.5)** - let the application own the line,
+      history and argv storage so buffer sizes stop being part of the
+      layout. Deferred: it changes `XelpInit`'s signature.
+- [ ] **Smaller layout check** - about 20 bytes per entry point on
+      Cortex-M0, mostly the 32-bit literal. Revisit only if a design keeps
+      the check total (an 8-bit signature was rejected: too many collisions).
+
 ## Recently Completed (0.3.0 – 0.3.2)
 
 - [x] Breaking API change: `XELP *ths` on all command/key signatures

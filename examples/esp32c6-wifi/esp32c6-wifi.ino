@@ -324,12 +324,18 @@ static void bleSetup(void)
 /* Setup                                                               */
 /* ------------------------------------------------------------------ */
 
-/* The BLE console, set up at boot and again for each new peer, so a peer
-   never sees the previous one's draft or history. */
-static void bleConsoleInit(void*)
+/* The BLE console, set up once at boot. */
+static void bleConsoleInit()
 {
     cliBle.init("XIAO ESP32-C6 xelp (BLE)\n", &bleOut);
     cliBle.commands(commands);
+}
+
+/* A new peer gets a fresh session (no draft, history or mask from the
+   previous one); restart() keeps the setup above. */
+static void bleSessionReset(void*)
+{
+    cliBle.restart();
 }
 
 void setup()
@@ -348,7 +354,7 @@ void setup()
     cliSerial.commands(commands);
 
     /* BLE CLI */
-    bleConsoleInit(nullptr);
+    bleConsoleInit();
 
     /* Start BLE */
     bleSetup();
@@ -370,6 +376,6 @@ void loop()
 {
     while (Serial.available() > 0)
         cliSerial.parseKey((char)Serial.read());
-    gLink.drain(cliBle, &bleConsoleInit);   /* BLE input, handed over by the NimBLE task;
+    gLink.drain(cliBle, &bleSessionReset);  /* BLE input, handed over by the NimBLE task;
                                                a new peer gets a fresh console */
 }

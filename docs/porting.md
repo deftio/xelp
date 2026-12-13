@@ -71,7 +71,8 @@ or task.
 
 Use this output callback when a terminal needs CR LF. Keep its previous-byte
 state in the port context and initialize it to zero when binding the port or
-starting a new session. Attach the context with `XELP_SET_APP_PTR` after
+starting a new session (alongside `XelpRestart`). On Arduino, `XelpArduino`
+does this for you and is on by default. Attach the context with `XELP_SET_APP_PTR` after
 `XelpInit`. `uart_putc` is the byte writer from the example above.
 
 ```c

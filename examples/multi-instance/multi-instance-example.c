@@ -96,7 +96,7 @@ int main(void)
         XELP_SET_FN_BKSP(cli[i], &port_bksp);
         XELP_SET_FN_CLI(cli[i], commands);
         XELP_SET_APP_PTR(cli[i], &gPorts[i]);   /* after XelpInit, which clears it */
-        XelpParseKey(&cli[i], '\n');            /* first prompt */
+        XelpPrompt(&cli[i]);                     /* first prompt */
     }
 
     /* Main loop: one task owns both consoles and polls both UARTs */

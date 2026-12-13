@@ -60,7 +60,7 @@ extern "C" void app_main(void)
     cli.setAppPtr(&gConsolePort);
     cli.commands(kCommands);
     cli.onUnknown(&unknown_command);
-    cli.parseKey('\n');                /* first prompt */
+    cli.prompt();                      /* first prompt */
 
     for (;;) {
         uint8_t buf[32];

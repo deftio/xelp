@@ -351,6 +351,57 @@
 #error "xelp: define XELPNUM, XELPUNUM, XELPNUM_MAX, XELPNUM_MIN and XELPUNUM_MAX together"
 #endif
 
+/****************************************************************************************************
+ On/off switches: =0 means off.
+
+ The switches below are tested with defined() everywhere, so each one is
+ normalized here, after xelp_ovr.h, before anything reads it:
+
+   not defined            the default above (on)
+   #define X  (empty)     on
+   -DX, -DX=1, X=2 ...    on
+   -DX=0, #define X 0     off  (the same as #undef X)
+
+ The first test is true only for an empty definition (`~(~ + 0) == 0` and
+ `~(~ + 1) == 1`; for any number, at least one of them fails), so an empty
+ #define stays on instead of reading as 0.  This runs before the layout
+ signature in xelp.h, so a library and an application built with the same
+ switches, written either way, agree.
+ */
+#if defined(XELP_ENABLE_FULL) && !((~(~XELP_ENABLE_FULL + 0) == 0) && (~(~XELP_ENABLE_FULL + 1) == 1)) && ((XELP_ENABLE_FULL + 0) == 0)
+#undef XELP_ENABLE_FULL
+#endif
+#if defined(XELP_ENABLE_CLI) && !((~(~XELP_ENABLE_CLI + 0) == 0) && (~(~XELP_ENABLE_CLI + 1) == 1)) && ((XELP_ENABLE_CLI + 0) == 0)
+#undef XELP_ENABLE_CLI
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && !((~(~XELP_ENABLE_LINE_EDIT + 0) == 0) && (~(~XELP_ENABLE_LINE_EDIT + 1) == 1)) && ((XELP_ENABLE_LINE_EDIT + 0) == 0)
+#undef XELP_ENABLE_LINE_EDIT
+#endif
+#if defined(XELP_ENABLE_HISTORY) && !((~(~XELP_ENABLE_HISTORY + 0) == 0) && (~(~XELP_ENABLE_HISTORY + 1) == 1)) && ((XELP_ENABLE_HISTORY + 0) == 0)
+#undef XELP_ENABLE_HISTORY
+#endif
+#if defined(XELP_ENABLE_ARGV) && !((~(~XELP_ENABLE_ARGV + 0) == 0) && (~(~XELP_ENABLE_ARGV + 1) == 1)) && ((XELP_ENABLE_ARGV + 0) == 0)
+#undef XELP_ENABLE_ARGV
+#endif
+#if defined(XELP_ENABLE_KEY) && !((~(~XELP_ENABLE_KEY + 0) == 0) && (~(~XELP_ENABLE_KEY + 1) == 1)) && ((XELP_ENABLE_KEY + 0) == 0)
+#undef XELP_ENABLE_KEY
+#endif
+#if defined(XELP_ENABLE_THR) && !((~(~XELP_ENABLE_THR + 0) == 0) && (~(~XELP_ENABLE_THR + 1) == 1)) && ((XELP_ENABLE_THR + 0) == 0)
+#undef XELP_ENABLE_THR
+#endif
+#if defined(XELP_ENABLE_NUMOUT) && !((~(~XELP_ENABLE_NUMOUT + 0) == 0) && (~(~XELP_ENABLE_NUMOUT + 1) == 1)) && ((XELP_ENABLE_NUMOUT + 0) == 0)
+#undef XELP_ENABLE_NUMOUT
+#endif
+#if defined(XELP_ENABLE_HELP) && !((~(~XELP_ENABLE_HELP + 0) == 0) && (~(~XELP_ENABLE_HELP + 1) == 1)) && ((XELP_ENABLE_HELP + 0) == 0)
+#undef XELP_ENABLE_HELP
+#endif
+#if defined(XELP_ENTER_LF) && !((~(~XELP_ENTER_LF + 0) == 0) && (~(~XELP_ENTER_LF + 1) == 1)) && ((XELP_ENTER_LF + 0) == 0)
+#undef XELP_ENTER_LF
+#endif
+#if defined(XELP_ENTER_CR) && !((~(~XELP_ENTER_CR + 0) == 0) && (~(~XELP_ENTER_CR + 1) == 1)) && ((XELP_ENTER_CR + 0) == 0)
+#undef XELP_ENTER_CR
+#endif
+
 /* Auto-disable dependent features when their base is missing.
    LINE_EDIT and ARGV require CLI; HISTORY requires LINE_EDIT.  The prompt is not
    removed without CLI, so prompt setters still compile there (see XELP_CLI_PROMPT).

@@ -408,7 +408,15 @@ static int t_arduino_crlf()
     cli.errOutput(errors);
     cli.parseKey('\n');
     cli.println("print");
-    CHECK(!cli.crlfEnabled() && normal.out.has("\nxelp>print\r\n"), "TIO-14: begin leaves output raw");
+    CHECK(cli.crlfEnabled() && normal.out.has("\r\nxelp>print\r\n") && !normal.out.has("\r\r"),
+          "TIO-14: begin turns CR LF on, so Enter and println agree");
+
+    normal.out.clear();
+    cli.crlf(false);
+    cli.parseKey('\n');
+    cli.println("print");
+    CHECK(!cli.crlfEnabled() && normal.out.has("\nxelp>print\r\n") && !normal.out.has("\r\nxelp"),
+          "TIO-14: crlf(false) leaves xelp's output raw");
 
     normal.out.clear();
     cli.crlf(true);
@@ -445,11 +453,14 @@ static int t_arduino_crlf()
     cli.write('\n');
     CHECK(normal.out.n == 2 && normal.out.has("\r\n"), "TIO-14: toggling policy resets previous byte");
     normal.out.clear();
+    cli.crlf(false);
     cli.begin("new session", normal);
+    CHECK(cli.crlfEnabled(), "TIO-14: begin restores the CR LF default");
+    cli.crlf(false);
     const uint8_t raw[] = {0, 0xff, '\n'};
-    CHECK(cli.write(raw, sizeof raw) == sizeof raw && !cli.crlfEnabled() && normal.out.n == 3 &&
+    CHECK(cli.write(raw, sizeof raw) == sizeof raw && normal.out.n == 3 &&
           normal.out.buf[0] == 0 && (unsigned char)normal.out.buf[1] == 0xff && normal.out.buf[2] == '\n',
-          "TIO-14: rebinding restores default and preserves raw binary output");
+          "TIO-14: with crlf(false), binary output stays raw");
 #if XELP_HELP_PAD > 0 && defined(XELP_HELP_CMD)
     cli.crlf(true);
     normal.out.clear();
@@ -498,7 +509,7 @@ int t_arduino_two_consoles()
     s2.in = "temp\nadd 1 1\n";
     usb.poll(); ble.poll();
     CHECK(s1.out.has("usb") && !s1.out.has("ble") && !s2.out.has("usb"), "who reports the invoking console");
-    CHECK(s2.out.has("36.50") && s2.out.has("\n2\n") && !s1.out.has("36.50"), "Print float and portable handler on BLE only");
+    CHECK(s2.out.has("36.50") && s2.out.has("\r\n2\r\n") && !s1.out.has("36.50"), "Print float and portable handler on BLE only");
     s1.out.clear();
     usb.println(42);
     usb.print("str");
@@ -594,6 +605,95 @@ int t_arduino_common_table_and_copies()
     return JB_PASS;
 }
 
+/* ---- 0.4.5: prompt, restart, one unknown hook, extern tables (issue #36) ---- */
+
+/* what a header would declare; the definition below must match it */
+extern const XelpCLI::Cmd kExternCmds[];
+extern const XelpCLI::Key kExternKeys[];
+XELP_CMD_TABLE_EXTERN(kExternCmds,
+    XELP_CMD(h_add, "add", "add <a> <b>"),
+    { &c_fail, "fail", "always fails" }
+);
+XELP_KEY_TABLE_EXTERN(kExternKeys,
+    XELP_KEY(k_star, '*', "print a star")
+);
+static_assert(sizeof kExternCmds / sizeof kExternCmds[0] == 3 && kExternCmds[2].mFunPtr == nullptr,
+              "XELP_CMD_TABLE_EXTERN appends one terminator");
+
+static int gCUnknown;
+XELPRESULT c_unknown(XELP* x, const char* line, int len) { gCUnknown++; XelpCLI::from(x).print(line, len); return XELP_W_WARN; }
+
+int t_session_045()
+{
+    XelpCLI c;
+    MemPort p;
+    CHECK(c.init("s", &memOut) == XELP_S_OK, "init() returns XELP_S_OK with matching settings");
+    c.setAppPtr(&p);
+    c.commands(kExternCmds);
+    c.keys(kExternKeys);
+
+    /* prompt() */
+    CHECK(c.prompt() == XELP_S_OK, "prompt() returns XELP_S_OK");
+#ifdef XELP_CLI_PROMPT
+    CHECK(p.n == XelpStrLen(XELP_CLI_PROMPT) && p.has(XELP_CLI_PROMPT), "TIO-21: prompt() prints the prompt only");
+#endif
+    c.run("add 2 3");
+    CHECK(c.r0() == XELP_S_OK && c.r1() == 5, "an extern table defined with XELP_CMD_TABLE_EXTERN runs");
+
+    /* restart(): session state cleared, setup kept */
+    typeLine(c, "add 1 1\n");
+    typeLine(c, "half");
+    c.echo('*');
+    c.r1() = 9;
+    CHECK(c.restart() == XELP_S_OK, "restart() returns XELP_S_OK");
+    CHECK(c.r1() == 0 && c.echoMode() == XELP_ECHO_NORMAL && c.appPtr() == &p, "restart() clears registers and the mask, keeps appPtr");
+    p.clear();
+    typeLine(c, "add 4 4\n");
+    CHECK(c.r1() == 8, "restart() keeps the table, and the pending line is gone");
+
+    /* one hook name, two handler forms, nullptr clears, last one wins */
+    gCUnknown = 0; gHookHits = 0;
+    c.onUnknown(&c_unknown);
+    c.run("zap");
+    CHECK(gCUnknown == 1 && c.r0() == XELP_W_WARN, "onUnknown() takes a C-signature handler");
+    c.onUnknown(&h_unknown);
+    c.run("zap");
+    CHECK(gCUnknown == 1 && gHookHits == 1, "the last onUnknown() wins");
+    c.setDefaultCommandHandler(&c_unknown);
+    c.run("zap");
+    CHECK(gCUnknown == 2 && gHookHits == 1, "setDefaultCommandHandler() is the same hook");
+    c.onUnknown(nullptr);
+    c.run("zap");
+    CHECK(gCUnknown == 2 && c.r0() == XELP_E_CMDNOTFOUND, "onUnknown(nullptr) clears either form");
+
+    /* the Arduino layer: prompt, restart, C hook, and the wrong-wrapper message */
+    StubStream s;
+    XelpArduino a;
+    CHECK(a.begin("a", s) == XELP_S_OK && a.crlfEnabled(), "begin() returns XELP_S_OK and turns CR LF on");
+    a.prompt();
+#ifdef XELP_CLI_PROMPT
+    CHECK(s.out.has(XELP_CLI_PROMPT) && !s.out.has("\n"), "TIO-21: XelpArduino prompt() prints the prompt only");
+#endif
+    a.onUnknown(&c_unknown);
+    a.run("zip");
+    CHECK(gCUnknown == 3, "XelpArduino onUnknown() takes a C-signature handler");
+    a.crlf(false);
+    a.echo('*');
+    a.restart();
+    CHECK(!a.crlfEnabled() && a.echoMode() == XELP_ECHO_NORMAL, "XelpArduino restart() keeps crlf and clears the mask");
+
+    XelpCLI plain;
+    MemPort pp;
+    plain.init("p", &memOut, &memErr);
+    plain.setAppPtr(&pp);
+    plain.commands(kArduinoCmds);
+    gErrPort.clear();
+    plain.run("temp");
+    CHECK(plain.r0() == XELP_E_ERR && gErrPort.has("needs an XelpArduino"),
+          "an XelpArduino& command on a plain XelpCLI fails and says why on the error channel");
+    return JB_PASS;
+}
+
 /* ---- runner ------------------------------------------------------------------- */
 
 static FILE* gLog;
@@ -616,6 +716,7 @@ int main()
     JumpBug_RunUnit(t_arduino_crlf,                    "TIO Arduino output");
     JumpBug_RunUnit(t_arduino_keys, "Arduino: XELP_KEY");
     JumpBug_RunUnit(t_arduino_common_table_and_copies, "Arduino: common table, copies");
+    JumpBug_RunUnit(t_session_045,                     "prompt, restart, hooks, extern tables");
     JumpBug_PrintResults();
     int r = JumpBug_BuildPass();
     if (gLog) fclose(gLog);

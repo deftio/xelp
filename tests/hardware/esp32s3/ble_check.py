@@ -7,7 +7,8 @@ example's README: a new peer gets a fresh console, old output never reaches
 a new peer, and a lost or damaged command never runs.  The USB console is
 watched at the same time for the error channel and for interleaving.
 
-The BLE console has no crlf(): its lines end in LF.
+The BLE console keeps XelpArduino's default, crlf(true): its lines end in CR LF,
+like the USB console and println().
 
 Usage: build/hw-venv/bin/python -I ble_check.py [--port /dev/cu.usbmodemXXXX]
 """
@@ -89,34 +90,34 @@ async def run(usb, r):
     usb.read(quiet=0.3)
 
     got = await link.talk(b"\r")
-    r.check(got == b"\n" + P, "TIO-12 empty Enter over BLE: LF and the prompt", got)
+    r.check(got == b"\r\n" + P, "TIO-12 empty Enter over BLE: CR LF and the prompt", got)
     got = await link.talk(b"help\r", quiet=1.0)
-    r.check(help_aligned(got, "\n") and got.endswith(b"\n" + P),
+    r.check(help_aligned(got, "\r\n") and got.endswith(b"\r\n" + P),
             "TIO-20 help over BLE: descriptions line up past the longest name", got)
     got = await link.talk(b"whoami\r")
-    r.check(got == b"whoami\nble\n" + P, "whoami over BLE reads the BLE context", got)
+    r.check(got == b"whoami\r\nble\r\n" + P, "whoami over BLE reads the BLE context", got)
     got = await link.talk(b"admin\r")
-    r.check(got == b"admin\nadmin: not allowed on this console\n" + P, "admin refused on BLE (application policy)", got)
+    r.check(got == b"admin\r\nadmin: not allowed on this console\r\n" + P, "admin refused on BLE (application policy)", got)
 
     # TIO-06: input split across packets behaves as one stream; CR and LF in separate packets are one Enter
     await link.write(b"who")
     await link.write(b"ami\r")
     await link.write(b"\n")
     got = await link.read()
-    r.check(got == b"whoami\nble\n" + P, "TIO-03/06 split packets and a split CR LF: one command, once", got)
+    r.check(got == b"whoami\r\nble\r\n" + P, "TIO-03/06 split packets and a split CR LF: one command, once", got)
 
-    # editing over BLE (same editor bytes as serial, LF endings)
+    # editing over BLE (same editor bytes as serial, CR LF endings)
     await link.write(b"echo hllo\x1b[D\x1b[D\x1b[D")
     await link.read()
     got = await link.talk(b"e\x1b[F\r")
-    r.check(got == b"ello\b\b\bllo\nhello\n" + P, "TIO-07 insert and End over BLE", got)
+    r.check(got == b"ello\b\b\bllo\r\nhello\r\n" + P, "TIO-07 insert and End over BLE", got)
 
     # USB and BLE interleaved: each console answers on its own transport
     usb.send(b"whoami\r")
     await link.write(b"whoami\r")
     got_ble = await link.read()
     got_usb = usb.read()
-    r.check(got_ble == b"whoami\nble\n" + P and got_usb == b"whoami\r\nusb\r\nxelp>",
+    r.check(got_ble == b"whoami\r\nble\r\n" + P and got_usb == b"whoami\r\nusb\r\nxelp>",
             "TIO-15 USB and BLE interleaved: each console on its own transport", (got_usb, got_ble))
 
     # a positive control for the history check below
@@ -134,7 +135,7 @@ async def run(usb, r):
     got = await link.talk(b"\x1b[A")
     r.check(got == b"", "new BLE session: Up recalls nothing (fresh console)", got)
     got = await link.talk(b"\r")
-    r.check(got == b"\n" + P, "new BLE session: the old half-typed line is gone", got)
+    r.check(got == b"\r\n" + P, "new BLE session: the old half-typed line is gone", got)
 
     # a long burst: the overlong line never runs, the next command runs once
     usb.read(quiet=0.2)
@@ -142,7 +143,7 @@ async def run(usb, r):
     await link.write(burst, chunk=180, response=False)
     got = await link.read(quiet=1.5, limit=15.0)
     diag = usb.read(quiet=0.5)
-    ran_info = got.count(INFO + b"\n")
+    ran_info = got.count(INFO + b"\r\n")
     r.check(b"\nyyy" not in got and ran_info == 1,
             "TIO-06/19 long burst: the overlong line never runs, the next command runs once", got[-120:])
     r.note("ring overflowed, loss reported on USB" if b"ble: input lost" in diag
@@ -156,7 +157,7 @@ async def run(usb, r):
     got = await link.read(quiet=2.0, limit=4.0)
     r.check(b'"console":"ble"' not in got, "reconnect while streaming: no old-session output reaches the new peer", got)
     got = await link.talk(b"whoami\r")
-    r.check(got == b"whoami\nble\n" + P, "reconnect while streaming: new session has normal echo", got)
+    r.check(got == b"whoami\r\nble\r\n" + P, "reconnect while streaming: new session has normal echo", got)
 
     # mode keys are silent
     got = await link.talk(b"\x1b\x10")
