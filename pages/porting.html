@@ -88,7 +88,8 @@ or task.</p>
 <h2 id="optional-crlf-output">Optional: CRLF Output</h2>
 <p>Use this output callback when a terminal needs CR LF. Keep its previous-byte
 state in the port context and initialize it to zero when binding the port or
-starting a new session. Attach the context with <code>XELP_SET_APP_PTR</code> after
+starting a new session (alongside <code>XelpRestart</code>). On Arduino, <code>XelpArduino</code>
+does this for you and is on by default. Attach the context with <code>XELP_SET_APP_PTR</code> after
 <code>XelpInit</code>. <code>uart_putc</code> is the byte writer from the example above.</p>
 <pre><code class="language-c">typedef struct { int previous_cr; } Port;
 

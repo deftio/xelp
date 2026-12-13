@@ -36,6 +36,30 @@
  */
 #include "xelp.h" 		 
 
+/* xelp.c's own layout signature (see XELP_LAYOUT_SIG in xelp.h), and the
+   check at the top of every function that takes an instance.  A console
+   whose XelpInit was refused (built with other settings) has mLayout 0, so
+   it does nothing and reports XELP_E_LAYOUT instead of writing through
+   fields that sit somewhere else in the caller's object. */
+#define _XELP_SIG            XELP_LAYOUT_SIG
+#define _XELP_BAD(ths)       ((ths)->mLayout != _XELP_SIG)
+#define _XELP_CHECK(ths)     { if (_XELP_BAD(ths)) return XELP_E_LAYOUT; }
+#define _XELP_CHECK_VOID(ths) { if (_XELP_BAD(ths)) return; }
+#ifndef __CC65__   /* cc65 rejects casts in array bounds (see the number checks below) */
+typedef char _xelp_check_sig_nonzero[(_XELP_SIG != 0) ? 1 : -1];   /* 0 marks a refused console */
+#endif
+
+/* The mode a new or restarted console starts in. */
+#if defined(XELP_ENABLE_CLI)
+#define _XELP_START_MODE XELP_MODE_CLI
+#elif defined(XELP_ENABLE_KEY)
+#define _XELP_START_MODE XELP_MODE_KEY
+#elif defined(XELP_ENABLE_THR)
+#define _XELP_START_MODE XELP_MODE_THR
+#else
+#define _XELP_START_MODE XELP_MODE_CLI
+#endif
+
 /**
 local defines (this file only)
  */
@@ -430,6 +454,7 @@ static void _xelpPuts(XELP *ths, int err, const char *msg, int maxlen) {
  */
 XELPRESULT XelpOut (XELP *ths, const char* msg, int maxlen)
 {
+	_XELP_CHECK(ths);
 	if (ths->mOutEnable) _xelpPuts(ths, 0, msg, maxlen);
 	return XELP_S_OK;
 }
@@ -444,6 +469,7 @@ XELPRESULT XelpOut (XELP *ths, const char* msg, int maxlen)
  */
 XELPRESULT XelpErr (XELP *ths, const char* msg, int maxlen)
 {
+	_XELP_CHECK(ths);
 #if XELP_ERR_FALLBACK
 	if (!ths->mpfErr) return XelpOut(ths, msg, maxlen);
 #endif
@@ -453,6 +479,7 @@ XELPRESULT XelpErr (XELP *ths, const char* msg, int maxlen)
 
 XELPRESULT XelpPutc(XELP *ths, char c)
 {
+	_XELP_CHECK(ths);
 	_xelp_putc(ths, c);  /* reuse static version to avoid code duplication */
 	return XELP_S_OK;
 }
@@ -468,12 +495,17 @@ XELPRESULT XelpPutc(XELP *ths, char c)
  an explicit byte loop, and `make symcheck` proves no compiler turns it
  back into a library call.
  */
-XELPRESULT XelpCopy(XELP *dst, const XELP *src)
+XELPRESULT XelpCopyLayout(XELP *dst, const XELP *src, unsigned int layout)
 {
 	char *d;
 	const char *s;
 	int i;
 
+	if (layout != _XELP_SIG) {     /* the caller's XELP is not ours: dst may be smaller */
+		dst->mLayout = 0;          /* first member: inside dst whatever its layout */
+		return XELP_E_LAYOUT;
+	}
+	_XELP_CHECK(src);              /* src was never initialized, or was refused */
 	if (dst == src) return XELP_S_OK;
 	d = (char *)dst;
 	s = (const char *)src;
@@ -504,19 +536,73 @@ static void _xelpResetLine(XELP *ths) {
 #endif
 }
 
+#endif
+
+/* Cancel pending input: the line (CLI), the key decoder and CR/LF state.
+   XelpDiscardInput and XelpRestart share it. */
+static void _xelpDiscard(XELP *ths) {
+#ifdef XELP_ENABLE_CLI
+	_xelpResetLine(ths);
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+	ths->mLastWasCR = 0;
+#endif
+#endif
+	ths->mKeyAccum = 0;
+	ths->mKeyLen = 0;
+}
+
+#ifdef XELP_ENABLE_CLI
 /*****************************************
  XelpDiscardInput() - silently cancel pending interactive input (see xelp.h).
  */
 void XelpDiscardInput(XELP *ths)
 {
-	_xelpResetLine(ths);
-	ths->mKeyAccum = 0;
-	ths->mKeyLen = 0;
-#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
-	ths->mLastWasCR = 0;
-#endif
+	_XELP_CHECK_VOID(ths);
+	_xelpDiscard(ths);
 }
 #endif
+
+/*****************************************
+ XelpRestart() - start a new session, keeping the configuration (see xelp.h).
+ The rule: what the remote user can change from the keyboard is reset,
+ what only the application's code can set is kept.  A mask is the
+ exception the other way: the application sets it, but for one line, and
+ a session that ends mid-password must not leave it on for the next user.
+ */
+XELPRESULT XelpRestart(XELP *ths)
+{
+	int i;
+	_XELP_CHECK(ths);
+	_xelpDiscard(ths);
+#if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_HISTORY)
+	ths->mHistWrite = 0;
+	ths->mHistCount = 0;
+#endif
+	if (ths->mEchoChar != XELP_ECHO_OFF)
+		ths->mEchoChar = XELP_ECHO_NORMAL;
+	for (i = 0; i < XELP_REGS_SZ; i++)
+		ths->mR[i] = 0;
+	if (ths->mCurMode != _XELP_START_MODE) {
+		ths->mCurMode = _XELP_START_MODE;
+		if (ths->mpfEditModeChg)
+			ths->mpfEditModeChg(ths, ths->mCurMode);
+	}
+	return XELP_S_OK;
+}
+
+/*****************************************
+ XelpPrompt() - print the prompt the way Enter does (see xelp.h).
+ _xelpHandleEnter calls it too, so there is one rule for when it prints.
+ */
+XELPRESULT XelpPrompt(XELP *ths)
+{
+	_XELP_CHECK(ths);
+#if defined(XELP_ENABLE_CLI) && defined(XELP_CLI_PROMPT)
+	if (ths->mCurMode == XELP_MODE_CLI)
+		XelpOut(ths, ths->mpPrompt, -1);	/* 0 prints nothing (TIO-21) */
+#endif
+	return XELP_S_OK;
+}
 /******************************************
  XelpHelp() - print out help strings for functions
  see xelpcfg.h for setting or overriding
@@ -536,6 +622,7 @@ XELPRESULT XelpHelp(XELP* ths)
 #endif
 	int w = 0, n;   /* w: the longest name in a section; the row caps it (TIO-20) */
 
+	_XELP_CHECK(ths);
 	XelpOut(ths,XELP_HELP_ABT_STR,XELP_HELP_MAXSTR);
 #ifdef XELP_ENABLE_KEY
 	e = ths->mpKeyModeFuncs;
@@ -587,35 +674,40 @@ XELPRESULT XelpHelp(XELP* ths)
 	return XELP_S_OK;
 }
 #endif
-XELPRESULT XelpInit 	 (
-						XELP *ths,
-						const char *			pAboutMsg
-						)
+/*****************************************
+ XelpInit() - initialize an instance (see xelp.h).
+ The caller passes its own XELP_LAYOUT_SIG through the XelpInit macro.  On a
+ mismatch nothing but mLayout (the first member, inside the caller's object
+ whatever its layout) is written.
+
+ The zeroing is a byte loop rather than "= {0}" or memset: no library calls
+ (see XelpCopy), and it also clears instances that were not statically
+ allocated.
+ */
+XELPRESULT XelpInitLayout(XELP *ths, const char *pAboutMsg, unsigned int layout)
 {
-	/* manuual zeroing out code.  allows dynamic creation of XELP * objects and needed.  
-	   some _older_ compilers didn't support zeroed out static initialization constructs 
-	   e.g = {0} etc 
-	 */
-	int i=sizeof(XELP);
- 	char *p = (char *) ths;  
+	int i;
+	char *p;
+
+	if (layout != _XELP_SIG) {
+		ths->mLayout = 0;
+		return XELP_E_LAYOUT;
+	}
+	i = (int)sizeof(XELP);
+	p = (char *)ths;
 	while (i--)
-		*p++=0;
-	
+		*p++ = 0;
+
+	ths->mLayout = _XELP_SIG;
 	ths->mOutEnable = 1;
 	ths->mpAboutMsg = pAboutMsg;
+	ths->mCurMode = _XELP_START_MODE;
 #ifdef XELP_ENABLE_CLI
-	/* Guard needed: mCmdXB and mCmdMsgBuf only exist in the struct when
-	   XELP_ENABLE_CLI is defined (see xelp.h).  Without this guard,
-	   KEY-only builds (XELP_CONFIG_OVERRIDE with only XELP_ENABLE_KEY)
-	   fail to compile. */
+	/* mCmdXB and mCmdMsgBuf exist only with XELP_ENABLE_CLI (see xelp.h) */
 	XELP_XB_INIT(ths->mCmdXB,ths->mCmdMsgBuf,XELP_CMDBUFSZ-1);
 #ifdef XELP_CLI_PROMPT
 	ths->mpPrompt = XELP_CLI_PROMPT;	/* the default; set per instance with XELP_SET_VAL_CLI_PROMPT (TIO-21) */
 #endif
-#elif defined(XELP_ENABLE_KEY)
-	ths->mCurMode = XELP_MODE_KEY;
-#elif defined(XELP_ENABLE_THR)
-	ths->mCurMode = XELP_MODE_THR;
 #endif
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENABLE_LINE_EDIT)
 	ths->mCur = ths->mCmdXB.s;
@@ -624,8 +716,21 @@ XELPRESULT XelpInit 	 (
 	ths->mHistBrowse = -1;
 #endif
 	/* All other fields, including every callback pointer, were zeroed by the loop above. */
-	
 	return XELP_S_OK;
+}
+
+/* The functions behind the XelpInit and XelpCopy macros (xelp.h), for code
+   that takes their address.  They cannot see the caller's layout, so they
+   pass the library's own. */
+#undef XelpInit
+#undef XelpCopy
+XELPRESULT XelpInit(XELP *ths, const char *pAboutMsg)
+{
+	return XelpInitLayout(ths, pAboutMsg, _XELP_SIG);
+}
+XELPRESULT XelpCopy(XELP *dst, const XELP *src)
+{
+	return XelpCopyLayout(dst, src, _XELP_SIG);
 }
 /********************************************************
  XelpStrEq2 (pbuf, pend, cmd)
@@ -724,7 +829,9 @@ XelpExecKC(myInstance,'a');  // execute the single key command 'a' if it exists
 */
 #ifdef XELP_ENABLE_KEY
 XELPRESULT XelpExecKC(XELP* ths, XELPKEYCODE key) {
-	const XELPKeyFuncMapEntry *p = ths->mpKeyModeFuncs;
+	const XELPKeyFuncMapEntry *p;
+	_XELP_CHECK(ths);
+	p = ths->mpKeyModeFuncs;
     if (p)
     {
         while (p->mFunPtr) {
@@ -885,6 +992,7 @@ XELPRESULT XelpParseXB (XELP* ths, XelpBuf *args) {
 	const XELPCLIFuncMapEntry *f;
 	int matched;
 
+	_XELP_CHECK(ths);
 	while (XELP_S_OK ==  XelpTokLineXB(args,&line,XELP_TOK_LINE) ) { /* for each logical line */
 		/* Lookup is separate from the result: whether a name matched decides
 		   what runs next, never the value a handler returned.  A matched
@@ -1044,10 +1152,13 @@ XELPRESULT XelpArgStr (const char *args, int len, int n,
 XELPRESULT XelpBuf2Argv(XELP *ths, const char *args, int len,
                          int *argc, const char **argv, int maxargs)
 {
-    char *r = ths->mArgvBuf, *w = r, *end, c;
+    char *r, *w, *end, c;
     int ac = 0, q, stop;
 
     *argc = 0;
+    _XELP_CHECK(ths);
+    r = ths->mArgvBuf;
+    w = r;
     if (len <= 0) return XELP_S_OK;
     if (len >= XELP_ARGVBUFSZ) return XELP_E_ERR;    /* tokens and nulls fit in len + 1 */
 
@@ -1195,9 +1306,7 @@ static void _xelpHandleEnter(XELP *ths) {
 		XelpParseXB(ths, &line);
 	}
 	_xelpResetLine(ths);
-#ifdef XELP_CLI_PROMPT
-	if (ths->mCurMode == XELP_MODE_CLI) XelpOut(ths, ths->mpPrompt, -1);	/* 0 prints nothing (TIO-21) */
-#endif
+	XelpPrompt(ths);	/* CLI mode only; 0 prints nothing (TIO-21) */
 }
 
 static void _xelpEditByte(XELP *ths, char ch) {
@@ -1263,6 +1372,8 @@ static void _xelpEditByte(XELP *ths, char ch) {
 XELPRESULT XelpParseKey (XELP *ths, char key)
 {
 	int reprocess;
+
+	_XELP_CHECK(ths);
 
 #if defined(XELP_ENABLE_CLI) && defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
 	/* Only a CR that submitted a CLI line claims the following LF. */
@@ -1506,6 +1617,7 @@ static XELPRESULT _xelpOutMag(XELP *ths, XELPUNUM m, int neg, int fmt)
 	int n = 0, i, pad, cnt;
 	char c;
 
+	_XELP_CHECK(ths);
 	/* Digits into buf, most significant first, by repeated subtraction of
 	   each place value (no division): powers of ten from _xelpPow10, powers
 	   of sixteen by shifting.  Leading zeros are skipped, but the ones place

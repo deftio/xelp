@@ -30,7 +30,14 @@
  * XelpCLI& (portable), and XELP_KEY the same for key handlers.  Plain C
  * handlers work too, and reach the adapter with XelpArduino::from(x).  A
  * table that uses XelpArduino& handlers belongs on an XelpArduino; on a
- * plain XelpCLI those entries return XELP_E_ERR instead of running.
+ * plain XelpCLI those entries return XELP_E_ERR instead of running and say
+ * so on the error channel.  (The table is a plain array of XelpCLI::Cmd, so
+ * this cannot be caught at compile time.)
+ *
+ * Settings: the library is compiled separately from the sketch, so a
+ * #define of an xelp setting in the .ino does not reach it.  begin() checks
+ * and reports a mismatch.  Set options for both with build flags (see
+ * docs/quickstart.md).
  *
  * The XelpCLI& a portable handler receives is a view of the console for
  * that call, like raw() pointers: don't keep it beyond the adapter's life.
@@ -54,23 +61,40 @@ public:
 
     /* ---- Life cycle ------------------------------------------------------- */
 
-    XelpArduino() : m_stream(nullptr), m_err(nullptr), m_unknown(nullptr), m_crlf(false), m_prevCR(false)
+    XelpArduino() : m_stream(nullptr), m_err(nullptr), m_unknown(nullptr), m_crlf(true), m_prevCR(false)
     {
         m_cli._bindAdapter(this);
     }
 
     /** Reset the console like XelpCLI::init() and bind it to a Stream for
-        input (poll) and output.  Attach setAppPtr() after this call. */
-    void begin(const char* about, Stream& s)
+        input (poll) and output.  Line endings go out as CR LF (crlf(true)).
+        Attach setAppPtr() after this call.
+
+        Returns XELP_E_LAYOUT, and prints why on the Stream, when the sketch
+        and the xelp library were built with different settings, usually a
+        #define of an xelp setting in the sketch (the library is compiled
+        separately and never sees it).  The console then stays inert. */
+    XELPRESULT begin(const char* about, Stream& s)
     {
-        m_cli.init(about, &_out);
+        XELPRESULT r = m_cli.init(about, &_out);
         m_stream = &s;
         m_err = nullptr;
         m_unknown = nullptr;
-        m_crlf = false;
+        m_crlf = true;
         m_prevCR = false;
         m_cli._bindAdapter(this);
+        if (r == XELP_E_LAYOUT)
+            s.print("\r\nxelp: the sketch and the xelp library were built with different settings;"
+                    " set them for both (see the Arduino quick start)\r\n");
+        return r;
     }
+
+    /** Start a new session, keeping the setup: see XelpCLI::restart().  The
+        Stream and line-ending choice are kept. */
+    XELPRESULT restart() { m_prevCR = false; return m_cli.restart(); }
+
+    /** Print the prompt, as Enter does: see XelpCLI::prompt(). */
+    XELPRESULT prompt() { return m_cli.prompt(); }
 
     /** Send diagnostics (err(), XelpErr) to a separate Stream, for example
         USB serial while this console streams data. */
@@ -124,7 +148,10 @@ public:
     size_t write(uint8_t c) override { XelpPutc(m_cli.raw(), (char)c); return 1; }
     using Print::write;
 
-    /** Add a CR before bare LF on the normal output stream. begin() resets this. */
+    /** Add a CR before bare LF on the normal output stream, so xelp's own
+        output (Enter, help) matches Print::println(), which sends CR LF.  On
+        by default and after begin(); turn it off for a peer that wants bare
+        LF.  The error stream (errOutput) is not filtered. */
     void crlf(bool enabled)
     {
         if (m_crlf != enabled) m_prevCR = false;
@@ -149,7 +176,7 @@ public:
         XelpArduino* a = from(x);
         const char* argv[XELP_MAX_EASY_ARGV];
         int argc = 0;
-        if (!a) return XELP_E_ERR;
+        if (!a) return _notAdapter(x);
         if (XelpBuf2Argv(x, line, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
             return XELP_E_ERR;
         return Fn(*a, argc, argv);
@@ -160,7 +187,7 @@ public:
         XelpArduino* a = from(x);
         const char* argv[XELP_MAX_EASY_ARGV];
         int argc = 0;
-        if (!a) return XELP_E_ERR;
+        if (!a) return _notAdapter(x);
         if (XelpBuf2Argv(x, line, len, &argc, argv, XELP_MAX_EASY_ARGV) != XELP_S_OK)
             return XELP_E_ERR;
         Fn(*a, argc, argv);
@@ -175,9 +202,9 @@ public:
 
 #ifdef XELP_ENABLE_KEY
     template <XELPRESULT (*Fn)(XelpArduino&, XELPKEYCODE)>
-    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); return a ? Fn(*a, k) : XELP_E_ERR; }
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); return a ? Fn(*a, k) : _notAdapter(x); }
     template <void (*Fn)(XelpArduino&, XELPKEYCODE)>
-    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); if (!a) return XELP_E_ERR; Fn(*a, k); return XELP_S_OK; }
+    static XELPRESULT key(XELP* x, XELPKEYCODE k) { XelpArduino* a = from(x); if (!a) return _notAdapter(x); Fn(*a, k); return XELP_S_OK; }
     template <XELPRESULT (*Fn)(XelpCLI&, XELPKEYCODE)>
     static XELPRESULT key(XELP* x, XELPKEYCODE k) { return XelpCLI::key<Fn>(x, k); }
     template <void (*Fn)(XelpCLI&, XELPKEYCODE)>
@@ -193,12 +220,10 @@ public:
         m_cli.setDefaultCommandHandler(fn ? &_unknownThunk : nullptr);
     }
     void onUnknown(XelpCLI::UnknownFn fn) { m_unknown = nullptr; m_cli.onUnknown(fn); }
+    void onUnknown(XELPRESULT (*fn)(XELP*, const char*, int)) { m_unknown = nullptr; m_cli.onUnknown(fn); }
     void onUnknown(decltype(nullptr))     { m_unknown = nullptr; m_cli.onUnknown(nullptr); }
-    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int))
-    {
-        m_unknown = nullptr;
-        m_cli.setDefaultCommandHandler(fn);
-    }
+    /** The same as onUnknown() with a C-signature handler (the C name). */
+    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int)) { onUnknown(fn); }
 #endif
 #ifdef XELP_ENABLE_KEY
     void setDefaultKeyHandler(XELPRESULT (*fn)(XELP*, XELPKEYCODE)) { m_cli.setDefaultKeyHandler(fn); }
@@ -264,6 +289,13 @@ private:
             a->m_prevCR = true;
         }
         if (a->m_stream->write((uint8_t)c)) a->m_prevCR = c == '\r';
+    }
+    /* An XelpArduino& handler ran on a plain XelpCLI: say so on the error
+       channel (when one is set) and fail the command. */
+    static XELPRESULT _notAdapter(XELP* x)
+    {
+        XelpErr(x, "xelp: this command needs an XelpArduino console\n", 0);
+        return XELP_E_ERR;
     }
     static void _errOut(XELP* x, char c)
     {

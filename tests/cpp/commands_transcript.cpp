@@ -33,7 +33,7 @@ int main(int argc, char** argv)
     cli.init(kAbout, &out);
     cli.commands(kCommands);
     cli.onUnknown(&unknown_command);
-    cli.parseKey('\n');
+    cli.prompt();
 
     int c;
     while ((c = fgetc(f)) != EOF) cli.parseKey((char)c);

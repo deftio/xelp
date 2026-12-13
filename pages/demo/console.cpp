@@ -92,7 +92,7 @@ void demo_reset(void)
     console.commands(commands);
     console.keys(keys);
     board_mode(XELP_MODE_CLI);
-    console.parseKey('\n');
+    console.prompt();                  // the first prompt
 }
 
 void demo_input(int byte)

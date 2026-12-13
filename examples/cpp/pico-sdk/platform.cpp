@@ -39,7 +39,7 @@ int main()
     cli.init(kAbout, &out);
     cli.commands(kCommands);
     cli.onUnknown(&unknown_command);
-    cli.parseKey('\n');                /* first prompt */
+    cli.prompt();                      /* first prompt */
 
     for (;;) {                         /* one loop owns the console */
         int c = getchar_timeout_us(10000);

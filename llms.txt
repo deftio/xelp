@@ -2,9 +2,9 @@
 
 > xelp is a command line interpreter, script engine, and single-key menu
 > system for embedded systems. Pure C, zero dynamic memory, no OS, no
-> standard library dependencies. Under 1 KB (key dispatch only) to ~4.6 KB
+> standard library dependencies. Under 1 KB (key dispatch only) to ~4.9 KB
 > (full CLI with line editing) compiled. Works on 8-bit (AVR, 8051)
-> through 64-bit (ARM64, x86-64) targets. Version 0.4.4.
+> through 64-bit (ARM64, x86-64) targets. Version 0.4.5.
 
 xelp gives bare-metal firmware a real interactive CLI with scriptable
 commands, single-key menus, and pass-through mode. Three source files
@@ -64,11 +64,11 @@ What a console built with xelp does, before any detail:
 
 - **No OS, no heap, no libc** - nothing is allocated, `xelp.o` links no
   library functions, and all state lives in one `XELP` struct you own.
-- **Small and modular** - about 0.5 KB (KEY menus only) to about 4.6 KB of
-  code with everything on (ARM Thumb); 60 to 560 bytes of RAM per
+- **Small and modular** - about 0.8 KB (KEY menus only) to about 4.9 KB of
+  code with everything on (ARM Thumb); 64 to 564 bytes of RAM per
   console. Every feature compiles out on its own. The default build has
   everything on; drop history, argv, number output and THR for about
-  3.4 KB.
+  3.7 KB.
 - **One command table for people and scripts** - the same entry runs
   from the prompt, from a const ROM script, and from the C++ wrapper.
 - **Many ports** - independent instances share one output function and
@@ -261,7 +261,9 @@ On Arduino: `XelpArduino usb;` then `usb.begin("my device", Serial);` in
 ## API quick reference
 
 Core functions:
-- `XelpInit(XELP *ths, const char *aboutMsg)` -- initialize instance (clears callbacks and app pointer)
+- `XelpInit(XELP *ths, const char *aboutMsg)` -- initialize instance (clears callbacks and app pointer); returns `XELP_E_LAYOUT` if the caller and `xelp.c` were built with different settings
+- `XelpRestart(XELP *ths)` -- new session: clears line, history, mask, registers; keeps tables, callbacks, prompt, app pointer, mute, echo off
+- `XelpPrompt(XELP *ths)` -- print the prompt (CLI mode), for the first one
 - `XelpCopy(XELP *dst, const XELP *src)` -- copy a configured instance
 - `XelpDiscardInput(XELP *ths)` -- cancel a partial line or key sequence
 - `XelpParseKey(XELP *ths, char key)` -- feed one interactive character
@@ -320,18 +322,22 @@ The default handler runs only when no name matched.
 
 Return codes: XELP_S_OK (0), XELP_W_WARN (1), XELP_S_NOTFOUND (2),
 XELP_E_ERR (-1), XELP_E_CMDBUFFULL (-2), XELP_E_CMDNOTFOUND (-3),
-XELP_E_OVERFLOW (-4).
+XELP_E_OVERFLOW (-4), XELP_E_LAYOUT (-5).
+
+Settings: build `xelp.c` and the application with the same switches and
+sizes. Switches accept `=0` for off (since 0.4.5). On Arduino set them as
+build flags, never `#define` in the sketch.
 
 Threading: one owner task or loop makes every call on an instance; an ISR
 or another task hands input to the owner through a queue.
 
 ## C++
 
-- `XELP_CMD_TABLE(table, entry, ...)` and `XELP_KEY_TABLE(table, entry, ...)` (since 0.4.4) declare named `static constexpr` arrays with a terminator. Choose the array name and pass it to `commands()` or `keys()` after initialization.
-- `XelpCLI` (XelpCLI.h): `init(about, out, err)`, `commands(table)`, `keys(table)`, `XELP_CMD(fn, name, help)` (since 0.4.4) for `fn(XelpCLI&, int argc, const char** argv)` or raw C handlers, `XELP_KEY(fn, keycode, help)` (since 0.4.4) for `fn(XelpCLI&, XELPKEYCODE)` or raw C key handlers, `onUnknown(fn(XelpCLI&, const char* line, int len))`, `from(XELP*)`, `setAppPtr`/`appPtr`, `print`/`println`/`printNum`, `echo`, `outputEnable`, `err`, `argNum`/`argStr`/`argIs`, `r0()`..`r3()`
+- `XELP_CMD_TABLE(table, entry, ...)` and `XELP_KEY_TABLE(table, entry, ...)` (since 0.4.4) declare named `static constexpr` arrays with a terminator. Choose the array name and pass it to `commands()` or `keys()` after initialization. `XELP_CMD_TABLE_EXTERN` / `XELP_KEY_TABLE_EXTERN` (since 0.4.5) define a table other files declare `extern`.
+- `XelpCLI` (XelpCLI.h): `init(about, out, err)`, `prompt()`, `restart()`, `commands(table)`, `keys(table)`, `XELP_CMD(fn, name, help)` (since 0.4.4) for `fn(XelpCLI&, int argc, const char** argv)` or raw C handlers, `XELP_KEY(fn, keycode, help)` (since 0.4.4) for `fn(XelpCLI&, XELPKEYCODE)` or raw C key handlers, `onUnknown(fn)` taking `(XelpCLI&, const char* line, int len)` or the C signature, `from(XELP*)`, `setAppPtr`/`appPtr`, `print`/`println`/`printNum`, `echo`, `outputEnable`, `err`, `argNum`/`argStr`/`argIs`, `r0()`..`r3()`
 - C++ callbacks: `setOutput`, `setErrorOutput`, `setBackspace`, `setPassThru`, `setModeChangeHandler` take the typed callback (wrong argument list does not compile); `nullptr` unbinds; `init()` clears all
 - Lambdas: use plain functions. C++20 allows `cmd<+[](XelpCLI&, int, const char**){...}>` inline. Before C++17 a lambda in a table compiles but moves the table to RAM behind a static constructor, so do not use one there.
-- `XelpArduino` (XelpArduino.h): Arduino `Print`, `begin(about, Stream&)`, `poll()`, `errOutput(Stream&)`, and `XELP_CMD` / `XELP_KEY` for `XelpArduino&` or `XelpCLI&` handlers
+- `XelpArduino` (XelpArduino.h): Arduino `Print`, `begin(about, Stream&)`, `poll()`, CR LF output by default (`crlf(false)` for bare LF), `errOutput(Stream&)`, and `XELP_CMD` / `XELP_KEY` for `XelpArduino&` or `XelpCLI&` handlers
 - Static allocation only: no std library, heap, exceptions, RTTI or run-time-initialized function-local statics
 
 ## Compile-time feature flags

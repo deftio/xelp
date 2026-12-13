@@ -40,6 +40,7 @@ make version   # compile + run, writes build/xelp_version.yaml
 | `make tests-sanitize` | C and C++ unit suites (and every profile) under ASan + UBSan (also run by `validate`) |
 | `make tests-release` | Release-script tests against real-shaped GitHub responses (also run by `validate`) |
 | `make tests-compile` | Must-compile and must-fail-to-compile files in `tests/compile/` (also run by `validate`) |
+| `make tests-config` | Every spelling of every feature switch, and programs built with settings that differ from `xelp.c` under ASan/UBSan (also run by `validate`) |
 | `make tests-cpp` | C++ wrapper tests: g++ and clang++, C++11/17, freestanding (also run by `validate`) |
 | `make symcheck` | No undefined symbols in a standalone `xelp.o` (also run by `validate`) |
 | `make cpp-examples` | `examples/cpp` checks: identical commands, transcript, coverage (also run by `validate`) |

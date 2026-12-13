@@ -7634,6 +7634,263 @@ int putcharc (char x) {
 /* Runs every unit that applies to this build.  The #if guards match the
    feature flags each unit needs, so the same list runs in every profile
    under tests/profiles/ (see docs/testing.md). */
+/* ---------------------------------------------------------------------
+   Layout guard (issue #36, item 1).  The application and xelp.c must agree
+   on XELP's layout.  These tests drive the library with a wrong signature
+   in-process; tests/config/ (make tests-config) builds real mismatched
+   applications against a default xelp.o.
+
+   The console sits in a union with guard bytes after it.  Everything but
+   mLayout is filled with 0xA5, including the callback slots, so a call that
+   got past the check would jump through a garbage pointer, and a write
+   anywhere would show in the bytes. */
+typedef union { XELP x; unsigned char b[sizeof(XELP) + 64]; } TGuarded;
+#ifdef XELP_ENABLE_KEY
+static XELPRESULT t_def_key_noop(XELP *x, XELPKEYCODE k) { (void)x; (void)k; return XELP_S_OK; }
+#endif
+
+static void tguard_fill(TGuarded *g) {
+    int i;
+    for (i = 0; i < (int)sizeof(g->b); i++) g->b[i] = 0xA5;
+}
+/* every byte after mLayout still 0xA5 */
+static int tguard_intact(const TGuarded *g) {
+    int i;
+    for (i = (int)sizeof(g->x.mLayout); i < (int)sizeof(g->b); i++)
+        if (g->b[i] != 0xA5) return 0;
+    return 1;
+}
+
+XELPRESULT test_LayoutGuard(void) {
+    TGuarded g;
+    XELP ok, ok2;
+    TPort out;
+    unsigned int bad = XELP_LAYOUT_SIG ^ 1u;
+#ifdef XELP_ENABLE_ARGV
+    const char *argv[4];
+    int argc = 7;
+#endif
+
+    T_EXPECT(XELP_E_LAYOUT == -5, "XELP_E_LAYOUT keeps its value");
+    T_EXPECT(XELP_LAYOUT_SIG != 0, "the layout signature is never 0 (0 marks a refused console)");
+
+    /* a refused XelpInit writes mLayout = 0 and nothing else */
+    tguard_fill(&g);
+    T_EXPECT(XelpInitLayout(&g.x, "app", bad) == XELP_E_LAYOUT, "XelpInit refuses a different layout");
+    T_EXPECT(g.x.mLayout == 0, "a refused XelpInit marks the console (mLayout 0)");
+    T_EXPECT(tguard_intact(&g), "a refused XelpInit writes nothing past mLayout");
+
+    /* every entry point refuses the console and touches nothing */
+    T_EXPECT(XelpParseKey(&g.x, 'a') == XELP_E_LAYOUT, "XelpParseKey refuses an uninitialized console");
+    T_EXPECT(XelpParseKey(&g.x, '\n') == XELP_E_LAYOUT, "XelpParseKey refuses Enter too");
+    T_EXPECT(XelpOut(&g.x, "x", 0) == XELP_E_LAYOUT, "XelpOut refuses");
+    T_EXPECT(XelpPutc(&g.x, 'x') == XELP_E_LAYOUT, "XelpPutc refuses");
+    T_EXPECT(XelpErr(&g.x, "x", 0) == XELP_E_LAYOUT, "XelpErr refuses");
+    T_EXPECT(XelpPrompt(&g.x) == XELP_E_LAYOUT, "XelpPrompt refuses");
+    T_EXPECT(XelpRestart(&g.x) == XELP_E_LAYOUT, "XelpRestart refuses");
+#ifdef XELP_ENABLE_CLI
+    T_EXPECT(XelpParse(&g.x, "help", 4) == XELP_E_LAYOUT, "XelpParse refuses");
+    XelpDiscardInput(&g.x);
+#endif
+#ifdef XELP_ENABLE_KEY
+    T_EXPECT(XelpExecKC(&g.x, 'a') == XELP_E_LAYOUT, "XelpExecKC refuses");
+#endif
+#ifdef XELP_ENABLE_HELP
+    T_EXPECT(XelpHelp(&g.x) == XELP_E_LAYOUT, "XelpHelp refuses");
+#endif
+#ifdef XELP_ENABLE_NUMOUT
+    T_EXPECT(XelpOutNum(&g.x, -1, 0) == XELP_E_LAYOUT, "XelpOutNum refuses");
+    T_EXPECT(XelpOutUNum(&g.x, 1, 0) == XELP_E_LAYOUT, "XelpOutUNum refuses");
+#endif
+#ifdef XELP_ENABLE_ARGV
+    T_EXPECT(XelpBuf2Argv(&g.x, "a b", 3, &argc, argv, 4) == XELP_E_LAYOUT && argc == 0,
+             "XelpBuf2Argv refuses and reports no arguments");
+#endif
+    T_EXPECT(tguard_intact(&g), "a refused console stays untouched by every call");
+
+    /* never initialized at all (stack garbage) is refused the same way */
+    tguard_fill(&g);
+    T_EXPECT(XelpParseKey(&g.x, 'a') == XELP_E_LAYOUT && tguard_intact(&g),
+             "a console that was never initialized is refused");
+    g.x.mLayout = 0xA5A5u;   /* keep the garbage, but the first member too */
+
+    /* copies: from a refused console, and with a different layout */
+    tport_clear(&out);
+    XelpInit(&ok, "ok");
+    XELP_SET_APP_PTR(ok, &out);
+    XELP_SET_FN_OUT(ok, &tport_out);
+    T_EXPECT(XelpCopy(&ok, &g.x) == XELP_E_LAYOUT, "XelpCopy refuses an uninitialized source");
+    T_EXPECT(XelpPutc(&ok, 'k') == XELP_S_OK && TPORT_IS(&out, "k"), "a refused copy leaves the destination working");
+    tguard_fill(&g);
+    T_EXPECT(XelpCopyLayout(&g.x, &ok, bad) == XELP_E_LAYOUT, "XelpCopy refuses a different layout");
+    T_EXPECT(g.x.mLayout == 0 && tguard_intact(&g), "a refused copy writes only mLayout");
+
+    /* matching layouts still work, through the macros and the plain functions */
+    tguard_fill(&g);
+    T_EXPECT(XelpInit(&g.x, "app") == XELP_S_OK && g.x.mLayout == XELP_LAYOUT_SIG, "XelpInit accepts its own layout");
+    {
+        XELPRESULT (*init_fn)(XELP *, const char *) = &XelpInit;      /* the functions, by address */
+        XELPRESULT (*copy_fn)(XELP *, const XELP *) = &XelpCopy;
+        T_EXPECT(init_fn(&ok2, "plain") == XELP_S_OK, "XelpInit through a function pointer works");
+        T_EXPECT(copy_fn(&ok2, &ok) == XELP_S_OK && ok2.mLayout == XELP_LAYOUT_SIG, "XelpCopy through a function pointer works");
+    }
+    T_EXPECT(XelpCopy(&ok2, &ok2) == XELP_S_OK, "copying a console onto itself still works");
+    return XELP_S_OK;
+}
+
+/* ---------------------------------------------------------------------
+   XelpPrompt (issue #36, item 5): the first prompt without a fake Enter. */
+XELPRESULT test_Prompt(void) {
+    XELP x;
+    TPort out;
+
+    XelpInit(&x, "p");
+    tport_clear(&out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_OUT(x, &tport_out);
+    T_EXPECT(XelpPrompt(&x) == XELP_S_OK, "XelpPrompt returns XELP_S_OK");
+#if defined(XELP_ENABLE_CLI) && defined(XELP_CLI_PROMPT)
+    T_EXPECT(TPORT_IS(&out, T_PROMPT), "TIO-21: XelpPrompt prints the prompt and nothing else");
+    {
+        XELPREG r0;
+        x.mR[0] = 42;
+        r0 = x.mR[0];
+        tport_clear(&out);
+        XelpParseKey(&x, 'a');
+        XelpPrompt(&x);
+        T_EXPECT(x.mR[0] == r0, "TIO-21: XelpPrompt leaves r0 alone");
+        T_EXPECT(x.mCmdXB.p - x.mCmdXB.s == 1 && x.mCmdXB.s[0] == 'a', "TIO-21: XelpPrompt keeps the pending line");
+        tport_clear(&out);
+        XELP_SET_VAL_CLI_PROMPT(x, "ser1>");
+        XelpPrompt(&x);
+        T_EXPECT(TPORT_IS(&out, "ser1>"), "TIO-21: XelpPrompt prints this console's prompt");
+        tport_clear(&out);
+        XELP_SET_VAL_CLI_PROMPT(x, 0);
+        XelpPrompt(&x);
+        T_EXPECT(out.n == 0, "TIO-21: XelpPrompt prints nothing for a null prompt");
+        XELP_SET_VAL_CLI_PROMPT(x, "ser1>");
+        XELP_SET_OUT_ENABLE(x, 0);
+        XelpPrompt(&x);
+        T_EXPECT(out.n == 0, "TIO-21: mute silences XelpPrompt");
+        XELP_SET_OUT_ENABLE(x, 1);
+#ifdef XELP_ENABLE_KEY
+        XELP_SET_FN_DEF_KEY(x, &t_def_key_noop);
+        XelpParseKey(&x, XELPKEY_KEY);
+        XelpParseKey(&x, 'z');   /* ESC resolves on the next byte */
+        tport_clear(&out);
+        XelpPrompt(&x);
+        T_EXPECT(out.n == 0, "TIO-21: XelpPrompt prints nothing outside CLI mode");
+#endif
+    }
+#else
+    T_EXPECT(out.n == 0, "XelpPrompt prints nothing in a build without a CLI prompt");
+#endif
+    return XELP_S_OK;
+}
+
+/* ---------------------------------------------------------------------
+   XelpRestart (issue #36, item 6): a new session on a configured console.
+   What the remote user can change from the keyboard is reset; what only
+   the application's code sets is kept; a mask is cleared. */
+static int gRestartModeCalls, gRestartMode;
+static void t_restart_mode(XELP *x, int m) { (void)x; gRestartModeCalls++; gRestartMode = m; }
+
+XELPRESULT test_Restart(void) {
+    XELP x;
+    TPort out;
+    int someApp = 7;
+
+    XelpInit(&x, "about-r");
+    tport_clear(&out);
+    XELP_SET_APP_PTR(x, &out);
+    XELP_SET_FN_OUT(x, &tport_out);
+    XELP_SET_FN_EMCHG(x, &t_restart_mode);
+#ifdef XELP_ENABLE_CLI
+    XELP_SET_FN_CLI(x, tio_cmds);
+#ifdef XELP_CLI_PROMPT
+    XELP_SET_VAL_CLI_PROMPT(x, "r>");
+#endif
+#endif
+    (void)someApp;
+
+    /* a fresh console restarts to itself; no mode change is reported */
+    gRestartModeCalls = 0;
+    T_EXPECT(XelpRestart(&x) == XELP_S_OK, "TIO-06: XelpRestart returns XELP_S_OK");
+    T_EXPECT(gRestartModeCalls == 0, "TIO-06: restart in the starting mode reports no mode change");
+    T_EXPECT(x.mpAboutMsg != 0 && x.mpfOut == &tport_out && XELP_GET_APP_PTR(x) == &out,
+             "TIO-06: restart keeps the about text, output and app pointer");
+
+#ifdef XELP_ENABLE_CLI
+    /* session state: history, a pending line, registers, a mask */
+    t2_type(&x, "go"); XelpParseKey(&x, XELPKEY_ENTER);
+    t2_type(&x, "say hi"); XelpParseKey(&x, XELPKEY_ENTER);
+    t2_type(&x, "half");
+    x.mR[1] = 11; x.mR[2] = 22; x.mR[3] = 33;
+    XELP_SET_ECHO(x, '*');
+    XelpRestart(&x);
+    T_EXPECT(x.mCmdXB.p == x.mCmdXB.s, "TIO-06: restart clears the pending line");
+    T_EXPECT(x.mR[0] == 0 && x.mR[1] == 0 && x.mR[2] == 0 && x.mR[3] == 0, "TIO-06: restart clears the registers");
+    T_EXPECT(XELP_GET_ECHO(x) == XELP_ECHO_NORMAL, "TIO-11: restart clears a mask");
+    T_EXPECT(x.mpCLIModeFuncs == tio_cmds, "TIO-06: restart keeps the command table");
+#ifdef XELP_CLI_PROMPT
+    T_EXPECT(x.mpPrompt != 0 && x.mpPrompt[0] == 'r', "TIO-21: restart keeps this console's prompt");
+#endif
+#if defined(XELP_ENABLE_LINE_EDIT) && defined(XELP_ENABLE_HISTORY)
+    tport_clear(&out);
+    XelpParseKey(&x, 0x1b); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');   /* Up */
+    T_EXPECT(x.mCmdXB.p == x.mCmdXB.s && out.n == 0, "TIO-10: after restart, Up recalls nothing from the last session");
+    t2_type(&x, "go"); XelpParseKey(&x, XELPKEY_ENTER);
+    XelpParseKey(&x, 0x1b); XelpParseKey(&x, '['); XelpParseKey(&x, 'A');
+    T_EXPECT(x.mCmdXB.p - x.mCmdXB.s == 2 && x.mCmdXB.s[0] == 'g', "TIO-10: history works again after restart");
+    XelpDiscardInput(&x);
+#endif
+    /* echo off is the application's setting: kept */
+    XELP_SET_ECHO(x, XELP_ECHO_OFF);
+    XelpRestart(&x);
+    T_EXPECT(XELP_GET_ECHO(x) == XELP_ECHO_OFF, "TIO-08: restart keeps echo off");
+    XELP_SET_ECHO(x, XELP_ECHO_NORMAL);
+    /* mute is the application's setting: kept */
+    XELP_SET_OUT_ENABLE(x, 0);
+    XelpRestart(&x);
+    T_EXPECT(XELP_GET_OUT_ENABLE(x) == 0, "TIO-13: restart keeps mute");
+    XELP_SET_OUT_ENABLE(x, 1);
+    /* a half-typed escape sequence and a CR waiting for its LF are dropped */
+    tport_clear(&out);
+    XelpParseKey(&x, 0x1b); XelpParseKey(&x, '[');
+    XelpRestart(&x);
+    XelpParseKey(&x, 'A');
+    T_EXPECT(x.mCmdXB.p - x.mCmdXB.s == 1 && x.mCmdXB.s[0] == 'A', "TIO-06: restart drops a half-typed escape sequence");
+    XelpRestart(&x);
+#if defined(XELP_ENTER_CR) && defined(XELP_ENTER_LF)
+    gTioRuns = 0;
+    t2_type(&x, "go"); XelpParseKey(&x, '\r');
+    XelpRestart(&x);
+    tport_clear(&out);
+    XelpParseKey(&x, '\n');   /* a new session's Enter, not the old CR's LF */
+#ifdef XELP_CLI_PROMPT
+    T_EXPECT(TPORT_IS(&out, "\nr>"), "TIO-03: after restart, LF is a new Enter");
+#else
+    T_EXPECT(TPORT_IS(&out, "\n"), "TIO-03: after restart, LF is a new Enter");
+#endif
+#endif
+#endif /* XELP_ENABLE_CLI */
+
+#if defined(XELP_ENABLE_KEY)
+    /* the remote user switched modes: restart returns to the starting mode and says so */
+    XELP_SET_FN_DEF_KEY(x, &t_def_key_noop);
+#ifdef XELP_ENABLE_CLI
+    XelpParseKey(&x, XELPKEY_KEY);
+    XelpParseKey(&x, 'z');   /* ESC resolves on the next byte */
+    T_EXPECT(x.mCurMode == XELP_MODE_KEY, "restart test: in KEY mode");
+    gRestartModeCalls = 0;
+    XelpRestart(&x);
+    T_EXPECT(x.mCurMode == XELP_MODE_CLI && gRestartModeCalls == 1 && gRestartMode == XELP_MODE_CLI,
+             "TIO-04: restart returns to the starting mode and reports the change");
+#endif
+#endif
+    return XELP_S_OK;
+}
+
 int run_tests(void) {
 
     JumpBug_InitGlobal("Xelp", putcharc,flogout);
@@ -7710,6 +7967,9 @@ int run_tests(void) {
     JumpBug_RunUnit(test_NumRoundTrip,"NumRoundTrip");
 #endif
     JumpBug_RunUnit(test_TableRules,"TableRules");
+    JumpBug_RunUnit(test_LayoutGuard,"LayoutGuard");
+    JumpBug_RunUnit(test_Prompt,"Prompt");
+    JumpBug_RunUnit(test_Restart,"Restart");
 #ifdef XELP_ENABLE_HELP
     JumpBug_RunUnit(test_BuiltinHelp,"BuiltinHelp");
     JumpBug_RunUnit(test_HelpLayout,"TIO help layout");

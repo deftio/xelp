@@ -94,7 +94,7 @@ to see the command list; help is built in.</p>
 <h3 id="what-just-happened">What just happened</h3>
 <p>Each setup call does one thing.</p>
 <ol>
-<li><code>XelpInit</code> zeroes all internal state, clears every callback and stores the about message.</li>
+<li><code>XelpInit</code> zeroes all internal state, clears every callback and stores the about message. It returns <code>XELP_E_LAYOUT</code> instead if this file and <code>xelp.c</code> were built with different settings.</li>
 <li><code>XELP_SET_FN_OUT</code> tells xelp how to emit characters on this platform.</li>
 <li><code>XELP_SET_FN_BKSP</code> tells xelp how to handle destructive backspace.</li>
 <li><code>XELP_SET_FN_CLI</code> registers your command table.</li>

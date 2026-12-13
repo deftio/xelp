@@ -145,7 +145,7 @@ void main(void) {
     XELP_SET_FN_EMCHG(cli, &on_mode_change);     /* optional */
 
     XelpHelp(&cli);
-    XelpParseKey(&cli, '\n');   /* show initial prompt */
+    XelpPrompt(&cli);           /* show initial prompt */
 
     for (;;) {
         if (uart_rx_ready())

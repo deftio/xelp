@@ -27,7 +27,7 @@ int main()
     cli.init(kAbout, &out);
     cli.commands(kCommands);
     cli.onUnknown(&unknown_command);
-    cli.parseKey('\n');                /* first prompt */
+    cli.prompt();                      /* first prompt */
 
     for (;;) {                         /* one task owns the console */
         char c;

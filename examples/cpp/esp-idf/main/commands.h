@@ -31,7 +31,8 @@ void       cmd_echo(XelpCLI& c, int argc, const char** argv);
     XELP_CMD(cmd_echo, "echo", "echo <args...>")
 
 /* The command table: help is built in, then the shared commands.
-   One const table serves any number of consoles. */
+   One const table serves any number of consoles.  commands.cpp defines it
+   with XELP_CMD_TABLE_EXTERN; this declaration lets other files use it. */
 extern const XelpCLI::Cmd kCommands[];
 
 /* For cli.onUnknown(): reports a command that is not in the table. */

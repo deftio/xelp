@@ -142,7 +142,7 @@ int main(void)
     XelpHelp(&cli);
 
     /* Show initial prompt */
-    XelpParseKey(&cli, '\n');
+    XelpPrompt(&cli);
 
     /* Main loop */
     for (;;) {

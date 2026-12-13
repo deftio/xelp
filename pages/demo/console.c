@@ -108,8 +108,7 @@ void demo_reset(void)
     XELP_SET_FN_CLI(console, commands);
     XELP_SET_FN_KEY(console, keys);
     board_mode(XELP_MODE_CLI);
-    /* Empty Enter draws the configured prompt through the normal byte path. */
-    XelpParseKey(&console, '\n');
+    XelpPrompt(&console);              /* the first prompt */
 }
 
 void demo_input(int byte)

@@ -400,7 +400,7 @@ xelp writes LF (`\n`) at the end of its own lines. Arduino's `Print::println()` 
 
 * **What xelp writes** - LF after Enter, in help, and in portable `XelpCLI::println()`. Everything else is sent exactly as the application wrote it.
 * **Raw terminals that need CR LF** - put one filter at the output that adds CR before a bare LF and leaves an existing CR LF alone. Help, Enter and command output then agree.
-* **Arduino** — Call `crlf(true)` after `begin()` to enable conversion on the adapter's normal output stream. It is off by default. `crlfEnabled()` reports it. A CR LF split across two writes stays one CR LF. Rebinding the stream or changing the setting resets the previous-byte state. Muted output does not advance it. A separately bound error stream keeps its own byte policy.
+* **Arduino** — The adapter converts on its normal output stream by default (since 0.4.5), so xelp's lines match `println()`. `begin()` turns it on; call `crlf(false)` after `begin()` for exact LF bytes. `crlfEnabled()` reports it. A CR LF split across two writes stays one CR LF. Rebinding the stream or changing the setting resets the previous-byte state. Muted output does not advance it. A separately bound error stream keeps its own byte policy.
 * **C and portable C++** - do the same in the [port's output callback](porting.md#optional-crlf-output), with the last-byte state in the port's context.
 * **Exact-byte protocols** - leave conversion off.
 
@@ -441,7 +441,8 @@ The table lists the cursor sequences xelp recognizes. The decoder consumes compl
 * **Set it any time** - `XELP_SET_VAL_CLI_PROMPT(cli, "ser1>")` in C, `cli.setPrompt("ser1>")` in C++, or assign `cli.mpPrompt` directly. The new prompt shows at the next prompt, including the one after the command that set it.
 * **Per console** - two consoles can show `ser1>` and `ble>` from one command table, and a command can change its own console's prompt, for example to `xelp-admin>` after a login. Other consoles keep theirs.
 * **Stored by pointer** - the string is not copied. It must be null-terminated and stay valid while it is the prompt. A null pointer or `""` prints no prompt.
-* **Copies and init** - `XelpCopy` keeps the source's prompt; `XelpInit`, `init()` and `begin()` restore the default.
+* **Copies and init** - `XelpCopy` and `XelpRestart` keep the instance's prompt; `XelpInit`, `init()` and `begin()` restore the default.
+* **The first prompt** - `XelpPrompt` (`prompt()` in C++) prints the prompt the way Enter does: in CLI mode only, through the ordinary output (mute applies), and nothing for a null or empty prompt. It leaves the pending line, history and `r0` alone. Call it once output is bound, instead of feeding a fake Enter.
 * **Without a prompt** - `#undef XELP_CLI_PROMPT` in `xelp_ovr.h` builds with no prompt: Enter omits the prompt (the LF and any command output still go out), and the setters do not compile. A build without CLI never prints a prompt, but keeps the field and setters, as 0.4.2 did, so setup code shared with CLI builds still compiles.
 
 | Input, `a` and `b` sharing one table | Output on `a` | Output on `b` |
@@ -459,10 +460,13 @@ These rules are for the port code that feeds xelp.
 
 * **Feed bytes in order** — Make one synchronous call to `XelpParseKey` or `parseKey` per byte. A partial key carries over to the next packet. The port queues bytes that arrive while the owner is busy, including while a command runs. A dropped byte in that queue is stream loss, distinct from the CLI line reaching its capacity (TIO-19).
 * **Read command status from `r0`** — `XelpParseKey` returns `XELP_S_OK` for processing a byte, including bytes that complete no key or dispatch. Use `r0` for dispatch results and CLI line overflow.
-* **After lost bytes or a reconnect** — Drop the damaged input through a known boundary. For CLI, discard through the affected line's terminator, including its paired LF if present. With CLI built in, call `XelpDiscardInput()` or `discardInput()` between input calls before feeding new bytes. In a build without CLI, recover by initializing the instance and reinstalling its callbacks, tables, and application context at the boundary. This starts a fresh session with reset registers and the build's starting mode.
+* **After lost bytes** — Drop the damaged input through a known boundary. For CLI, discard through the affected line's terminator, including its paired LF if present. With CLI built in, call `XelpDiscardInput()` or `discardInput()` between input calls before feeding new bytes. In any build, `XelpRestart()` also drops the damaged input.
 * **What discard clears** - the line, pending escape and CR LF state, the mask mark, the too-long mark and any history browse. It sends nothing.
 * **What discard keeps** - saved history, mode, settings and registers. The application can print a fresh prompt.
-* **New connection** - also reset the output filter's last-byte state.
+* **A new connection or a new user** — Call `XelpRestart()` or `restart()` between input calls. It starts a fresh session on the configured instance: what the remote user can change from the keyboard is reset, and what only the application's code sets is kept. It sends nothing.
+  * **Cleared** - the line, pending escape and CR LF state, history and its saved draft, the registers, and an echo mask (a mask guards one line, so it never carries over to the next user).
+  * **Restored** - the build's starting mode (CLI, else KEY, else THR). The mode-change callback runs only if the mode changes.
+  * **Kept** - tables, default handlers, callbacks, prompt, about text, application pointer, mute and echo off. On Arduino the stream and the CR LF setting are kept too, and the last-byte state is reset. State the application set for a session, such as mute for a data stream, is the application's to undo.
 
 **TIO-15 Several consoles.**
 
@@ -470,7 +474,7 @@ These rules are for the port code that feeds xelp.
 * **From a command handler** — A handler can send output and change echo, mute, and tables. The mode-key call in TIO-04 is a specific use of `XelpParseKey`. Feed ordinary input and perform discard, copy, or initialization between input calls, after the handler returns.
 * **Sharing** - consoles can share a const command table and callback functions. A callback finds its port through the instance's application pointer, attached after init or `begin()`.
 * **Copies** - a copy keeps the logical state and the borrowed bindings until they are rebound. An Arduino copy keeps its CR LF setting with fresh last-byte state.
-* **Separate history** - use a fresh instance when a new peer should not see the previous peer's history.
+* **Separate history** - restart the instance (`XelpRestart`) when a new peer should not see the previous peer's history.
 * **Shared output** - if two consoles share one physical output, serialize access and convert line endings once, at that output.
 
 ## Keeping this contract

@@ -419,7 +419,7 @@ int main (int argc, char *argv[])
 	XelpHelp(&example);
 
 	printw("\nXELP struct size: %d bytes\n", (int)sizeof(XELP));
-	XelpParseKey(&example, '\n'); /* emit first prompt */
+	XelpPrompt(&example);         /* emit first prompt */
 
 	/*
 	 * Main loop: read one byte at a time from ncurses and feed it to

@@ -8,8 +8,19 @@ saves code space.
 
 ## Feature Flags
 
-Each flag compiles a feature in when it is defined. `#undef` it in
-`xelp_ovr.h` to leave the feature out.
+Every feature is on by default. Turn one off with `-DXELP_ENABLE_THR=0` on the
+command line, `#define XELP_ENABLE_THR 0` in `xelp_ovr.h`, or `#undef XELP_ENABLE_THR`
+in `xelp_ovr.h`. Since 0.4.5 these all mean the same thing:
+
+| Written as | Result |
+|---|---|
+| not defined | the default (on) |
+| `#define XELP_ENABLE_THR` (empty), `-DXELP_ENABLE_THR`, `=1` | on |
+| `-DXELP_ENABLE_THR=0`, `#define XELP_ENABLE_THR 0`, `#undef XELP_ENABLE_THR` | off |
+
+The same holds for `XELP_ENTER_LF`, `XELP_ENTER_CR` and `XELP_ENABLE_FULL`. In
+0.4.4 and earlier, `=0` left the feature on. Build `xelp.c` and every file that
+declares a console with the same switches ([settings must match](#settings-must-match)).
 
 | Flag | Purpose | Size Impact |
 |------|---------|-------------|
@@ -33,6 +44,21 @@ An option whose base is off is turned off with it: line editing and argv
 without CLI, history without line editing. Any mix of CLI, KEY and THR
 builds cleanly and starts in the first compiled of CLI, KEY, THR.
 [Building with modes on or off](terminal.md#build-options)
+
+### Settings must match
+
+The feature switches, the buffer and register sizes, `XELPREG`, the number
+types, `XELP_CLI_PROMPT` and the ENTER settings all change the size or layout
+of `XELP`. The code that declares a console and `xelp.c` must be built with
+the same ones. `XelpInit` checks: each side computes `XELP_LAYOUT_SIG` from
+its own settings, and on a mismatch `XelpInit` returns `XELP_E_LAYOUT`, writes
+nothing but the first member, and every later call on that console does
+nothing. The C++ `init()` and Arduino `begin()` report the same code, and
+`begin()` prints why on its stream.
+
+The usual cause is a `#define` in an Arduino sketch, which the separately
+compiled library never sees; set options as build flags instead
+([Arduino quick start](quickstart.md#changing-a-setting)).
 
 ## Command Tables
 
@@ -144,8 +170,9 @@ These decide which characters end a line in interactive input.
 | `XELP_ENTER_CR` | 1 | Accept `\r` (0x0D) as ENTER |
 
 Both enabled by default for cross-platform use (some terminals send CR,
-others LF, some send both). Only affects interactive input
-(`XelpParseKey`); script parsing always uses `\n`.
+others LF, some send both). Turn one off with `=0` or `#undef`, like a
+feature switch. Only affects interactive input (`XelpParseKey`); script
+parsing always uses `\n`.
 
 ## Prompt
 
@@ -227,7 +254,7 @@ exception: they are defined after `xelp_ovr.h`, so they need no `#undef`.
 #undef  XELP_CLI_PROMPT
 #define XELP_CLI_PROMPT   "dev>"   /* default prompt for every instance */
 
-#undef  XELP_ENABLE_THR    /* disable THR mode */
+#undef  XELP_ENABLE_THR    /* disable THR mode (or: #define XELP_ENABLE_THR 0) */
 
 #undef  XELP_CMDBUFSZ
 #define XELP_CMDBUFSZ  128 /* larger input buffer */
@@ -270,4 +297,4 @@ Size: about 2.9 KB on ARM Thumb, 4.9 KB on AVR
 
 Use the defaults, with no `xelp_ovr.h`.
 
-Size: about 4.6 KB on ARM Thumb, 7.4 KB on AVR
+Size: about 4.9 KB on ARM Thumb, 7.8 KB on AVR

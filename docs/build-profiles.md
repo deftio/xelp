@@ -12,10 +12,10 @@ and documents every configuration knob.
 ## The default build
 
 With no configuration, you get the Full profile: every feature on, about
-4.6 KB of code on ARM Thumb (7.4 KB on AVR) and 560 bytes of RAM per
+4.9 KB of code on ARM Thumb (7.8 KB on AVR) and 564 bytes of RAM per
 console on a 32-bit target. That is the right start on most 32-bit parts,
 and it is what the examples and the C++ wrapper expect. When code size
-matters, the usual trimmed build is the CLI profile below: about 3.4 KB
+matters, the usual trimmed build is the CLI profile below: about 3.7 KB
 on ARM Thumb, with line editing, help and KEY mode, but no history, argv
 or number output.
 
@@ -31,6 +31,10 @@ and adjust from there. `xelpcfg.h` turns every feature on, so each profile
 is an `xelp_ovr.h` that `#undef`s what it leaves out, built with
 `-DXELP_CONFIG_OVERRIDE` (see [Configuration](configuration.md#config-override)).
 These are the configurations behind the KEY, CLI and FULL size columns.
+The same profile can be given as build flags instead, such as
+`-DXELP_ENABLE_THR=0 -DXELP_ENABLE_HISTORY=0` (since 0.4.5). Either way, build
+`xelp.c` and your own files with the same settings, or `XelpInit` returns
+`XELP_E_LAYOUT` ([settings must match](configuration.md#settings-must-match)).
 
 ### KEY only (~1 KB)
 

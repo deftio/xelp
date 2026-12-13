@@ -73,7 +73,7 @@ to see the command list; help is built in.
 
 Each setup call does one thing.
 
-1. `XelpInit` zeroes all internal state, clears every callback and stores the about message.
+1. `XelpInit` zeroes all internal state, clears every callback and stores the about message. It returns `XELP_E_LAYOUT` instead if this file and `xelp.c` were built with different settings.
 2. `XELP_SET_FN_OUT` tells xelp how to emit characters on this platform.
 3. `XELP_SET_FN_BKSP` tells xelp how to handle destructive backspace.
 4. `XELP_SET_FN_CLI` registers your command table.

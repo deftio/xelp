@@ -74,7 +74,6 @@ XELPRESULT unknown_command(XelpCLI& c, const char* line, int len)
     return XELP_E_CMDNOTFOUND;
 }
 
-const XelpCLI::Cmd kCommands[] = {
-    XELP_EXAMPLE_COMMANDS,
-    XELP_FUNC_ENTRY_LAST
-};
+XELP_CMD_TABLE_EXTERN(kCommands,
+    XELP_EXAMPLE_COMMANDS
+);

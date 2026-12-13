@@ -38,7 +38,7 @@ void setup()
     cli.print("ready, uptime ");
     cli.print(millis() / 1000.0, 2);
     cli.println(" s");
-    cli.parseKey('\n');                /* first prompt */
+    cli.prompt();                      /* first prompt */
 }
 
 void loop()

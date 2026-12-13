@@ -4,11 +4,12 @@ A working console on your platform in a few minutes: how to install xelp, the co
 
 Every snippet registers one command, `hello`. Type `hello` and press Enter, or type `help` for the list.
 
-The C++ snippets use `XELP_CMD_TABLE` and `XELP_CMD`, introduced in xelp 0.4.4.
+The C++ snippets use `XELP_CMD_TABLE` and `XELP_CMD`, introduced in xelp 0.4.4,
+and `prompt()`, introduced in 0.4.5.
 The first argument, `kCmds`, is a name you choose for the array. The macro
 appends the table terminator. Register the array with `cli.commands(kCmds)`
-after initializing the console. For single-key bindings, see the
-[C++ guide](cpp-guide.md#single-key-bindings).
+after initializing the console, then call `prompt()` for the first prompt.
+For single-key bindings, see the [C++ guide](cpp-guide.md#single-key-bindings).
 
 | Platform | Install | Example to copy |
 |----------|---------|-----------------|
@@ -40,7 +41,7 @@ void setup() {
     Serial.begin(115200);
     cli.begin("My Device", Serial);   // begin() resets the console and binds Serial
     cli.commands(kCmds);
-    cli.parseKey('\n');               // first prompt
+    cli.prompt();                     // first prompt
 }
 
 void loop() { cli.poll(); }           // feed whatever Serial has received
@@ -52,15 +53,48 @@ the first parameter to share a handler with the portable C++ wrapper.
 `XelpArduino::begin(about, stream)` resets the console and binds a `Stream`.
 The portable equivalent is `XelpCLI::init(about, out)`, which takes an output callback.
 
-The default command buffer holds 63 input characters. To increase it, pass a
-build flag such as `-DXELP_CMDBUFSZ=256` to both the C library and the sketch.
-In PlatformIO, use `build_flags = -DXELP_CMDBUFSZ=256`. A larger buffer also
-increases RAM for history and the default argv scratch buffer when enabled.
-Enter on an overlong line discards it and sets `cli.r0()` to `XELP_E_CMDBUFFULL`.
-[Buffer sizes](configuration.md#buffer-and-register-sizes) · [Terminal behavior](terminal.md#full-line)
+Lines end in CR LF, from xelp and from `println()` alike, which suits the
+Serial Monitor and raw terminals. Call `cli.crlf(false)` after `begin()` for a
+peer that wants bare LF.
 
 - **Serial Monitor** - 115200 baud, line ending Newline (or Carriage return, or Both).
-- **A raw terminal** (`screen`, PuTTY, `tio`) - add `cli.crlf(true);` after `begin()` so lines end in CR LF, and turn the terminal's local echo off. See [Connect a terminal](terminal.md#connect-a-terminal).
+- **A raw terminal** (`screen`, PuTTY, `tio`) - turn the terminal's local echo off. See [Connect a terminal](terminal.md#connect-a-terminal).
+
+### Changing a setting
+
+The default command buffer holds 63 input characters, and every feature is on.
+Settings such as `XELP_CMDBUFSZ` or `XELP_ENABLE_HISTORY` change the size and
+layout of each console, so the sketch and the library must be built with the
+same ones.
+
+The library is compiled separately from the sketch, so a `#define` in the
+`.ino` reaches only the sketch. Don't set xelp options that way. If the two
+disagree, `begin()` prints `xelp: the sketch and the xelp library were built
+with different settings` on the stream, returns `XELP_E_LAYOUT`, and the console
+does nothing. Set options as build flags instead, which reach every file:
+
+- **Arduino IDE, ESP32 boards** - create a file named `build_opt.h` in the
+  sketch folder containing the flags, for example `-DXELP_CMDBUFSZ=128`. The
+  ESP32 core (2.x and 3.x) passes it to every C and C++ file it compiles,
+  libraries included.
+- **arduino-cli, any board** - pass the flags for C and C++:
+  `arduino-cli compile --build-property "compiler.c.extra_flags=-DXELP_CMDBUFSZ=128" --build-property "compiler.cpp.extra_flags=-DXELP_CMDBUFSZ=128" ...`
+- **Arduino IDE, other boards** (AVR, RP2040, ...) - the IDE has no per-sketch
+  flags. Use arduino-cli or PlatformIO, or add a `platform.local.txt` next to
+  the board package's `platform.txt` with the same two lines
+  (`compiler.c.extra_flags=...` and `compiler.cpp.extra_flags=...`). It applies
+  to every sketch built for that board package, and a board package update
+  removes it.
+- **PlatformIO** - `build_flags = -DXELP_CMDBUFSZ=128`, which applies to
+  libraries as well.
+
+Feature switches work the same way: `-DXELP_ENABLE_HISTORY=0` turns history off.
+A larger buffer also increases RAM for history and the default argv scratch
+buffer, about seven bytes per byte of line with everything on. On an Uno
+(2 KB of RAM) the example sketch uses 60% by default and 82% at 128; 256 does
+not fit unless history is turned off (63%). Enter on an overlong line
+discards it and sets `cli.r0()` to `XELP_E_CMDBUFFULL`.
+[Buffer sizes](configuration.md#buffer-and-register-sizes) · [Feature switches](configuration.md#feature-flags) · [Terminal behavior](terminal.md#full-line)
 
 ## PlatformIO
 
@@ -105,7 +139,7 @@ extern "C" void app_main(void)
     uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0);
     cli.init("My Device", &out);
     cli.commands(kCmds);
-    cli.parseKey('\n');                                // first prompt
+    cli.prompt();                                      // first prompt
     for (;;) {                                         // this task owns the console
         uint8_t buf[32];
         int n = uart_read_bytes(UART_NUM_0, buf, sizeof(buf), pdMS_TO_TICKS(20));
@@ -147,7 +181,7 @@ int main()
     stdio_init_all();
     cli.init("My Device", &out);
     cli.commands(kCmds);
-    cli.parseKey('\n');                               // first prompt
+    cli.prompt();                                     // first prompt
     for (;;) {
         int c = getchar_timeout_us(10000);
         if (c != PICO_ERROR_TIMEOUT) cli.parseKey((char)c);
@@ -180,10 +214,10 @@ static const XELPCLIFuncMapEntry commands[] = {
 static XELP cli;
 
 int main(void) {
-    XelpInit(&cli, "My Device");
+    XelpInit(&cli, "My Device");                     /* XELP_E_LAYOUT if built with other settings than xelp.c */
     XELP_SET_FN_OUT(cli, &uart_putc);
     XELP_SET_FN_CLI(cli, commands);
-    XelpParseKey(&cli, '\n');                        /* first prompt */
+    XelpPrompt(&cli);                                /* first prompt */
     for (;;) {
         if (uart_rx_ready())                         /* your UART */
             XelpParseKey(&cli, uart_getc());
@@ -191,7 +225,7 @@ int main(void) {
 }
 ```
 
-Feed bytes from one loop or task. If the UART receive interrupt collects bytes, have it put them in a queue and feed them from the loop ([Threading](porting.md#threading-one-owner-per-instance)). Compile with any C89 compiler, for example `arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -c xelp.c`. To leave features out and save space, see [Build profiles](build-profiles.md).
+Feed bytes from one loop or task. If the UART receive interrupt collects bytes, have it put them in a queue and feed them from the loop ([Threading](porting.md#threading-one-owner-per-instance)). Compile with any C89 compiler, for example `arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -c xelp.c`. To leave features out and save space, see [Build profiles](build-profiles.md); build `xelp.c` and your own files with the same settings, or `XelpInit` returns `XELP_E_LAYOUT`.
 
 ## Bare metal (C++ wrapper)
 
@@ -213,7 +247,7 @@ int main()
     XelpCLI cli;                                      // in main's frame: no global constructor needed
     cli.init("My Device", &out);
     cli.commands(kCmds);
-    cli.parseKey('\n');
+    cli.prompt();
     for (;;) {
         char c;
         if (uart_get(&c)) cli.parseKey(c);            // your UART
@@ -236,7 +270,7 @@ The example puts the terminal in raw mode and feeds each key to the console, so 
 
 ## USB and BLE together (ESP32)
 
-[`examples/cpp/esp32-arduino-ble`](../examples/cpp/esp32-arduino-ble/) runs two consoles from one command table: one on USB serial, one on BLE (Nordic UART Service), with BLE input handed to `loop()` through a ring buffer. Install **xelp** and **NimBLE-Arduino** from the Library Manager. Connect with any Nordic UART app or the bundled Web Bluetooth page. `make hw-esp32s3` flashes it to an attached ESP32-S3 and checks both consoles ([hardware checks](../tests/hardware/esp32s3/README.md)).
+[`examples/cpp/esp32-arduino-ble`](../examples/cpp/esp32-arduino-ble/) runs two consoles from one command table: one on USB serial, one on BLE (Nordic UART Service), with BLE input handed to `loop()` through a ring buffer. Each new BLE peer gets a fresh session with `restart()`. Install **xelp** and **NimBLE-Arduino** from the Library Manager. Connect with any Nordic UART app or the bundled Web Bluetooth page. `make hw-esp32s3` flashes it to an attached ESP32-S3 and checks both consoles ([hardware checks](../tests/hardware/esp32s3/README.md)).
 
 ## Next
 

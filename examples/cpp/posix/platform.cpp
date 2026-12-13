@@ -57,7 +57,7 @@ int main()
     cli.setAppPtr(&gStdout);
     cli.commands(kCommands);
     cli.onUnknown(&unknown_command);
-    cli.parseKey('\n');                      /* first prompt */
+    cli.prompt();                            /* first prompt */
 
     /* one task owns the console: read a byte, feed it, repeat */
     unsigned char c;

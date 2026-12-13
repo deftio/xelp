@@ -204,6 +204,30 @@ int main(void)
 #endif
 #endif
 
+    /* TIO-06: XelpRestart drops a pending sequence in every build, returns
+       to the starting mode and keeps the setup (callbacks, tables). */
+    FEED(&x, "\x1b[");
+    check(XelpRestart(&x) == XELP_S_OK, "TIO-06: XelpRestart works in this build");
+    out.count = 0;
+#if defined(XELP_ENABLE_CLI)
+    XelpParseKey(&x, 'B');
+    check(x.mCurMode == XELP_MODE_CLI && out.count == 1 && out.bytes[0] == 'B',
+          "TIO-06: restart drops a pending sequence and returns to CLI");
+#elif defined(XELP_ENABLE_KEY)
+    lastKey = 0;
+    XelpParseKey(&x, 'B');
+    check(x.mCurMode == XELP_MODE_KEY && lastKey == 'B', "TIO-06: restart keeps the key handler (KEY)");
+#else
+    passed.count = 0;
+    XelpParseKey(&x, 'B');
+    check(x.mCurMode == XELP_MODE_THR && passed.count == 1 && passed.bytes[0] == 'B',
+          "TIO-06: restart keeps the pass-through (THR)");
+#endif
+#if !defined(XELP_ENABLE_CLI)
+    out.count = 0;
+    check(XelpPrompt(&x) == XELP_S_OK && out.count == 0, "TIO-21: XelpPrompt prints nothing without CLI");
+#endif
+
 #if !defined(XELP_ENABLE_CLI)   /* these profiles keep the default prompt */
     {
         /* TIO-21: a build without CLI keeps the prompt setter, as 0.4.2 did,

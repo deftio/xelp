@@ -29,11 +29,15 @@
  *   cli.init("My Device", &out);
  *   cli.setAppPtr(&uart0);        // after init(): init() clears it
  *   cli.commands(kCmds);          // stores one pointer; any number of consoles can share kCmds
+ *   cli.prompt();                 // the first prompt
  *   ... cli.parseKey(byte) for every received byte ...
  *
  * Contracts
+ *   - init() returns XELP_E_LAYOUT when this file was compiled with other
+ *     settings than xelp.c; the console then stays inert.
  *   - XELP_CMD_TABLE and XELP_KEY_TABLE declare named arrays with the
- *     XELP_FUNC_ENTRY_LAST terminator. XELP_CMD and XELP_KEY accept named
+ *     XELP_FUNC_ENTRY_LAST terminator; the _EXTERN forms define one that
+ *     other source files declare extern. XELP_CMD and XELP_KEY accept named
  *     wrapper and raw C handlers.
  *     The wrapper stores the table pointer only: no copies, no size limit.
  *   - A command's result lands in r0().  run() returns the parser's own
@@ -44,7 +48,8 @@
  *     the caller's script, and are valid only during the callback.
  *   - appPtr() is the application's: a borrowed pointer xelp never touches.
  *     The wrapper's own bookkeeping never uses it.
- *   - Registration: the last one wins (onUnknown vs setDefaultCommandHandler).
+ *   - onUnknown takes an XelpCLI& or a C-signature handler; the last
+ *     registration wins (setDefaultCommandHandler is the C-named alias).
  *   - Threading: serialize all calls on one instance (input, dispatch, copy,
  *     configuration, output).  Use interrupt-safe callbacks if you drive an
  *     instance from an ISR.  The wrapper has no locks and never blocks.
@@ -90,7 +95,9 @@ public:
 
     /* ---- Life cycle ----------------------------------------------------- */
 
-    /** A constructed console is initialized (no about text, no output). */
+    /** A constructed console is initialized (no about text, no output).  If
+        this file was built with other settings than xelp.c, the console is
+        refused (see init()). */
     XelpCLI() : m_unknown(nullptr), m_adapter(nullptr) { XelpInit(&m_x, nullptr); }
 
     /**
@@ -102,14 +109,32 @@ public:
      * @param about  about text shown by help (stored by pointer)
      * @param out    emits one character:   void out(XELP*, char)
      * @param err    optional diagnostics:  void err(XELP*, char)
+     * @return XELP_S_OK, or XELP_E_LAYOUT when this file and xelp.c were
+     *         built with different settings (XELP_CMDBUFSZ, a feature
+     *         switch, ...).  A refused console stays inert: every call on it
+     *         does nothing and input returns XELP_E_LAYOUT.
      */
-    void init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)
+    XELPRESULT init(const char* about, XelpOutFn out, XelpOutFn err = nullptr)
     {
-        XelpInit(&m_x, about);
+        XELPRESULT r = XelpInit(&m_x, about);
+        m_unknown = nullptr;
+        if (r != XELP_S_OK) return r;
         m_x.mpfOut = out;
         m_x.mpfErr = err;
-        m_unknown = nullptr;
+        return r;
     }
+
+    /** Start a new session on this console, keeping its setup (XelpRestart):
+        the line, history, key decoder, registers and an echo mask are
+        cleared and the starting mode restored; tables, callbacks, prompt,
+        hooks, appPtr(), mute and echo off are kept.  For a new user on the
+        same transport, such as a BLE reconnect. */
+    XELPRESULT restart() { return XelpRestart(&m_x); }
+
+    /** Print this console's prompt, as Enter does (XelpPrompt): CLI mode
+        only, obeys mute, nothing for a null or empty prompt.  Use it for
+        the first prompt instead of feeding a fake Enter. */
+    XELPRESULT prompt() { return XelpPrompt(&m_x); }
 
     /** Copies rebase the line buffer (XelpCopy).  Output, hooks, tables and
         the application pointer are copied as pointer values: bind a copy to
@@ -191,19 +216,24 @@ public:
 
 #ifdef XELP_ENABLE_CLI
     /** Called with the raw line when no command (and no built-in help)
-        matched.  Its result lands in r0().  nullptr clears it.  With no hook,
-        an unknown command leaves XELP_E_CMDNOTFOUND in r0(). */
+        matched.  Its result lands in r0().  The handler takes XelpCLI& or
+        has the C signature fn(XELP*, const char*, int); nullptr clears it.
+        With no hook, an unknown command leaves XELP_E_CMDNOTFOUND in r0().
+        The last registration wins. */
     void onUnknown(UnknownFn fn)
     {
         m_unknown = fn;
         m_x.mpfDefCLI = fn ? &_unknownThunk : nullptr;
     }
-    /** C-signature default handler.  The last registration wins. */
-    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int))
+    void onUnknown(XELPRESULT (*fn)(XELP*, const char*, int))
     {
         m_unknown = nullptr;
         m_x.mpfDefCLI = fn;
     }
+    void onUnknown(decltype(nullptr)) { m_unknown = nullptr; m_x.mpfDefCLI = nullptr; }
+    /** The same as onUnknown() with a C-signature handler; the name matches
+        XELP_SET_FN_DEF_CLI in C. */
+    void setDefaultCommandHandler(XELPRESULT (*fn)(XELP*, const char*, int)) { onUnknown(fn); }
 #endif
 #ifdef XELP_ENABLE_KEY
     void setDefaultKeyHandler(XELPRESULT (*fn)(XELP*, XELPKEYCODE)) { m_x.mpfDefKey = fn; }
@@ -403,6 +433,14 @@ namespace xelp_detail {
 /** Since 0.4.4. Declare a static constexpr CLI table from one or more entries. */
 #define XELP_CMD_TABLE(table, ...) \
     static constexpr ::XelpCLI::Cmd table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
+
+/** Since 0.4.5. Define a CLI table other source files can use: write this in
+    one .cpp file, and declare the table in a header as
+        extern const XelpCLI::Cmd table[];
+    The table is constexpr, so it is still built at compile time (flash on
+    most targets). */
+#define XELP_CMD_TABLE_EXTERN(table, ...) \
+    extern constexpr ::XelpCLI::Cmd table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
 #endif
 
 #ifdef XELP_ENABLE_KEY
@@ -439,6 +477,11 @@ namespace xelp_detail {
 /** Since 0.4.4. Declare a static constexpr KEY table from one or more entries. */
 #define XELP_KEY_TABLE(table, ...) \
     static constexpr ::XelpCLI::Key table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
+
+/** Since 0.4.5. Define a KEY table other source files can use; declare it in
+    a header as  extern const XelpCLI::Key table[];  (see XELP_CMD_TABLE_EXTERN). */
+#define XELP_KEY_TABLE_EXTERN(table, ...) \
+    extern constexpr ::XelpCLI::Key table[] = { __VA_ARGS__, XELP_FUNC_ENTRY_LAST }
 #endif
 
 #endif /* XELP_CLI_H */
